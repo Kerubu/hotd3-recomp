@@ -1,0 +1,875 @@
+#include "gpu/crosshair_image.h"
+#include "platform.h"
+#include "launcher.h"
+#include "game.h"
+#include "log.h"
+#include "privacy.h"
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlrenderer3.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <mutex>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "install.h"
+#include "updater.h"
+#include "io/input.h"
+#include "settings.h"
+
+namespace hotd3::launcher {
+namespace {
+
+// Vulkan is offered only when the build includes it.
+bool vulkan_built() {
+#ifdef HOTD3_HAVE_VULKAN
+    return true;
+#else
+    return false;
+#endif
+}
+
+// Tooltips wrap at a readable width (ImGui's own run on in one line across the screen).
+void tooltip(const char* fmt, ...) {
+    char buf[2048];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    ImGui::TextUnformatted(buf);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
+void style(float scale) {
+    ImGuiStyle& s = ImGui::GetStyle();
+    ImGui::StyleColorsDark();
+    s.WindowRounding = 0;
+    s.FrameRounding = 6;
+    s.GrabRounding = 6;
+    s.FramePadding = ImVec2(12, 8);
+    s.ItemSpacing = ImVec2(12, 10);
+    s.WindowPadding = ImVec2(28, 24);
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_WindowBg] = ImVec4(0.06f, 0.07f, 0.10f, 1.0f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.15f, 0.21f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.22f, 0.31f, 1.0f);
+    c[ImGuiCol_Header] = ImVec4(0.75f, 0.10f, 0.12f, 0.55f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.85f, 0.15f, 0.17f, 0.75f);
+    c[ImGuiCol_Button] = ImVec4(0.16f, 0.19f, 0.27f, 1.0f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.28f, 0.40f, 1.0f);
+    c[ImGuiCol_NavCursor] = ImVec4(1.0f, 0.75f, 0.20f, 1.0f);
+    s.ScaleAllSizes(scale);
+}
+
+// ---------------------------------------------------------------- controls page
+// "Set" / "+": the next key, mouse button or gamepad button pressed becomes the binding.
+struct Capture {
+    int player = -1, action = -1;
+    bool append = false;
+    Uint64 since = 0;  // ignore the click that started it
+} g_cap;
+std::vector<SDL_Gamepad*> g_pads;
+
+std::string pretty(const std::string& tok) {
+    const size_t c = tok.find(':');
+    if (c == std::string::npos) return tok;
+    const std::string k = tok.substr(0, c), n = tok.substr(c + 1);
+    if (k == "key") return n;
+    if (k == "mouse") return "Mouse " + n;
+    if (k == "pad") return "Pad " + n;
+    return tok;
+}
+std::string pretty_list(const std::string& s) {
+    std::string out;
+    size_t i = 0;
+    while (i < s.size()) {
+        size_t j = s.find(',', i);
+        if (j == std::string::npos) j = s.size();
+        if (!out.empty()) out += ", ";
+        out += pretty(s.substr(i, j - i));
+        i = j + 1;
+    }
+    return out.empty() ? "(none)" : out;
+}
+std::string key_of(int p, const char* what) { return "p" + std::to_string(p + 1) + "_" + what; }
+
+// An input event while capturing -> the binding text (empty: not a bindable input).
+std::string captured(const SDL_Event& e) {
+    switch (e.type) {
+        case SDL_EVENT_KEY_DOWN: return std::string("key:") + SDL_GetKeyName(e.key.key);
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            switch (e.button.button) {
+                case SDL_BUTTON_LEFT: return "mouse:left";
+                case SDL_BUTTON_RIGHT: return "mouse:right";
+                case SDL_BUTTON_MIDDLE: return "mouse:middle";
+                case SDL_BUTTON_X1: return "mouse:x1";
+                case SDL_BUTTON_X2: return "mouse:x2";
+                default: return "";
+            }
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            return std::string("pad:") + SDL_GetGamepadStringForButton(SDL_GamepadButton(e.gbutton.button));
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (e.gaxis.value > 20000 && e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) return "pad:lefttrigger";
+            if (e.gaxis.value > 20000 && e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) return "pad:righttrigger";
+            return "";
+        default: return "";
+    }
+}
+
+// Capture targets with player 2: the cabinet buttons (Controls page) and 3, the fast-forward key (Cheats).
+const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c == 2 ? "pause" : "fast_forward"; }
+
+void controls_page(float label_w) {
+    // Controller API (Windows), gamepad aim speed, ...
+    for (const auto& o : settings::options()) {
+        if (std::strcmp(o.section, "Controls") || o.choices.empty()) continue;
+        ImGui::PushID(o.key);
+        const std::string cur = settings::get(o.key);
+        const char* lab = cur.c_str();
+        for (const auto& c : o.choices)
+            if (cur == c.value) lab = c.label;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(o.label);
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##opt", lab)) {
+            for (const auto& c : o.choices)
+                if (ImGui::Selectable(c.label, cur == c.value)) settings::set(o.key, c.value);
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", o.help);
+        ImGui::PopID();
+    }
+    static std::vector<io::input::Device> devices;
+    static bool raw_ok = true;
+    static Uint64 scanned = 0;
+    if (!scanned || SDL_GetTicks() - scanned > 3000) {  // devices come and go
+        devices = io::input::aim_devices();
+        io::input::raw_device_names(&raw_ok);
+        scanned = SDL_GetTicks();
+    }
+    for (int p = 0; p < 2; ++p) {
+        ImGui::Spacing();
+        ImGui::SeparatorText(p == 0 ? "Player 1" : "Player 2");
+        ImGui::PushID(p);
+        // Aim device
+        const std::string aim = settings::get(key_of(p, "aim").c_str());
+        std::string aim_label = aim;
+        for (const auto& d : devices)
+            if (d.id == aim) aim_label = d.label;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Aim with");
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##aim", aim_label.c_str())) {
+            for (const auto& d : devices)
+                if (ImGui::Selectable(d.label.c_str(), d.id == aim)) settings::set(key_of(p, "aim").c_str(), d.id);
+            ImGui::EndCombo();
+        }
+        // Gamepad slot
+        const std::string pad = settings::get(key_of(p, "pad").c_str());
+        auto pad_label = [](int slot) {
+            std::string l = "Gamepad " + std::to_string(slot);
+            if (slot >= 1 && slot <= int(g_pads.size())) l += std::string(" - ") + SDL_GetGamepadName(g_pads[size_t(slot - 1)]);
+            else l += " (not connected)";
+            return l;
+        };
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Gamepad");
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##pad", pad_label(std::atoi(pad.c_str())).c_str())) {
+            for (int s = 1; s <= 4; ++s)
+                if (ImGui::Selectable(pad_label(s).c_str(), std::atoi(pad.c_str()) == s))
+                    settings::set(key_of(p, "pad").c_str(), std::to_string(s));
+            ImGui::EndCombo();
+        }
+        // Buttons
+        for (int a = 0; a < 6; ++a) {
+            ImGui::PushID(a);
+            const std::string k = key_of(p, io::input::kActions[a]);
+            const bool cap = g_cap.player == p && g_cap.action == a;
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(io::input::kActionLabels[a]);
+            ImGui::SameLine(label_w);
+            const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
+            const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::Button(cap ? "Press a key, mouse or gamepad button... (Esc cancels)" : pretty_list(settings::get(k.c_str())).c_str(),
+                          ImVec2(tw, 0));
+            ImGui::PopStyleVar();
+            if (!cap && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", pretty_list(settings::get(k.c_str())).c_str());
+            ImGui::SameLine();
+            if (ImGui::Button("Set", ImVec2(bw, 0))) g_cap = {p, a, false, SDL_GetTicks()};
+            ImGui::SameLine();
+            if (ImGui::Button("+", ImVec2(bw, 0))) g_cap = {p, a, true, SDL_GetTicks()};
+            ImGui::SameLine();
+            if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k.c_str(), "");
+            ImGui::PopID();
+        }
+        if (ImGui::Button("Reset to defaults")) {
+            for (int a = 0; a < 6; ++a) settings::set(key_of(p, io::input::kActions[a]).c_str(), io::input::default_binding(p, io::input::kActions[a]));
+            settings::set(key_of(p, "aim").c_str(), p == 0 ? "mouse" : "pad");
+            settings::set(key_of(p, "pad").c_str(), p == 0 ? "1" : "2");
+        }
+        ImGui::PopID();
+    }
+    // Cabinet buttons
+    ImGui::Spacing();
+    ImGui::SeparatorText("Cabinet");
+    for (int c = 0; c < 3; ++c) {
+        const char* k = cabinet_key(c);
+        ImGui::PushID(k);
+        const bool cap = g_cap.player == 2 && g_cap.action == c;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service" : "Pause menu");
+        ImGui::SameLine(label_w);
+        const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
+        const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        ImGui::Button(cap ? "Press a key, mouse or gamepad button..." : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
+        ImGui::PopStyleVar();
+        ImGui::SameLine();
+        if (ImGui::Button("Set", ImVec2(bw, 0))) g_cap = {2, c, false, SDL_GetTicks()};
+        ImGui::SameLine();
+        if (ImGui::Button("+", ImVec2(bw, 0))) g_cap = {2, c, true, SDL_GetTicks()};
+        ImGui::SameLine();
+        if (c < 2) {
+            if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k, "");
+        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (Esc can't be captured: it cancels)
+            for (const auto& o : settings::options())
+                if (!std::strcmp(o.key, "pause")) settings::set(k, o.def);
+        }
+        ImGui::PopID();
+    }
+    ImGui::Spacing();
+    ImGui::TextWrapped("Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen "
+                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F3: test / service. Pause menu: "
+                       "Esc or the gamepad's guide button by default (any gamepad).");
+#ifdef _WIN32
+    ImGui::TextWrapped("Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each "
+                       "player their own device instead of pairing one with \"System mouse\". Wiimote support on Windows "
+                       "is experimental: pair them with Windows over Bluetooth first.");
+#endif
+    if (!raw_ok)
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+                           "Individual mice and lightguns can't be read: add yourself to the 'input' group\n"
+                           "(sudo usermod -aG input $USER), then log out and back in.");
+}
+
+// ---------------------------------------------------------------- game files page
+std::mutex g_pick_m;
+std::string g_picked[6];  // set by the file dialog callbacks (any thread): zip, chd, install folder, crosshair P1/P2, net boot .bin
+
+void SDLCALL on_pick(void* which, const char* const* list, int);
+
+// The crosshair image rows of the Display section (a file per player; empty: the built-in crosshair).
+void crosshair_image_rows(SDL_Window* win, float label_w) {
+    static const SDL_DialogFileFilter kImages[] = {{"Images", "png;bmp;tga;jpg;jpeg;gif"}, {"All files", "*"}};
+    for (int p = 0; p < 2; ++p) {
+        const char* key = p == 0 ? "crosshair_image_p1" : "crosshair_image_p2";
+        {
+            std::lock_guard lk(g_pick_m);
+            if (!g_picked[3 + p].empty()) {
+                settings::set(key, g_picked[3 + p]);
+                g_picked[3 + p].clear();
+            }
+        }
+        const std::string cur = settings::get(key);
+        const bool locked = settings::overridden(key);
+        ImGui::PushID(p);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Crosshair image P%d", p + 1);
+        const char* help = "An image (PNG, BMP, TGA, JPG or GIF) drawn as this player's crosshair, centred on the aim. "
+                           "One larger than the crosshair size is scaled down to fit (Crosshair size sets how big); a "
+                           "smaller one is drawn pixel for pixel. Transparent parts stay see-through. Default: the built-in "
+                           "crosshair (red for player 1, blue for player 2).";
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", help);
+        ImGui::SameLine(label_w);
+        const float bw = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
+        const float cw = ImGui::CalcTextSize("Default").x + ImGui::GetStyle().FramePadding.x * 2;
+        std::string shown = "Built-in";
+        if (!cur.empty()) {
+            shown = std::filesystem::path(cur).filename().string();
+            int w = 0, h = 0;
+            shown += hotd3::gpu::crosshair::probe(cur.c_str(), w, h) ? " (" + std::to_string(w) + "x" + std::to_string(h) + ")"
+                                                         : " (can't be read: built-in is used)";
+        }
+        ImGui::BeginDisabled(locked);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - cw - 2 * ImGui::GetStyle().ItemSpacing.x);
+        char buf[512];
+        std::snprintf(buf, sizeof buf, "%s", shown.c_str());
+        ImGui::InputText("##img", buf, sizeof buf, ImGuiInputTextFlags_ReadOnly);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", cur.empty() ? help : cur.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...", ImVec2(bw, 0)))
+            SDL_ShowOpenFileDialog(on_pick, reinterpret_cast<void*>(intptr_t(3 + p)), win, kImages, 2, nullptr, false);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(cur.empty());  // (already the built-in crosshair)
+        if (ImGui::Button("Default", ImVec2(cw, 0))) settings::set(key, "");
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+}
+install::Files g_files;
+bool g_press_main = false;  // (testing: HOTD3_LAUNCHER_AUTOINSTALL presses the main button)
+// An install finished in this session: show the Settings tab once and say the game is ready, so
+// players can set things up before the first start (the install doesn't start the game).
+bool g_just_installed = false, g_show_settings = false;
+bool g_files_init = false;
+bool g_location_failed = false;  // the chosen install folder couldn't be written
+
+// Make `dir` the data folder ("" = default): settings.ini, the game folder and the log go there.
+void apply_location(const std::string& dir) {
+    g_location_failed = !settings::relocate(dir);
+    install::use_location(install::location());
+    if (g_location_failed) return;
+    log::move_to(install::location());
+    settings::tidy_default_folder();
+}
+
+void SDLCALL on_pick(void* which, const char* const* list, int) {
+    if (!list || !list[0]) return;
+    std::lock_guard lk(g_pick_m);
+    g_picked[reinterpret_cast<intptr_t>(which)] = list[0];
+}
+
+bool have_files() { return !g_files.netboot.empty() || (!g_files.pic.empty() && !g_files.chd.empty()); }
+
+void game_files_page(SDL_Window* win, float label_w) {
+    if (!g_files_init) {
+        g_files = install::find();
+        g_files_init = true;
+    }
+    {
+        std::lock_guard lk(g_pick_m);
+        if (!g_picked[0].empty()) g_files.pic = std::move(g_picked[0]), g_picked[0].clear();
+        if (!g_picked[1].empty()) g_files.chd = std::move(g_picked[1]), g_picked[1].clear();
+        if (!g_picked[5].empty()) g_files.netboot = std::move(g_picked[5]), g_picked[5].clear();
+        if (!g_picked[2].empty()) {
+            apply_location(g_picked[2]);  // everything goes there (portable)
+            g_picked[2].clear();
+        }
+    }
+    install::Progress& pr = install::progress();
+    std::string why;
+    const bool ok = pr.state != 1 && install::installed(&why);
+    ImGui::Spacing();
+    if (ok) ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "Game files installed and verified.");
+    else ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s.", why.empty() ? "Installing" : why.c_str());
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s needs your own dump of the game, in either format: the MAME set (%s with the "
+                       "security chip data %s, and the GD-ROM image %s, both checked by SHA-1), or the "
+                       "decrypted net boot image (.bin). The game is then unpacked (about 1 GB).",
+                       game::kTitle, game::kMameZip, game::kPicName, game::kChdName);
+    ImGui::Spacing();
+    ImGui::TextWrapped("Place them next to the program or in its roms folder (also as roms/%s/%s), "
+                       "or pick them below:", game::kMameName, game::kChdName);
+    ImGui::TextDisabled("%s", install::roms_dir().c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Open folder")) SDL_OpenURL(("file://" + install::roms_dir()).c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Look again")) g_files = install::find();
+    ImGui::Spacing();
+    static const SDL_DialogFileFilter kZip[] = {{"hotd3 zip or PIC data", "zip;data"}, {"All files", "*"}};
+    static const SDL_DialogFileFilter kChd[] = {{"GD-ROM image (CHD)", "chd"}, {"All files", "*"}};
+    static const SDL_DialogFileFilter kBin[] = {{"Net boot image", "bin"}, {"All files", "*"}};
+    static const int kSlots[] = {0, 1, 5};  // picker slots (g_picked)
+    for (int i : kSlots) {
+        ImGui::PushID(i);
+        std::string& path = i == 0 ? g_files.pic : i == 1 ? g_files.chd : g_files.netboot;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(i == 0 ? game::kMameZip : i == 1 ? game::kChdName : "or net boot .bin");
+        ImGui::SameLine(label_w);
+        const float bw = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - ImGui::GetStyle().ItemSpacing.x);
+        char buf[1024];
+        std::snprintf(buf, sizeof buf, "%s", path.c_str());
+        if (ImGui::InputText("##path", buf, sizeof buf)) path = buf;
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...", ImVec2(bw, 0)))
+            SDL_ShowOpenFileDialog(on_pick, reinterpret_cast<void*>(intptr_t(i)), win, i == 0 ? kZip : i == 1 ? kChd : kBin, 2,
+                                   install::roms_dir().c_str(), false);
+        ImGui::PopID();
+    }
+    // Install location
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Install to");
+        ImGui::SameLine(label_w);
+        const float bw = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2;
+        const float dw = ImGui::CalcTextSize("Default").x + ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - bw - dw - 2 * ImGui::GetStyle().ItemSpacing.x);
+        // A typed folder applies when the field is left (Enter, Tab or a click elsewhere); while it
+        // is being edited it isn't refreshed from the setting (it used to snap back unless Enter was
+        // pressed).
+        static char buf[1024];
+        static bool editing = false;
+        if (!editing) std::snprintf(buf, sizeof buf, "%s", install::location().c_str());
+        ImGui::BeginDisabled(pr.state == 1);
+        ImGui::InputText("##loc", buf, sizeof buf);
+        ImGui::EndDisabled();
+        editing = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit() && std::string(buf) != install::location()) {
+            apply_location(buf);  // everything goes there (portable)
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip("Where everything goes: the game files (about 1 GB, with saves and shader caches),\n"
+                              "settings.ini and hotd3.log. A folder of your own keeps it all together (portable);\n"
+                              "Default is the per-user data folder. After changing it, press INSTALL (or move the\n"
+                              "work folder over).");
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...##loc", ImVec2(bw, 0)) && pr.state != 1)
+            SDL_ShowOpenFolderDialog(on_pick, reinterpret_cast<void*>(intptr_t(2)), win, install::location().c_str(), false);
+        ImGui::SameLine();
+        if (ImGui::Button("Default", ImVec2(dw, 0)) && pr.state != 1) {
+            apply_location("");
+        }
+        if (g_location_failed)
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "Can't write to that folder: pick one you can write to.");
+    }
+    ImGui::Spacing();
+    // Installing starts from the INSTALL button below; here only a reinstall.
+    const bool busy = pr.state == 1;
+    if (ok) {
+        ImGui::BeginDisabled(busy || !have_files());
+        if (ImGui::Button("Reinstall", ImVec2(ImGui::CalcTextSize("Reinstall").x * 2, 0))) {
+            settings::save();  // keep the chosen install folder even if the launcher is closed afterwards
+            install::start(g_files);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+            tooltip("Install the game files again from the files above.");
+    } else if (!busy && pr.state != 3) {
+        ImGui::TextDisabled(!have_files() ? "Pick the MAME set files or a net boot image, then press INSTALL."
+                                                                       : "Press INSTALL below.");
+    }
+    if (pr.state != 0) {
+        std::string msg;
+        {
+            std::lock_guard lk(pr.m);
+            msg = pr.message;
+        }
+        if (ok) ImGui::SameLine();
+        ImGui::ProgressBar(pr.fraction, ImVec2(-1, 0), pr.state == 1 ? nullptr : (pr.state == 2 ? "Done" : "Failed"));
+        if (pr.state == 3) ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", msg.c_str());
+        else ImGui::TextDisabled("%s", msg.c_str());
+    }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- updates
+// A newer version on GitHub (updater.h): its changes, then the choice to update. Only the program
+// file is replaced; the installed game, settings and saves stay.
+bool g_update_dismissed = false, g_update_opened = false;
+void update_window() {
+    using updater::State;
+    const State s = updater::state();
+    const bool offer = s == State::kAvailable || s == State::kDownloading || s == State::kInstalled || s == State::kInstallFailed;
+    if (offer && !g_update_dismissed && !g_update_opened) {
+        ImGui::OpenPopup("Update available");
+        g_update_opened = true;
+    }
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowSize(ImVec2(disp.x * 0.86f, disp.y * 0.8f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Update available", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
+    const std::string latest = updater::latest_version();
+    ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "Version %s is available (you have %s).", latest.c_str(),
+                       updater::current_version().c_str());
+    ImGui::TextDisabled("What's new:");
+    const float buttons = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing();
+    ImGui::BeginChild("changelog", ImVec2(0, -buttons), ImGuiChildFlags_Borders);
+    ImGui::TextWrapped("%s", updater::changelog().c_str());
+    ImGui::EndChild();
+    const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    auto later = [&] {
+        if (ImGui::Button("Not now", ImVec2(bw, 0))) {
+            g_update_dismissed = true;
+            ImGui::CloseCurrentPopup();
+        }
+    };
+    auto page = [&] {
+        if (ImGui::Button("Open the download page", ImVec2(bw, 0))) SDL_OpenURL(updater::releases_page().c_str());
+    };
+    switch (s) {
+        case State::kAvailable:
+            if (std::getenv("HOTD3_LAUNCHER_AUTOUPDATE") && updater::can_install()) updater::start_install();  // (testing)
+            if (updater::can_install()) {
+                ImGui::TextUnformatted("Only the program is replaced: the installed game, settings and saves stay.");
+                if (ImGui::Button("Update now", ImVec2(bw, 0))) {
+                    settings::save();
+                    updater::start_install();
+                }
+            } else {
+                ImGui::TextWrapped("This copy can't update itself (its folder can't be written, or it isn't a release "
+                                   "build): download the new version from the release page.");
+                page();
+            }
+            ImGui::SameLine();
+            later();
+            break;
+        case State::kDownloading:
+            ImGui::TextUnformatted("Downloading and checking the new version...");
+            ImGui::ProgressBar(updater::progress(), ImVec2(-1, 0));
+            break;
+        case State::kInstalled:
+            ImGui::TextUnformatted("Updated. Restarting...");
+            ImGui::EndPopup();
+            updater::restart();  // (returns only if the new program couldn't be started)
+            g_update_dismissed = true;
+            return;
+        case State::kInstallFailed:
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s Nothing was changed.", updater::error().c_str());
+            if (ImGui::Button("Try again", ImVec2(bw, 0))) updater::start_install();
+            ImGui::SameLine();
+            page();
+            later();
+            break;
+        default: break;
+    }
+    ImGui::EndPopup();
+}
+
+bool run() {
+    settings::load();
+    const SDL_DisplayID display = SDL_GetPrimaryDisplay();
+    const float scale = std::max(1.0f, SDL_GetDisplayContentScale(display));
+    // Fit the display: the launcher is laid out for 960x820 (times the display scale), more than small
+    // screens have -- a 640x480 / 800x480 / 800x600 arcade CRT cut off the bottom (INSTALL, PLAY). There the
+    // UI shrinks to fit, but not below the font's own pixel size (80%: smaller blurs it); what still doesn't
+    // fit scrolls (the pages scroll, the buttons stay at the bottom) in a window that fills the screen.
+    SDL_Rect area{0, 0, 0, 0};
+    if (!SDL_GetDisplayUsableBounds(display, &area) || area.w <= 0 || area.h <= 0) {
+        if (const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(display)) area = SDL_Rect{0, 0, m->w, m->h};
+    }
+    if (const char* d = std::getenv("HOTD3_LAUNCHER_DISPLAY")) {  // (testing) pretend the display is WxH
+        int w = 0, h = 0;
+        if (std::sscanf(d, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) area = SDL_Rect{0, 0, w, h};
+    }
+    float ui = scale;
+    int win_w = int(960 * scale), win_h = int(820 * scale);
+    bool fill = false;
+    if (area.w > 0 && area.h > 0) {
+        const float room_w = float(area.w) * 0.96f;
+        const float room_h = float(area.h) - 40.0f * scale;  // the title bar
+        const float fit = std::min({1.0f, room_w / float(win_w), room_h / float(win_h)});
+        if (fit < 1.0f) {
+            ui = scale * std::max(fit, 0.8f);
+            fill = fit < 0.8f;
+            win_w = std::max(320, int(std::min(960 * ui, room_w)));
+            win_h = std::max(240, int(std::min(820 * ui, room_h)));
+        }
+        std::fprintf(stderr, "[launcher] display %dx%d usable: window %dx%d, UI %.0f%%%s\n", area.w, area.h, win_w, win_h,
+                     ui * 100 / scale, fill ? ", scrolls" : "");
+    }
+    SDL_Window* win = SDL_CreateWindow((std::string(game::kWindowTitle) + " - Launcher").c_str(), win_w, win_h,
+                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (win && fill && !std::getenv("HOTD3_LAUNCHER_DISPLAY")) SDL_MaximizeWindow(win);  // all of a small screen
+    if (!win) {
+        std::fprintf(stderr, "[launcher] window: %s\n", SDL_GetError());
+        return true;  // no launcher: start with the saved settings
+    }
+    SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
+    if (!ren) {
+        std::fprintf(stderr, "[launcher] renderer: %s\n", SDL_GetError());
+        SDL_DestroyWindow(win);
+        return true;
+    }
+    SDL_SetRenderVSync(ren, 1);
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;  // our own settings file, not imgui.ini
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    io.FontGlobalScale = 1.25f * ui;
+    style(ui);
+    ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
+    ImGui_ImplSDLRenderer3_Init(ren);
+
+    if (settings::get("check_updates") != "0") updater::start_check();  // (in the background)
+    bool play = false, done = false;
+    while (!done) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
+                if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) g_pads.push_back(g);
+            } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
+                std::erase_if(g_pads, [&](SDL_Gamepad* g) { return SDL_GetGamepadID(g) == e.gdevice.which; });
+            }
+            if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > 250) {  // binding capture
+                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+                    g_cap.player = -1;
+                    continue;
+                }
+                const std::string b = captured(e);
+                if (!b.empty()) {
+                    const std::string k = g_cap.player == 2 ? std::string(cabinet_key(g_cap.action))
+                                                            : key_of(g_cap.player, io::input::kActions[g_cap.action]);
+                    std::string cur = settings::get(k.c_str());
+                    settings::set(k.c_str(), g_cap.append && !cur.empty() ? cur + "," + b : b);
+                    g_cap.player = -1;
+                    continue;
+                }
+                if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                    e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+                    continue;  // keep it from the UI while capturing
+            }
+            ImGui_ImplSDL3_ProcessEvent(&e);
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) done = true;
+        }
+        if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) {
+            SDL_Delay(20);
+            continue;
+        }
+        ImGui_ImplSDLRenderer3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        // HOTD3_LAUNCHER_MOUSE=x,y (testing): the mouse rests there (tooltips for screenshots).
+        if (const char* m = std::getenv("HOTD3_LAUNCHER_MOUSE"); m && std::strchr(m, ','))
+            io.AddMousePosEvent(float(std::atof(m)), float(std::atof(std::strchr(m, ',') + 1)));
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(io.DisplaySize);
+        ImGui::Begin("launcher", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+        ImGui::SetWindowFontScale(1.6f);
+        ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "VIRTUA COP 3");
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::SameLine();
+        ImGui::TextDisabled("  static recompilation");
+        ImGui::Spacing();
+
+        const float label_w = ImGui::GetContentRegionAvail().x * 0.34f;
+        const float footer = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing() * 2;
+        ImGui::BeginTabBar("tabs");
+        const bool on_settings = ImGui::BeginTabItem("Settings", nullptr, g_show_settings ? ImGuiTabItemFlags_SetSelected : 0);
+        g_show_settings = false;
+        if (on_settings) {
+        ImGui::BeginChild("settings", ImVec2(0, -footer));
+        // HOTD3_LAUNCHER_SCROLL=1 (testing): the end of the list, for screenshots.
+        static const bool scroll_end = std::getenv("HOTD3_LAUNCHER_SCROLL") != nullptr;
+        if (scroll_end && ImGui::GetFrameCount() > 3) ImGui::SetScrollY(ImGui::GetScrollMaxY());
+        const char* section = "";
+        for (const auto& o : settings::options()) {
+            if (o.choices.empty() || !std::strcmp(o.section, "Controls")) continue;  // the Controls page edits these
+            if (std::strcmp(section, o.section)) {
+                section = o.section;
+                ImGui::Spacing();
+                ImGui::SeparatorText(section);
+            }
+            const bool locked = settings::overridden(o.key);
+            const std::string cur = settings::get(o.key);
+            const char* cur_label = cur.c_str();
+            for (const auto& c : o.choices)
+                if (cur == c.value) cur_label = c.label;
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(o.label);
+            ImGui::SameLine(label_w);
+            const bool ff_row = !std::strcmp(o.key, "cheat_fast_forward");  // + its key, next to it
+            ImGui::SetNextItemWidth(ff_row ? ImGui::GetContentRegionAvail().x * 0.3f : -1.0f);
+            ImGui::BeginDisabled(locked);
+            if (ImGui::BeginCombo((std::string("##") + o.key).c_str(), cur_label)) {
+                for (const auto& c : o.choices) {
+                    if (!std::strcmp(o.key, "renderer") && !std::strcmp(c.value, "vulkan") && !vulkan_built()) continue;
+                    const bool sel = cur == c.value;
+                    if (ImGui::Selectable(c.label, sel)) settings::set(o.key, c.value);
+                    if (sel) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort)) {
+                if (locked) tooltip("Set by %s=%s in the environment", o.env, cur.c_str());
+                else if (*o.help) tooltip("%s", o.help);
+            }
+            if (ff_row) {
+                const ImGuiStyle& st = ImGui::GetStyle();
+                const float dw = ImGui::CalcTextSize("Default").x + st.FramePadding.x * 2;
+                const bool cap = g_cap.player == 2 && g_cap.action == 3;
+                const std::string bind = settings::get("fast_forward");
+                ImGui::SameLine();
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+                const std::string text = cap ? std::string("Press a key or button... (Esc cancels)")
+                                             : "Hold: " + (bind.empty() ? std::string("(none)") : pretty_list(bind));
+                if (ImGui::Button((text + "##ffkey").c_str(), ImVec2(ImGui::GetContentRegionAvail().x - dw - st.ItemSpacing.x, 0)))
+                    g_cap = {2, 3, false, SDL_GetTicks()};
+                ImGui::PopStyleVar();
+                if (!cap && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                    tooltip("The key or button to hold for fast-forward. Click, then press it.");
+                ImGui::SameLine();
+                if (ImGui::Button("Default##ffkey", ImVec2(dw, 0)))
+                    for (const auto& d : settings::options())
+                        if (!std::strcmp(d.key, "fast_forward")) settings::set("fast_forward", d.def);
+            }
+            if (!std::strcmp(o.key, "crosshair_size")) crosshair_image_rows(win, label_w);
+            if (!std::strcmp(o.key, "shader_cache") && cur == "0") {
+                ImGui::SetCursorPosX(label_w);
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+                                   "Warning: with the shader cache off the game will stutter whenever something "
+                                   "new appears, every time you play.");
+                ImGui::PopTextWrapPos();
+            }
+        }
+        ImGui::EndChild();
+        ImGui::EndTabItem();
+        }
+        static const bool open_controls = std::getenv("HOTD3_LAUNCHER_TAB") && !std::strcmp(std::getenv("HOTD3_LAUNCHER_TAB"), "controls");
+        if (ImGui::BeginTabItem("Controls", nullptr, open_controls && ImGui::GetFrameCount() < 3 ? ImGuiTabItemFlags_SetSelected : 0)) {
+            ImGui::BeginChild("controls", ImVec2(0, -footer));
+            controls_page(label_w);
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+        {
+            static bool first = true;
+            const bool missing = first && !install::installed();
+            first = false;
+            // A failed install shows why on this tab: switch to it once.
+            static bool failed_shown = false;
+            const bool failed = install::progress().state == 3;
+            const bool show_failure = failed && !failed_shown;
+            failed_shown = failed;
+            if (ImGui::BeginTabItem("Game files", nullptr, missing || show_failure ? ImGuiTabItemFlags_SetSelected : 0)) {
+                ImGui::BeginChild("files", ImVec2(0, -footer));
+                if (std::getenv("HOTD3_LAUNCHER_SCROLL") && ImGui::GetFrameCount() > 3) ImGui::SetScrollY(ImGui::GetScrollMaxY());
+                game_files_page(win, label_w);
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+        }
+        ImGui::EndTabBar();
+
+        ImGui::Spacing();
+        const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.10f, 0.12f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.15f, 0.17f, 1.0f));
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        // One button: PLAY once the game is installed; before that INSTALL installs from the
+        // picked files. It doesn't start the game: the launcher stays open on Settings so players
+        // can set things up first, and the button becomes PLAY.
+        static bool install_pressed = false;
+        install::Progress& ipr = install::progress();
+        const bool installing = ipr.state == 1;
+        const bool ready = !installing && install::installed();
+        const bool can_install = !installing && !ready && have_files();
+        if (install_pressed && !installing) {
+            install_pressed = false;
+            if (ready) g_just_installed = g_show_settings = true;
+        }
+        char label[96];
+        if (ready) std::snprintf(label, sizeof label, "PLAY");
+        else if (installing) std::snprintf(label, sizeof label, "Installing... %d%%", int(ipr.fraction * 100.0f));
+        else if (can_install) std::snprintf(label, sizeof label, "INSTALL");
+        else std::snprintf(label, sizeof label, "PLAY (pick your game files first)");
+        ImGui::BeginDisabled(!ready && !can_install);
+        const bool pressed = ImGui::Button(label, ImVec2(bw, 0)) || (g_press_main && (ready || can_install));
+        g_press_main = false;
+        if (pressed) {
+            if (ready) {
+                play = true;
+                done = true;
+            } else {
+                settings::save();  // keep the chosen install folder
+                install::start(g_files);
+                install_pressed = true;
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        if (ImGui::Button("Quit", ImVec2(bw, 0))) done = true;
+        ImGui::Spacing();
+        if (g_just_installed && ready)
+            ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "Installed. Check the settings, then press PLAY.");
+        // The log, for bug reports (it holds no personal information: see log.h).
+        if (!log::folder().empty()) {
+            if (ImGui::SmallButton("Open log folder")) SDL_OpenURL(("file://" + log::folder()).c_str());
+            if (ImGui::IsItemHovered())
+                tooltip("hotd3.log describes your system, settings and any problems (no names or folder paths).\n"
+                                  "Attach it when reporting a problem.");
+            ImGui::SameLine();
+        }
+        ImGui::TextDisabled("Settings: %s", privacy::scrub(settings::file_path()).c_str());  // (in screenshots too)
+        if (g_update_dismissed && updater::state() == updater::State::kAvailable) {  // "Not now": offer again here
+            ImGui::SameLine();
+            const std::string l = "Update to " + updater::latest_version();
+            if (ImGui::SmallButton(l.c_str())) g_update_dismissed = g_update_opened = false;
+        }
+        update_window();
+        ImGui::End();
+
+        ImGui::Render();
+        SDL_SetRenderScale(ren, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+        SDL_SetRenderDrawColor(ren, 15, 18, 26, 255);
+        SDL_RenderClear(ren);
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), ren);
+        // HOTD3_LAUNCHER_AUTODIR=folder (testing): pick it as the install folder at frame 3.
+        if (const char* ad = std::getenv("HOTD3_LAUNCHER_AUTODIR"); ad && ImGui::GetFrameCount() == 3) {
+            std::lock_guard lk(g_pick_m);
+            g_picked[2] = ad;
+        }
+        // HOTD3_LAUNCHER_AUTOINSTALL="zip|chd" or "netboot.bin" (testing): pick these files and press INSTALL at
+        // frame 5, as a player would.
+        if (const char* ai = std::getenv("HOTD3_LAUNCHER_AUTOINSTALL"); ai && ImGui::GetFrameCount() == 5) {
+            const std::string v = ai;
+            const size_t bar = v.find('|');
+            if (bar != std::string::npos) g_files = {v.substr(0, bar), v.substr(bar + 1), {}};
+            else g_files = {{}, {}, v};  // a net boot image
+            g_files_init = true;
+            g_press_main = true;
+        }
+        // HOTD3_LAUNCHER_AUTOPLAY=N (testing): press PLAY after N frames, as a player would.
+        if (const char* ap = std::getenv("HOTD3_LAUNCHER_AUTOPLAY"); ap && ImGui::GetFrameCount() >= std::atoi(ap) &&
+                                                                  install::progress().state != 1 && install::installed()) {
+            play = true;
+            done = true;
+        }
+        // HOTD3_LAUNCHER_SHOT=file.ppm: save the launcher as drawn (from frame 20, 10 frames after any
+        // install has finished) and close it (testing).
+        static bool shot_taken = false;
+        static int idle_frames = 0;  // frames since no install is running
+        const bool update_busy = updater::state() == updater::State::kChecking || updater::state() == updater::State::kDownloading;
+        idle_frames = install::progress().state == 1 || update_busy ? 0 : idle_frames + 1;
+        if (const char* shot = std::getenv("HOTD3_LAUNCHER_SHOT");
+            shot && !shot_taken && ImGui::GetFrameCount() >= 20 && idle_frames >= 10 &&
+            (!std::getenv("HOTD3_LAUNCHER_MOUSE") || ImGui::GetTime() >= 1.0)) {  // (a tooltip needs a moment)
+            shot_taken = true;
+            if (SDL_Surface* s = SDL_RenderReadPixels(ren, nullptr)) {
+                SDL_Surface* rgb = SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGB24);
+                if (std::FILE* f = rgb ? std::fopen(shot, "wb") : nullptr) {
+                    std::fprintf(f, "P6\n%d %d\n255\n", rgb->w, rgb->h);
+                    for (int y = 0; y < rgb->h; ++y) std::fwrite(static_cast<const char*>(rgb->pixels) + y * rgb->pitch, 1, size_t(rgb->w) * 3, f);
+                    std::fclose(f);
+                }
+                if (rgb) SDL_DestroySurface(rgb);
+                SDL_DestroySurface(s);
+            }
+            done = true;
+        }
+        SDL_RenderPresent(ren);
+    }
+
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    if (play && !settings::save()) std::fprintf(stderr, "[launcher] could not save the settings file\n");
+    return play;
+}
+
+}  // namespace hotd3::launcher

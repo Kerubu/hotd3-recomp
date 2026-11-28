@@ -1,0 +1,5 @@
+# Extra function entry points for the HOTD3 executable that static analysis misses.
+# One hex address per line; '#' starts a comment. Add addresses reported by
+#   [dispatch] call to unknown guest address XXXXXXXX
+# and re-run the recompiler:
+#   build/recompiler/hotd3recomp work/fs/<game>.xbe generated --entries-file config/hotd3_entries.txt

@@ -1,0 +1,414 @@
+// hotd3 — runs the recompiled The House of the Dead III executable.
+//
+//   hotd3 [path/to/hotd3.xbe] [--headless] [--launcher | --no-launcher] [--no-settings]
+//
+// The launcher (settings window) shows first unless the settings say to skip it or
+// --no-launcher is given; --launcher shows it regardless. --no-settings ignores the
+// settings file (environment variables and built-in defaults only: tests use it).
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>  // (Windows: the WinMain entry point)
+#include <fcntl.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <chrono>
+#include <cmath>
+#include <thread>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "game.h"
+#include "profiler.h"
+#include "audio/apu.h"
+#include "gpu/gl_backend.h"
+#include "gpu/nv2a.h"
+#include "io/baseboard.h"
+#include "io/input.h"
+#include "io/jvs.h"
+#include "io/mediaboard.h"
+#include "io/ohci.h"
+#include "io/outputs.h"
+#include "kernel/ke.h"
+#include "kernel/kernel.h"
+#include "kernel/ps.h"
+#include "install.h"
+#include "updater.h"
+#include "pause.h"
+#include "pause_menu.h"
+#include "log.h"
+#include "privacy.h"
+#include "launcher.h"
+#include "loader.h"
+#include "settings.h"
+#include "mmio.h"
+#include "platform.h"
+#include "hotd3/memory.h"
+#include "hotd3/recomp.h"
+#include "xbe.h"
+
+using namespace hotd3;
+
+namespace hotd3::hwwatch { void init(); }
+
+namespace {
+// F9: save what's needed to look into a problem seen on screen, in work/captures/<time>/:
+// every draw of the next frame (images + draws.txt, with the widescreen HUD decisions), the
+// window as shown, all of guest RAM, and the settings in effect.
+void capture() {
+    char stamp[32];
+    const std::time_t t = std::time(nullptr);
+    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&t));
+    const std::string dir = std::string("work/captures/") + stamp;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return;
+    hotd3::gpu::pgraph::glb::request_draw_trace(dir);
+    hotd3::gpu::request_window_shot(dir + "/window.ppm");
+    if (std::FILE* f = std::fopen((dir + "/ram.bin").c_str(), "wb")) {  // all of guest RAM (textures too)
+        std::fwrite(hotd3::host_ptr(0), 1, hotd3::mem::kRamSize, f);
+        std::fclose(f);
+    }
+    if (std::FILE* f = std::fopen((dir + "/settings.txt").c_str(), "w")) {
+        for (const auto& o : hotd3::settings::options())
+            std::fprintf(f, "%s = %s\n", o.key, hotd3::settings::get(o.key).c_str());
+        std::fprintf(f, "debug: depth test %s (F6), alpha test %s (F7), face culling %s (F8)\n",
+                     hotd3::gpu::pgraph::glb::debug_no_depth() ? "OFF" : "on", hotd3::gpu::pgraph::glb::debug_no_alpha() ? "OFF" : "on",
+                     hotd3::gpu::pgraph::glb::no_cull() ? "OFF" : "on");
+        std::fclose(f);
+    }
+    std::fprintf(stderr, "[capture] %.1f s: saved to %s\n", log::uptime(), dir.c_str());
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    platform::set_args(argc, argv);
+    updater::cleanup();  // (what an earlier update left behind)
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep logs when the guest aborts
+    platform::init_process();
+    std::string xbe_path;  // empty: the installed one (install::xbe_path())
+    bool headless = false, want_launcher = false, no_launcher = false, no_settings = false;
+    std::string install_pic, install_chd, install_netboot;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--headless")) headless = true;
+        else if (!std::strcmp(argv[i], "--launcher")) want_launcher = true;
+        else if (!std::strcmp(argv[i], "--no-launcher")) no_launcher = true;
+        else if (!std::strcmp(argv[i], "--no-settings")) no_settings = true;
+        else if (!std::strcmp(argv[i], "--install") && i + 1 < argc) {
+            // hotd3 --install <netboot.bin>
+            // hotd3 --install <hotd3.zip | 317-0348-com.data> <gdx-0001.chd>: import the game files
+            const std::string a = std::filesystem::absolute(argv[++i]).string();
+            const bool bin = std::filesystem::path(a).extension() == ".bin" || std::filesystem::path(a).extension() == ".BIN";
+            if (install::is_netboot_image(a) || bin) install_netboot = a;
+            else if (i + 1 < argc) install_pic = a, install_chd = std::filesystem::absolute(argv[++i]).string();
+            else install_pic = a;  // (run() explains what's missing)
+        }
+        else xbe_path = std::filesystem::absolute(argv[i]).string();  // before any chdir below
+    }
+    // Game data and state live under work/ in a data folder: the current directory or the
+    // project root above the executable if either has the game or is a source checkout, otherwise
+    // the per-user data folder (installed builds: ~/.local/share/hotd3-recomp/hotd3-recomp/).
+    if (!no_settings) settings::load();
+    pause_menu::set_saving(!no_settings);  // (the pause menu saves its changes to settings.ini)
+    if (!no_settings && !settings::get("install_dir").empty()) {
+        install::use_location(settings::get("install_dir"));  // the player's chosen folder
+    } else if (!std::filesystem::exists("work/fs")) {
+        std::error_code ec;
+        bool found = false;
+        auto dir = platform::exe_path().parent_path();
+        for (; !ec && !dir.empty() && dir != dir.root_path(); dir = dir.parent_path())
+            // (a source checkout counts before the game is installed: --install fills its work/)
+            if (std::filesystem::exists(dir / "work" / "fs") || std::filesystem::exists(dir / "config" / "hotd3_entries.txt")) {
+                std::filesystem::current_path(dir, ec);
+                std::printf("[main] using a project directory\n");
+                found = true;
+                break;
+            }
+        if (!found) install::use_location(install::default_location());
+    }
+    if (no_settings || settings::get("install_dir").empty()) install::set_default_location(std::filesystem::current_path().string());
+    // The log: in the data folder, with everything else (a player's own install folder is portable).
+    if (!getenv("HOTD3_NO_LOG")) log::start(std::filesystem::current_path().string());
+    if (!install_pic.empty() || !install_netboot.empty()) return install::run({install_pic, install_chd, install_netboot}) ? 0 : 1;
+    if (xbe_path.empty()) xbe_path = install::xbe_path();
+
+    if (hotd3_func_table_size == 0) {
+        std::fprintf(stderr,
+                     "No recompiled code is linked in. Run the recompiler first:\n"
+                     "  build/recompiler/hotd3recomp work/fs/<game>.xbe generated\n"
+                     "then re-run cmake and rebuild.\n");
+        return 1;
+    }
+
+    std::string err;
+    if (!mem::init(err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+    hwwatch::init();  // HOTD3_HW_WATCH (dev): before any guest thread exists
+    kernel::init();
+    mmio::install();
+    io::ohci::init();
+    io::baseboard::init();
+    io::mediaboard::init();
+    // SDL would turn SIGINT/SIGTERM into a quit event, which nobody polls in headless
+    // mode; let them end the process directly (shutdown is an exit anyway).
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    profiler::init();
+#ifndef _WIN32
+    // The GL renderer shares an EGL context with the window: before SDL's video starts.
+    // (Windows: WGL contexts through SDL, see gpu::init.)
+    SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
+#endif
+    // Settings, and the launcher to change them (before anything reads the options).
+    if (!no_settings) {
+        const bool show = !headless && !no_launcher &&
+                          (want_launcher || settings::get("skip_launcher") != "1" || !install::installed());
+        if (show) {
+            if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+                std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+                return 1;
+            }
+            if (!launcher::run()) {
+                log::end("launcher closed");
+                SDL_Quit();
+                return 0;
+            }
+            // The launcher may have installed into, or picked, another folder: play from there.
+            if (!settings::get("install_dir").empty()) install::use_location(settings::get("install_dir"));
+        }
+        settings::apply();
+        // Launcher skipped: still look for an update (the window title tells about one).
+        if (!headless && settings::get("check_updates") != "0") updater::start_check();
+    }
+    if (!install::installed()) {
+        std::string why;
+        install::installed(&why);
+        std::fprintf(stderr, "%s. Start without --no-launcher to import them, or:\n"
+                             "  hotd3 --install <hotd3.zip> <gdx-0001.chd>\n  hotd3 --install <netboot.bin>\n", why.c_str());
+        return 1;
+    }
+    auto xbe = Xbe::load(xbe_path, err);
+    if (!xbe) { std::fprintf(stderr, "error: %s: %s\n", privacy::short_path(xbe_path).c_str(), err.c_str()); return 1; }
+    if (xbe->entry != hotd3_entry_point) {
+        std::fprintf(stderr, "error: %s entry %08x does not match the recompiled code (%08x)\n",
+                     xbe_path.c_str(), xbe->entry, hotd3_entry_point);
+        return 1;
+    }
+    gpu::pgraph::glb::configure();
+    // The window (and its GL context, which the renderer shares) comes first, so the
+    // GPU thread can share with it when the guest starts drawing.
+    SDL_Window* win = nullptr;
+    if (!headless) {
+        if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+            std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+            return 1;
+        }
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);  // an alpha channel would make the window translucent
+        SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+        const bool vulkan = gpu::wants_vulkan_window();
+        int ww = 640, wh = 480;  // HOTD3_WINDOW_SIZE=WxH, or auto
+        if (const char* ws = std::getenv("HOTD3_WINDOW_SIZE"); ws && std::strchr(ws, 'x')) {
+            ww = std::max(320, std::atoi(ws));
+            wh = std::max(240, std::atoi(std::strchr(ws, 'x') + 1));
+            // Larger than the screen's free area (a 1920x1080 window on a 1080p screen with a taskbar,
+            // or any of the larger sizes on a small arcade monitor): scaled down to fit, same shape.
+            SDL_Rect r{};
+            if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &r) && r.w > 0 && r.h > 0) {
+                const double k = std::min({1.0, r.w * 0.95 / ww, (r.h - 40.0) / wh});  // (40: the title bar)
+                if (k < 1.0) {
+                    ww = std::max(320, int(ww * k) & ~1);
+                    wh = std::max(240, int(wh * k) & ~1);
+                    std::fprintf(stderr, "[main] window %dx%d (the chosen size scaled down to fit the screen)\n", ww, wh);
+                }
+            }
+        } else if (ws && !std::strcmp(ws, "auto")) {
+            // The picture's shape (the aspect ratio setting), about 80% of the screen's height.
+            const double aspect = (4.0 / 3.0) / gpu::pgraph::glb::widescreen_factor();
+            SDL_Rect r{};
+            if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &r) && r.w > 0 && r.h > 0) {
+                double h = r.h * 0.8, w = h * aspect;
+                if (w > r.w * 0.9) {
+                    w = r.w * 0.9;
+                    h = w / aspect;
+                }
+                ww = std::max(320, int(w) & ~1);
+                wh = std::max(240, int(h) & ~1);
+            }
+            std::fprintf(stderr, "[main] window %dx%d\n", ww, wh);
+        }
+        win = SDL_CreateWindow(game::kWindowTitle, ww, wh,
+                               SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL));
+        if (vulkan && (!win || !gpu::init(win))) {
+            // No usable Vulkan: a Vulkan window can't host GL, so start over with OpenGL
+            // (the renderer reads HOTD3_RENDERER too).
+            std::fprintf(stderr, "[main] Vulkan unavailable (%s), using OpenGL\n", SDL_GetError());
+            if (win) SDL_DestroyWindow(win);
+            platform::set_env("HOTD3_RENDERER", "opengl");
+            win = SDL_CreateWindow(game::kWindowTitle, ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+            if (win && !gpu::init(win)) win = nullptr;
+        } else if (win && !vulkan && !gpu::init(win)) {
+            win = nullptr;
+        }
+        if (!win) {
+            std::fprintf(stderr, "window/graphics: %s\n", SDL_GetError());
+            return 1;
+        }
+    }
+    if (!headless) {
+        io::input::apply_api_hints();
+        io::input::init();
+    }
+    audio::apu::init(!headless);
+    gpu::init_hardware();
+    log::header();
+    if (!load_xbe(*xbe, err)) { std::fprintf(stderr, "error: %s\n", err.c_str()); return 1; }
+
+    io::outputs::start();
+    std::printf("[main] starting guest at %08x\n", xbe->entry);
+    kernel::ke::start_worker();
+    kernel::ps::start_boot_thread(xbe->entry, xbe->stack_size);
+    if (headless) {
+        kernel::ps::wait_all_threads();
+        std::printf("[main] all guest threads exited\n");
+        log::end("closed (headless)");
+        return 0;
+    }
+
+
+    if (const char* fs = std::getenv("HOTD3_FULLSCREEN"); fs && std::strcmp(fs, "0")) gpu::toggle_fullscreen();
+    SDL_HideCursor();  // no system cursor over the game (the crosshair shows the aim)
+    bool running = true;
+    // HOTD3_QUIT_AFTER=S (testing): quit the normal way (as closing the window does) after S seconds.
+    const double quit_after = std::getenv("HOTD3_QUIT_AFTER") ? std::atof(std::getenv("HOTD3_QUIT_AFTER")) : 0;
+    const Uint64 started = SDL_GetTicks();
+    while (running) {
+        if (quit_after > 0 && double(SDL_GetTicks() - started) >= quit_after * 1000) running = false;
+        // HOTD3_TEST_F11_AT=S1,S2,... (testing): toggle fullscreen at those seconds, as F11 would.
+        if (static const char* f11 = std::getenv("HOTD3_TEST_F11_AT"); f11) {
+            static const char* next = f11;
+            if (*next && double(SDL_GetTicks() - started) >= std::atof(next) * 1000) {
+                gpu::toggle_fullscreen();
+                const char* comma = std::strchr(next, ',');
+                next = comma ? comma + 1 : next + std::strlen(next);
+            }
+        }
+        // HOTD3_TEST_KEYS=S:Key,S:Key:D,... (testing): press and release a key at those seconds (SDL key
+        // names); with :D, hold it for D seconds.
+        if (static const char* tk = std::getenv("HOTD3_TEST_KEYS"); tk) {
+            static std::string rest = tk;
+            static std::vector<std::pair<double, SDL_Keycode>> releases;
+            const double t = double(SDL_GetTicks() - started) / 1000.0;
+            auto push = [](SDL_Keycode key, bool down) {
+                SDL_Event k{};
+                k.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                k.key.key = key;
+                k.key.down = down;
+                SDL_PushEvent(&k);
+            };
+            while (!rest.empty() && t >= std::atof(rest.c_str())) {
+                const size_t comma = rest.find(',');
+                const std::string item = rest.substr(0, comma);
+                rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+                const size_t c1 = item.find(':'), c2 = item.find(':', c1 + 1);
+                const std::string name = item.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1);
+                const SDL_Keycode key = SDL_GetKeyFromName(name.c_str());
+                push(key, true);
+                if (c2 == std::string::npos) push(key, false);
+                else releases.push_back({t + std::atof(item.c_str() + c2 + 1), key});
+            }
+            for (size_t i = 0; i < releases.size();)
+                if (t >= releases[i].first) push(releases[i].second, false), releases.erase(releases.begin() + long(i));
+                else ++i;
+        }
+        // HOTD3_TEST_PAUSE=S:D (testing): pause at S seconds for D seconds.
+        if (static const char* tp = std::getenv("HOTD3_TEST_PAUSE"); tp && std::strchr(tp, ':')) {
+            static int state = 0;
+            const double t = double(SDL_GetTicks() - started) / 1000.0, at = std::atof(tp), d = std::atof(std::strchr(tp, ':') + 1);
+            static const bool options = std::getenv("HOTD3_TEST_PAUSE_PAGE") && !std::strcmp(std::getenv("HOTD3_TEST_PAUSE_PAGE"), "options");
+            if (state == 0 && t >= at) state = 1, pause_menu::test_open(true, options);
+            if (state == 1 && t >= at + d) state = 2, pause_menu::test_open(false);
+        }
+        // HOTD3_CAPTURE_AFTER=S (testing): an F9 capture after S seconds.
+        static const double capture_after = std::getenv("HOTD3_CAPTURE_AFTER") ? std::atof(std::getenv("HOTD3_CAPTURE_AFTER")) : 0;
+        static bool captured = false;
+        if (capture_after > 0 && !captured && double(SDL_GetTicks() - started) >= capture_after * 1000) {
+            captured = true;
+            capture();
+        }
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT) running = false;
+            if (pause_menu::handle_event(win, e)) continue;  // the pause menu (opening it; its input)
+            // F11 or Alt+Enter: toggle fullscreen (desktop resolution; picture scaled to fit).
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))))
+                gpu::toggle_fullscreen();
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9) capture();
+            // F6 (developer): depth test off / on, for telling a surface hidden by a wrong depth.
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6) {
+                const bool off = gpu::pgraph::glb::toggle_no_depth_test();
+                std::fprintf(stderr, "[debug] depth test %s (F6)\n", off ? "OFF" : "on");
+                SDL_SetWindowTitle(win, off ? (std::string(game::kWindowTitle) + " - depth test OFF (F6)").c_str() : game::kWindowTitle);
+            }
+            // F7 (developer): alpha test off / on, for telling a surface discarded by its alpha.
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) {
+                const bool off = gpu::pgraph::glb::toggle_no_alpha_test();
+                std::fprintf(stderr, "[debug] alpha test %s (F7)\n", off ? "OFF" : "on");
+                SDL_SetWindowTitle(win, off ? (std::string(game::kWindowTitle) + " - alpha test OFF (F7)").c_str() : game::kWindowTitle);
+            }
+            // F8 (developer): face culling off / on, for telling a wrongly culled surface.
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8) {
+                const bool off = gpu::pgraph::glb::toggle_no_cull();
+                std::fprintf(stderr, "[debug] face culling %s (F8)\n", off ? "OFF" : "on");
+                SDL_SetWindowTitle(win, off ? (std::string(game::kWindowTitle) + " - face culling OFF (F8)").c_str() : game::kWindowTitle);
+            }
+            gpu::to_screen_coords(e);
+            io::input::handle_event(e);
+        }
+        if (!pause::active()) io::input::update();  // (paused: the game gets no input)
+        pause_menu::frame(win);
+        if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
+        // Startup shader compilation (new machine or driver): show progress in the title.
+        {
+            static bool shown = false;
+            int done = 0, total = 0;
+            gpu::pgraph::glb::shader_warmup_progress(done, total);
+            static int last = -1;
+            if (total > 0 && done < total && done != last) {
+                last = done;
+                shown = true;
+                const std::string t = std::string(game::kWindowTitle) + " - compiling shaders " + std::to_string(done) + "/" + std::to_string(total);
+                SDL_SetWindowTitle(win, t.c_str());
+            } else if (shown && (total == 0 || done >= total)) {
+                shown = false;
+                SDL_SetWindowTitle(win, game::kWindowTitle);
+            }
+            // A newer version was found (launcher skipped): say so in the title, once.
+            static bool update_noted = false;
+            if (!update_noted && !shown && updater::state() == updater::State::kAvailable) {
+                update_noted = true;
+                const std::string t = std::string(game::kWindowTitle) + " - version " + updater::latest_version() +
+                                      " is available: start with the launcher to update";
+                SDL_SetWindowTitle(win, t.c_str());
+            }
+        }
+        // A present blocks for the display refresh (vsync); with no new frame, poll again shortly.
+        if (!gpu::present()) SDL_Delay(1);
+    }
+    // Exit without tearing the renderer down: guest threads (the GPU thread included) are
+    // detached and keep running until the process ends, so destroying the Vulkan device or
+    // the GL context under them can crash. Only the audio thread is stopped (it polls the
+    // SDL audio stream), and fullscreen is left so a changed display mode is restored.
+    audio::apu::shutdown();
+    SDL_SetWindowFullscreen(win, false);
+    SDL_SyncWindow(win);
+    io::outputs::stop();
+    log::end("closed normally");
+    std::_Exit(0);
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=The House of the Dead III (recomp)
+Comment=Static recompilation of Sega's The House of the Dead III (needs your own game files)
+Exec=hotd3
+Icon=hotd3-recomp
+Categories=Game;
+Terminal=false

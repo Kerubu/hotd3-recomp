@@ -1,0 +1,22 @@
+# Copyrighted game data — never commit
+/hotd3/
+/roms/
+*.bin
+*.data
+*.chd
+*.zip
+*.7z
+*.xbe
+/work/
+
+# Build / generated output
+/build/
+/generated/
+__pycache__/
+/tests/.venv/
+/build-appimage/
+/build-windows/
+/dist/
+hotd3.log
+hotd3.prev.log
+hotd3.crash.log

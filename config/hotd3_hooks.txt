@@ -1,0 +1,4 @@
+# Guest functions whose generated code calls hotd3::guest_hook(c, entry) on entry
+# (runtime/src/hooks.cpp). One hex address per line; '#' starts a comment.
+# Regenerate with --hooks-file config/hotd3_hooks.txt after editing.
+# (none yet: addresses are specific to the HOTD3 executable, see game.h kXbeSha1)
