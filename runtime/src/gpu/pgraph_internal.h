@@ -217,6 +217,8 @@ struct FfState {
     Vec4 vp_off;
 };
 
+extern FfState g_ff;  // the current draw's fixed-function vertex state (pgraph.cpp)
+
 // Vertex arrays of a draw, for the GPU vertex path: the guest's own buffers are
 // uploaded as they are and decoded by GL (packed CMP normals in the shader).
 struct GpuArrays {

@@ -1878,6 +1878,24 @@ void trace_draw() {
         if (d.tex[i].enabled)
             std::fprintf(log, " t%d[%08x fmt%02x %ux%u mode%u]", i, d.tex[i].base, d.tex[i].fmt, d.tex[i].w, d.tex[i].h,
                          (d.stage_modes >> (5 * i)) & 0x1F);
+    // Texture coordinate generation and texture matrices (projected lights, the flashlight).
+    {
+        const detail::FfState& f = detail::g_ff;
+        std::fprintf(log, " %s", f.program ? "vprog" : "ffunc");
+        for (int i = 0; i < d.tex_used && i < 4; ++i) {
+            if (!d.tex[i].enabled) continue;
+            const bool gen = f.texgen[i][0] || f.texgen[i][1] || f.texgen[i][2] || f.texgen[i][3];
+            if (!gen && !f.texmat_en[i]) continue;
+            std::fprintf(log, " tc%d[gen %x %x %x %x", i, f.texgen[i][0], f.texgen[i][1], f.texgen[i][2], f.texgen[i][3]);
+            for (int c = 0; c < 4; ++c)
+                if (f.texgen[i][c] == 0x2400 || f.texgen[i][c] == 0x2401)
+                    std::fprintf(log, " p%d(%g %g %g %g)", c, f.texplane[i][c][0], f.texplane[i][c][1], f.texplane[i][c][2], f.texplane[i][c][3]);
+            if (f.texmat_en[i])
+                for (int r = 0; r < 4; ++r)
+                    std::fprintf(log, " m%d(%g %g %g %g)", r, f.texmat[i][r][0], f.texmat[i][r][1], f.texmat[i][r][2], f.texmat[i][r][3]);
+            std::fprintf(log, "]");
+        }
+    }
     // Widescreen HUD: how many of this draw's vertices moved left / right / stayed clipped.
     if (g_draw_ubo.wide_shift > 0.5f && !g_hud_sides.empty()) {
         int l = 0, r = 0, c = 0;
