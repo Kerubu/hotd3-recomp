@@ -92,13 +92,14 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep logs when the guest aborts
     platform::init_process();
     std::string xbe_path;  // empty: the installed one (install::xbe_path())
-    bool headless = false, want_launcher = false, no_launcher = false, no_settings = false;
+    bool headless = false, want_launcher = false, no_launcher = false, no_settings = false, extract_gunmarks = false;
     std::string install_pic, install_chd, install_netboot;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--headless")) headless = true;
         else if (!std::strcmp(argv[i], "--launcher")) want_launcher = true;
         else if (!std::strcmp(argv[i], "--no-launcher")) no_launcher = true;
         else if (!std::strcmp(argv[i], "--no-settings")) no_settings = true;
+        else if (!std::strcmp(argv[i], "--extract-gunmarks")) extract_gunmarks = true;
         else if (!std::strcmp(argv[i], "--install") && i + 1 < argc) {
             // hotd3 --install <netboot.bin>
             // hotd3 --install <hotd3.zip | 317-0348-com.data> <gdx-0001.chd>: import the game files
@@ -190,6 +191,34 @@ int main(int argc, char** argv) {
                              "  hotd3 --install <hotd3.zip> <gdx-0001.chd>\n  hotd3 --install <netboot.bin>\n", why.c_str());
         return 1;
     }
+    // The crosshairs are the game's own gun marks (its Test Menu draws them; the game loads them
+    // only there): taken once from the player's game files by a short run of the Test Menu in a
+    // second copy of this program (--extract-gunmarks), saved next to the hard-disk images.
+    if (extract_gunmarks) {
+        platform::set_env("HOTD3_TEST_MODE", "1");
+        platform::set_env("HOTD3_EXTRACT_GUNMARKS", "1");
+        platform::set_env("HOTD3_SCRIPT_BY_FLIP", "1");
+        platform::set_env("HOTD3_WIDESCREEN", "0");
+        platform::set_env("HOTD3_VOLUME", "0");
+        platform::set_env("HOTD3_CROSSHAIR", "off");
+        std::error_code ec;
+        std::filesystem::create_directories("work/hdd", ec);
+        // TEST MENU (cursor on EXIT) -> GUN SETTING -> GUN MARK CHECK, guns aimed apart.
+        if (std::FILE* f = std::fopen("work/hdd/gunmark_script.txt", "w")) {
+            std::fputs("200 aim1 0.3 0.5\n200 aim2 0.7 0.5\n300 service\n340 service\n380 service\n420 service\n460 test\n"
+                       "520 service\n560 test\n", f);
+            std::fclose(f);
+        }
+        platform::set_env("HOTD3_INPUT_SCRIPT", "work/hdd/gunmark_script.txt");
+    } else if (!no_settings && !headless && !io::scripted() && settings::get("crosshair") != "off" &&
+               settings::get("crosshair_style") != "simple" && settings::get("gunmarks_tried") != "1" &&
+               !(std::filesystem::exists("work/hdd/gunmark_p1.tga") && std::filesystem::exists("work/hdd/gunmark_p2.tga"))) {
+        settings::set("gunmarks_tried", "1");  // (once: a failed try isn't repeated at every start)
+        settings::save();
+        std::printf("[main] taking the crosshairs from the game's Test Menu\n");
+        const int rc = platform::run_self_and_wait({"--extract-gunmarks", "--no-launcher"}, 120000);
+        std::printf("[main] gun marks: %s\n", rc == 0 ? "saved" : "not saved (the built-in crosshair is used)");
+    }
     // First run: the default gun calibration is slightly off, so offer the game's Test Menu
     // (Gun Adjustment) before playing. Asked once; "Yes" holds TEST when the game is up.
     if (!no_settings && !headless && !io::scripted() && settings::get("calibration_prompted") != "1") {
@@ -198,7 +227,7 @@ int main(int argc, char** argv) {
             {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No"},
         };
         const SDL_MessageBoxData box = {
-            SDL_MESSAGEBOX_INFORMATION, nullptr, "The House of the Dead III",
+            SDL_MESSAGEBOX_INFORMATION | SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT, nullptr, "The House of the Dead III",
             "This is your first time running the game. The gun aiming calibration has not been set. "
             "Would you like to enter the Test Menu first to configure it?",
             2, buttons, nullptr};

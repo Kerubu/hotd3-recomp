@@ -17,6 +17,11 @@ struct Image {
 
 // Player p's image fitted into `size` x `size` pixels, or nullptr (none set, or it couldn't be read).
 const Image* get(int player, int size);
+// For the game's gun marks (taken from its Test Menu): the picture height they were cut from, so they
+// can be drawn at the game's own size (0: another image, drawn at the crosshair size).
+int source_height(int player);
+// Player p's image's larger side in its own pixels (0: none).
+int source_size(int player);
 // Whether `path` is an image this can read, and its size (the launcher shows it).
 bool probe(const char* path, int& w, int& h);
 

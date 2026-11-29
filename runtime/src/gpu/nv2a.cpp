@@ -6,6 +6,7 @@
 #endif
 #include "nv2a.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -1132,10 +1133,18 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
     for (int p = 0; p < 2; ++p) {
         float ax, ay;
         if (!io::input::crosshair(p, ax, ay) || !hotd3::player_in_game(p)) continue;
+        // Only while the player can shoot: their shotgun shells are on screen (in play), or on the
+        // screens where you shoot to choose (HOTD3_CROSSHAIR_MENUS, on by default).
+        static const bool menus = !(std::getenv("HOTD3_CROSSHAIR_MENUS") && !std::strcmp(std::getenv("HOTD3_CROSSHAIR_MENUS"), "off"));
+        if (!pgraph::glb::shells_shown(p) && !(menus && pgraph::glb::choice_screen())) continue;
         const int cx = int(gx0 + ax * gw / 640.0f), cy = int(y + ay * ph / 480.0f);
         // A custom image (HOTD3_CROSSHAIR_IMAGE_P1/_P2), centred on the aim, fitted into the built-in
         // crosshair's size (5% of the window height at 100%).
-        if (const auto* img = crosshair::get(p, std::max(8, int(s * 0.05f + 0.5f)))) {
+        // The game's gun marks at the game's size (scaled with the picture, then by the size setting).
+        int fit = std::max(8, int(s * 0.05f + 0.5f));
+        if (const int from_h = crosshair::source_height(p); from_h > 0)
+            fit = std::max(8, int(float(crosshair::source_size(p)) * ph / float(from_h) * size + 0.5f));
+        if (const auto* img = crosshair::get(p, fit)) {
             images.push_back({cx - img->w / 2, cy - img->h / 2, img->w, img->h, img->px.data(), p, img->version});
             continue;
         }
@@ -1416,6 +1425,65 @@ bool present() {
                 std::fclose(f);
             }
         }
+    }
+    // --extract-gunmarks (HOTD3_EXTRACT_GUNMARKS): the game's own gun marks (its Test Menu's GUN MARK
+    // CHECK: player 1 left, player 2 right, on black) are cut out of the picture and saved as the
+    // crosshair images (work/hdd/gunmark_p1.tga, _p2.tga), then the program ends.
+    if (static const bool ex = std::getenv("HOTD3_EXTRACT_GUNMARKS") != nullptr; ex && fresh && g.flips.load() >= 760) {
+        std::vector<u8> src;
+        read_picture(src);
+        const int W = g_src_w, H = g_src_h;
+        int saved = 0;
+        for (int p = 0; p < 2; ++p) {
+            // The mark's pixels in its half (between the title and the bottom line): its centre is their
+            // centroid (a ring with three evenly spaced prongs and a dot).
+            const int x0 = p == 0 ? 0 : W / 2, x1 = p == 0 ? W / 2 : W, y0 = H * 15 / 100, y1 = H * 85 / 100;
+            double sx = 0, sy = 0, sw = 0;
+            auto lum = [&](int x, int y) { const u8* q = &src[(size_t(y) * W + x) * 4]; return std::max({q[0], q[1], q[2]}); };
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x)
+                    if (const int l = lum(x, y); l > 24) { sx += x * double(l); sy += y * double(l); sw += l; }
+            if (sw <= 0) continue;
+            const int cx = int(sx / sw + 0.5), cy = int(sy / sw + 0.5);
+            int r = 0;
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x)
+                    if (lum(x, y) > 24) r = std::max(r, int(std::ceil(std::hypot(x - cx, y - cy))));
+            r += 2;
+            if (r < 6 || r > W / 4) continue;
+            const int n = 2 * r + 1;
+            const std::string id = "hotd3 gunmark h=" + std::to_string(H);  // (the image ID: the size it was cut at)
+            std::vector<u8> tga(18 + id.size() + size_t(n) * n * 4, 0);
+            tga[0] = u8(id.size());
+            std::memcpy(&tga[18], id.data(), id.size());
+            tga[2] = 2;  // uncompressed true colour
+            tga[12] = u8(n); tga[13] = u8(n >> 8); tga[14] = u8(n); tga[15] = u8(n >> 8);
+            tga[16] = 32; tga[17] = 0x28;  // 8 alpha bits, top-left origin
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x) {
+                    const int px = cx - r + x, py = cy - r + y;
+                    u8* o = &tga[18 + id.size() + (size_t(y) * n + x) * 4];
+                    if (px < 0 || py < 0 || px >= W || py >= H) continue;
+                    const u8* q = &src[(size_t(py) * W + px) * 4];
+                    // Drawn over black: the brightest channel is the coverage, the colour is unscaled by it.
+                    const int a = std::max({q[0], q[1], q[2]});
+                    if (a < 8) continue;
+                    o[0] = u8(std::min(255, q[2] * 255 / a)); o[1] = u8(std::min(255, q[1] * 255 / a));
+                    o[2] = u8(std::min(255, q[0] * 255 / a)); o[3] = u8(a);
+                }
+            std::error_code ec;
+            std::filesystem::create_directories("work/hdd", ec);
+            const std::string name = std::string("work/hdd/gunmark_p") + char('1' + p) + ".tga";
+            if (std::FILE* f = std::fopen((name + ".tmp").c_str(), "wb")) {
+                const bool ok = std::fwrite(tga.data(), 1, tga.size(), f) == tga.size();
+                std::fclose(f);
+                if (ok) std::filesystem::rename(name + ".tmp", name, ec);
+                saved += ok && !ec;
+            }
+        }
+        std::fprintf(stderr, "[crosshair] gun marks from the Test Menu: %d of 2 saved\n", saved);
+        log::end(saved == 2 ? "gun marks saved" : "gun marks not found");
+        std::_Exit(saved == 2 ? 0 : 3);
     }
     // A capture (F9): the window as shown, on GL here (Vulkan: in its presenter).
     if (!g_capture_shot.empty() && !g_vulkan) {

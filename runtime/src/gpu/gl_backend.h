@@ -113,5 +113,10 @@ std::mutex& ram_write_mutex();
 void shader_stats(u64& n, u64& ns);
 // Startup shader compilation (programs known from earlier runs): done / total (any thread).
 void shader_warmup_progress(int& done, int& total);
+// Player p's shotgun shells were drawn in the last few frames: the player can shoot (any thread).
+bool shells_shown(int p);
+// A screen where the players shoot to choose (route, floor, name entry): play without the shells, no
+// cutscene letterbox, no movie, for a moment (any thread).
+bool choice_screen();
 
 }  // namespace hotd3::gpu::pgraph::glb

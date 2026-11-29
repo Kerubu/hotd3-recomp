@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -24,6 +25,7 @@ struct Source {
     std::vector<uint8_t> rgba;  // as loaded (straight alpha)
     Image fitted;
     int fitted_size = -1;
+    int from_h = 0;  // gun marks: the picture height they were cut from
 };
 Source g_src[2];
 uint64_t g_version = 0;
@@ -31,7 +33,26 @@ uint64_t g_version = 0;
 void load(int p, Source& s) {
     s.tried = true;
     const char* path = std::getenv(p == 0 ? "HOTD3_CROSSHAIR_IMAGE_P1" : "HOTD3_CROSSHAIR_IMAGE_P2");
-    if (!path || !*path) return;
+    // No image of the player's own: the game's gun marks, if they were taken from its Test Menu
+    // (--extract-gunmarks) and the simple cross wasn't chosen.
+    static const std::string gunmark[2] = {"work/hdd/gunmark_p1.tga", "work/hdd/gunmark_p2.tga"};
+    if (!path || !*path) {
+        const char* style = std::getenv("HOTD3_CROSSHAIR_STYLE");
+        if (style && !std::strcmp(style, "simple")) return;
+        if (std::FILE* f = std::fopen(gunmark[p].c_str(), "rb")) std::fclose(f);
+        else return;
+        path = gunmark[p].c_str();
+        // (its TGA image ID: "hotd3 gunmark h=N")
+        if (std::FILE* f = std::fopen(path, "rb")) {
+            unsigned char hdr[18 + 64] = {};
+            const size_t n = std::fread(hdr, 1, sizeof hdr, f);
+            std::fclose(f);
+            if (n >= 18 && hdr[0] > 0 && 18u + hdr[0] <= n) {
+                const std::string id(reinterpret_cast<const char*>(hdr + 18), hdr[0]);
+                if (const size_t at = id.find("h="); at != std::string::npos) s.from_h = std::atoi(id.c_str() + at + 2);
+            }
+        }
+    }
     int w = 0, h = 0, n = 0;
     stbi_uc* data = stbi_load(path, &w, &h, &n, 4);
     if (!data || w <= 0 || h <= 0) {
@@ -45,7 +66,7 @@ void load(int p, Source& s) {
     s.h = h;
     s.rgba.assign(data, data + size_t(w) * size_t(h) * 4);
     stbi_image_free(data);
-    std::fprintf(stderr, "[crosshair] player %d: custom image %dx%d\n", p + 1, w, h);
+    std::fprintf(stderr, "[crosshair] player %d: %s %dx%d\n", p + 1, s.from_h ? "the game's gun mark" : "custom image", w, h);
 }
 
 // Shrink to fit `size` (box filter, alpha-weighted colour), then make it drawable without blending.
@@ -92,6 +113,19 @@ void fit(Source& s, int size) {
 bool probe(const char* path, int& w, int& h) {
     int n = 0;
     return path && *path && stbi_info(path, &w, &h, &n) && w > 0 && h > 0;
+}
+
+int source_height(int player) {
+    if (player < 0 || player > 1) return 0;
+    Source& s = g_src[player];
+    if (!s.tried) load(player, s);
+    return s.rgba.empty() ? 0 : s.from_h;
+}
+int source_size(int player) {
+    if (player < 0 || player > 1) return 0;
+    Source& s = g_src[player];
+    if (!s.tried) load(player, s);
+    return s.rgba.empty() ? 0 : std::max(s.w, s.h);
 }
 
 const Image* get(int player, int size) {

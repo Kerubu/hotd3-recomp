@@ -44,6 +44,9 @@ void wait_event(void* e, unsigned ms);
 void set_args(int argc, char** argv);
 std::vector<std::string> args();
 void relaunch(bool test_mode);
+// Run this program again with `args` and wait for it (at most timeout_ms; then it is ended).
+// Its exit code, or -1 if it couldn't start or was ended.
+int run_self_and_wait(const std::vector<std::string>& args, unsigned timeout_ms);
 // The calling thread's scheduling priority: kTimeCritical for the small threads whose timing the
 // game depends on (its vblank timer, the USB controller's 1 ms frames), kBackground for helpers
 // that may wait (shader compile workers). Windows only; elsewhere the defaults stay (raising needs

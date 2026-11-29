@@ -72,8 +72,15 @@ const std::vector<Option> kOptions = {
       {"1600x900", "1600x900"}, {"1920x1080", "1920x1080"}, {"2560x1440", "2560x1440"}, {"3840x2160", "3840x2160"}},
      "1280x720"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
-     "A crosshair at each player's aim point (red player 1, blue player 2), shown while that player is "
-     "in a game (from pressing start until game over; either side can play alone).",
+     "A crosshair at each player's aim point, shown while that player can shoot.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
+     "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
+     "first time. Simple: a plain cross. A custom image below replaces either.",
+     {{"gunmark", "Gun marks"}, {"simple", "Simple cross"}}, "gunmark"},
+    {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
+     "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
+     "In play it shows while your shotgun shells are on screen.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
     {"crosshair_size", "HOTD3_CROSSHAIR_SIZE", "Display", "Crosshair size",
      "Relative to the window's height (the screen's when fullscreen); 100% is 5% of it across.",
@@ -164,7 +171,8 @@ const std::vector<Option> kOptions = {
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
     {"install_dir", nullptr, "Files", "", "", {}, ""},
-    {"calibration_prompted", nullptr, "Files", "", "", {}, "0"},  // 1: the first-run gun calibration question was asked  // game data folder (empty: per-user data folder)
+    {"calibration_prompted", nullptr, "Files", "", "", {}, "0"},
+    {"gunmarks_tried", nullptr, "Files", "", "", {}, "0"},  // 1: the gun marks were taken (or tried) from the Test Menu  // 1: the first-run gun calibration question was asked  // game data folder (empty: per-user data folder)
     {"skip_launcher", nullptr, "Launcher", "Show this launcher",
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
 };

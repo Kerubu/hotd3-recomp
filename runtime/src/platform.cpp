@@ -10,6 +10,8 @@
 #include <string>
 #ifndef _WIN32
 #include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
 #endif
 
 #ifdef _WIN32
@@ -183,6 +185,60 @@ void relaunch(bool test_mode) {
     for (std::string& a : args) argv.push_back(a.data());
     argv.push_back(nullptr);
     execv(exe_path().c_str(), argv.data());  // (inside an AppImage: its mounted binary, still mounted)
+#endif
+}
+
+int run_self_and_wait(const std::vector<std::string>& args, unsigned timeout_ms) {
+    std::fflush(stderr);
+    std::fflush(stdout);
+#ifdef _WIN32
+    std::wstring cmd = L'"' + exe_path().wstring() + L'"';
+    for (const std::string& a : args) {
+        const int n = MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, nullptr, 0);
+        std::wstring w(n > 0 ? size_t(n - 1) : 0, L'\0');
+        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, w.data(), n);
+        cmd += L" \"" + w + L'"';
+    }
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    const std::wstring exe = exe_path().wstring();
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return -1;
+    CloseHandle(pi.hThread);
+    int rc = -1;
+    if (WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_OBJECT_0) {
+        DWORD code = 0;
+        if (GetExitCodeProcess(pi.hProcess, &code)) rc = int(code);
+    } else {
+        TerminateProcess(pi.hProcess, 1);
+    }
+    CloseHandle(pi.hProcess);
+    return rc;
+#else
+    const pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        std::vector<std::string> a{exe_path().string()};
+        a.insert(a.end(), args.begin(), args.end());
+        std::vector<char*> argv;
+        for (std::string& x : a) argv.push_back(x.data());
+        argv.push_back(nullptr);
+        execv(exe_path().c_str(), argv.data());
+        _exit(127);
+    }
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    for (;;) {
+        int status = 0;
+        const pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid) return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        if (r < 0) return -1;
+        if (std::chrono::steady_clock::now() > end) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            return -1;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
 #endif
 }
 

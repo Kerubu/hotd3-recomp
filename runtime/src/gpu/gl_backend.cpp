@@ -159,6 +159,9 @@ std::mutex g_display_m;  // guards g_published, read fences
 std::map<u32, DisplayFrame> g_published;
 
 u64 g_epoch = 0;
+std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
+std::atomic<u64> g_epoch_now{0};
+std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 u64 g_3d_epoch = ~0ull;  // last frame with a 3D draw (any target)
 std::atomic<bool> g_no_cull{false};   // F8 (developer)
 std::atomic<bool> g_no_atest{false};  // F7 (developer)
@@ -1583,6 +1586,17 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool feedback_sprites = g_cur_wide < 1.0f && reads_itself && d.blend && !d.full_screen_2d;
     const bool full_read = (stretch && (g_cur_wide < 1.0f || copies_wide)) || screen_effect || feedback_sprites;
     u.wide = full_read ? -1.0f : g_cur_wide;
+    // The shotgun shells (small 3D models in front of everything at each player's side): the
+    // crosshair shows while a player's are on screen (when that player can shoot).
+    if (!d.flat2d && d.surf.width == 640 && d.surf.height == 480 && d.bw0 > 950.0f && d.bw1 < 1400.0f && d.bz0 > 6.5e6f &&
+        d.bz1 < 1.05e7f && d.bx1 - d.bx0 <= 90.0f && d.by1 - d.by0 <= 90.0f && d.by0 >= 150.0f) {
+        if (d.bx1 <= 165.0f) g_shells_epoch[0] = g_epoch;
+        else if (d.bx0 >= 475.0f) g_shells_epoch[1] = g_epoch;
+    }
+    // Cutscene letterbox bars and movie frames: not a screen to shoot at (the crosshair stays hidden).
+    if (d.flat2d && !d.textured() && std::fabs(d.bw0 - 0.101f) < 0.0005f && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f)
+        g_cutscene_epoch = g_epoch;
+    if (d.full_screen_2d && d.textured() && g_draw_tex0_moving) g_cutscene_epoch = g_epoch;
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
     // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
     if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.bx1 - d.bx0 < 700.0f && d.by1 - d.by0 < 120.0f && (d.by0 < 4.0f || d.by1 > 476.0f)) {
@@ -1601,6 +1615,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          g_trace_path, d.flat2d, d.full_screen_2d, stretch, d.blend, d.surf.width, d.surf.height, d.surf.color_base,
                          d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.bz0, d.bz1, d.gl_prim, g_draw_tris.size());
     }
+    // HOTD3_TRACE_TEX=1 (testing): each texture drawn (once): where it is in guest memory.
+    if (static const bool tt = std::getenv("HOTD3_TRACE_TEX") != nullptr; tt && d.textured()) {
+        static std::set<u64> seen;
+        if (seen.insert(g_draw_tex0_hash).second)
+            std::fprintf(stderr, "[tex] %016llx @%08x fmt %x lin %d %ux%u pitch %u epoch %llu path %s flat %d blend %d box %.0f,%.0f-%.0f,%.0f\n",
+                         (unsigned long long)g_draw_tex0_hash, d.tex[0].base, d.tex[0].fmt, d.tex[0].linear, d.tex[0].w, d.tex[0].h, d.tex[0].pitch,
+                         (unsigned long long)g_epoch, g_trace_path, d.flat2d, d.blend, d.bx0, d.by0, d.bx1, d.by1);
+    }
     // HOTD3_TRACE_WIDE=1 (testing): draws reading a widened picture that are not stretched.
     if (static const bool tw = std::getenv("HOTD3_TRACE_WIDE") != nullptr; tw && copies_wide && d.surf.width >= 320) {
         static std::map<std::tuple<int, int, int, int, int, bool, bool>, int> seen;
@@ -1614,8 +1636,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (static const bool ts = std::getenv("HOTD3_TRACE_SMALL") != nullptr; ts && d.surf.width == 640 && d.bx1 > d.bx0 && d.bx1 - d.bx0 < 500.0f) {
         static std::map<std::pair<u64, int>, int> seen;
         if (seen[{g_draw_tex0_hash, d.flat2d}]++ < 6)
-            std::fprintf(stderr, "[small] %016llx flat %d prim %x blend %d depth %d epoch %llu box %.0f,%.0f-%.0f,%.0f tex %ux%u tris %zu path %s w %g..%g z %g..%g\n",
-                         (unsigned long long)g_draw_tex0_hash, d.flat2d, d.gl_prim, d.blend, d.depth_test, (unsigned long long)g_epoch,
+            std::fprintf(stderr, "[small] %016llx @%08x fmt %x lin %d flat %d prim %x blend %d depth %d epoch %llu box %.0f,%.0f-%.0f,%.0f tex %ux%u tris %zu path %s w %g..%g z %g..%g\n",
+                         (unsigned long long)g_draw_tex0_hash, d.tex[0].base, d.tex[0].fmt, d.tex[0].linear, d.flat2d, d.gl_prim, d.blend, d.depth_test, (unsigned long long)g_epoch,
                          d.bx0, d.by0, d.bx1, d.by1, d.tex[0].w, d.tex[0].h, g_draw_tris.size(), g_trace_path, d.bw0, d.bw1, d.bz0, d.bz1);
     }
     // 2D that the game keeps off-screen in 4:3 (pieces of an animation waiting to slide
@@ -2659,6 +2681,7 @@ void flush() {
         }
     g_dev->flush();  // end of the guest frame: submit it
     ++g_epoch;
+    g_epoch_now.store(g_epoch, std::memory_order_relaxed);
 }
 
 void poll() {
@@ -2771,4 +2794,16 @@ void note_scanout(u32 phys) {
     g_scanouts[g_scanout_next.fetch_add(1) % kScanouts].store(phys, std::memory_order_relaxed);
 }
 
+}  // namespace hotd3::gpu::pgraph::glb
+
+namespace hotd3::gpu::pgraph::glb {
+bool shells_shown(int p) {
+    const u64 at = g_shells_epoch[p & 1].load(std::memory_order_relaxed);
+    return at != ~0ull && g_epoch_now.load(std::memory_order_relaxed) <= at + 8;
+}
+bool choice_screen() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed);
+    auto ago = [&](u64 at) { return at == ~0ull ? ~0ull : now - std::min(now, at); };
+    return ago(g_shells_epoch[0]) > 30 && ago(g_shells_epoch[1]) > 30 && ago(g_cutscene_epoch) > 30;
+}
 }  // namespace hotd3::gpu::pgraph::glb
