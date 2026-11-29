@@ -1243,6 +1243,18 @@ std::vector<RecentSpark> g_recent_sparks;
 RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started falling out
 
 bool hud_enabled(const DrawState& d) {
+    // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
+    if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
+        static std::map<u64, int> seen;
+        TriBox bb = g_draw_tris[0];
+        for (const TriBox& b : g_draw_tris) {
+            bb.x0 = std::min(bb.x0, b.x0); bb.y0 = std::min(bb.y0, b.y0);
+            bb.x1 = std::max(bb.x1, b.x1); bb.y1 = std::max(bb.y1, b.y1);
+        }
+        if (seen[g_draw_tex0_hash]++ < 40)
+            std::fprintf(stderr, "[2d] %016llx frame %llu box %.0f,%.0f-%.0f,%.0f (%zu tris)\n", (unsigned long long)g_draw_tex0_hash,
+                         (unsigned long long)g_epoch, bb.x0, bb.y0, bb.x1, bb.y1, g_draw_tris.size());
+    }
     // HOTD3_TRACE_HUD_TEX=1 (testing): each texture drawn flat in 2D during gameplay, with where (up to 12
     // places per texture) -- to find HUD pieces missing from kHudTextures.
     if (static const bool tr = std::getenv("HOTD3_TRACE_HUD_TEX") != nullptr;

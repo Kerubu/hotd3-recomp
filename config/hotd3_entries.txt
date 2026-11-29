@@ -11,3 +11,4 @@
 setjmp 0x00125870
 longjmp-jump 0x00125961
 0x00148828  # called from 0x00148350 (found at run time)
+0x00019e40  # called from 0x00018a4e (first boss's club attack; found at run time)
