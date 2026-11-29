@@ -19,14 +19,24 @@ using Vec4 = std::array<float, 4>;
 // about 0.1 (the near plane: text, the cutscene letterbox bars), besides w = 1. A draw whose vertices all share one of these is 2D ("flat").
 // Text and titles also sit on a family of layers at whole multiples of w = 559.98 (2x, 3x, 5x ... 20x:
 // chapter titles, the attract text), and the cutscene character profiles at w = 560.09 / 560.15.
+// Those layer w values scale with the game's projection: 560.541 in Chapter 0, 84.08 from Chapter 1 on
+// (the HUD plane's depth, z about 16761, stays). g_layer_scale = the HUD layer's w now / 560.541,
+// learned from the HUD plane's own draws (note_layer); the other layers and the shells scale with it.
+// (0.1001 and 1 don't change.)
+inline float g_layer_scale = 1.0f;
+inline void note_layer(float w, float z) {
+    if (z > 16700.0f && z < 16800.0f && w > 2.0f && w < 5000.0f) g_layer_scale = w / 560.541f;
+}
 inline bool hotd3_text_layer_w(float w) {
+    w /= g_layer_scale;
     if (w < 559.0f || w > 11300.0f) return false;
     const float k = std::round(w / 559.98f);
     return k >= 1.0f && k <= 20.0f && std::fabs(w - k * 559.98f) < 0.02f * k;
 }
-inline bool hotd3_profile_layer_w(float w) { return w > 560.05f && w < 560.2f; }
+inline bool hotd3_profile_layer_w(float w) { w /= g_layer_scale; return w > 560.05f && w < 560.2f; }
+inline bool hotd3_hud_layer_w(float w) { return std::fabs(w / g_layer_scale - 560.541f) < 0.05f; }
 inline bool screen_layer_w(float w, float first) {
-    const bool layer = std::fabs(w - 1.0f) < 1e-4f || std::fabs(w - 560.541f) < 0.05f || std::fabs(w - 0.1005f) < 0.0008f ||  // (0.1001 text, 0.101 the cutscene bars)
+    const bool layer = std::fabs(w - 1.0f) < 1e-4f || hotd3_hud_layer_w(w) || std::fabs(w - 0.1005f) < 0.0008f ||  // (0.1001 text, 0.101 the cutscene bars)
                        hotd3_text_layer_w(w) || hotd3_profile_layer_w(w);
     return layer && std::fabs(w - first) <= 1e-4f * std::max(1.0f, first);
 }
@@ -132,7 +142,8 @@ struct DrawState {
         overlay2d = flat && !full;
     }
     float bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
-    float bw0 = 0, bw1 = 0, bz0 = 0, bz1 = 0;  // w and z ranges of a small draw's vertices (CPU path)
+    float bw0 = 0, bw1 = 0, bz0 = 0, bz1 = 0;
+    u64 mesh_key = 0;  // GPU vertex path: the vertex data drawn (array base, stride, index range), 0 unknown  // w and z ranges of a small draw's vertices (CPU path)
     void classify_wide(bool flat, float x0, float x1, float y0, float y1) {
         flat2d = flat;
         bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;  // (bounds kept for non-flat draws too)

@@ -1275,7 +1275,7 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     // things: ranking rows, attract-screen picture tiles, subtitles' ends.)
     // Shot ratings (EXCELLENT, GOOD, FASTER, TWIN SHOT) rise above each player's shells. Not for a
     // single new piece: the first letters of a caption at the side ("20 years after...").
-    const bool rating = !strict && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 48.0f;
+    const bool rating = !strict && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 48.0f && g_epoch > g_cutscene_epoch + 30;  // (not profiles' lines in cutscenes)
     if (rating && x1 <= 175.0f) return -1;
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
@@ -1323,7 +1323,7 @@ void close_hotd3_hud_frame() {
 // the scene is at 1.67e7). Right after a cutscene the camera eases back and they sit a little
 // nearer or farther for a second or two: the range allows for that.
 bool hotd3_shell(const DrawState& d) {
-    return d.bw0 > 600.0f && d.bw1 < 2200.0f && d.bz0 > 3.5e6f && d.bz1 < 1.25e7f && d.bx1 > d.bx0 &&
+    return d.bw0 / g_layer_scale > 600.0f && d.bw1 / g_layer_scale < 2200.0f && d.bz0 > 3.5e6f && d.bz1 < 1.25e7f && d.bx1 > d.bx0 &&
            d.bx1 - d.bx0 <= 100.0f && d.by1 - d.by0 <= 100.0f;
 }
 
@@ -1366,9 +1366,23 @@ bool hud_enabled(const DrawState& d) {
     // 8e6 where the scene is at 1.67e7), in a column at each player's side: they move out with the
     // rest of that player's HUD.
     if (!d.flat2d) {
+        // A shell is drawn in more than one pass over the same vertices (the brass rim's shine is a
+        // pass the CPU can't measure): later passes of a mesh seen as a shell this frame go with it.
+        static std::unordered_map<u64, std::pair<int, u64>> shell_mesh;
         const bool shell = hotd3_shell(d) && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
-        if (!shell) return false;
-        g_hud_sides.assign(g_draw_vertices, d.bx1 <= 165.0f ? -1.0f : 1.0f);
+        int side = 0;
+        if (shell) {
+            side = d.bx1 <= 165.0f ? -1 : 1;
+            if (d.mesh_key) {
+                if (shell_mesh.size() > 256) shell_mesh.clear();
+                shell_mesh[d.mesh_key] = {side, g_epoch};
+            }
+        } else if (d.mesh_key) {
+            const auto it = shell_mesh.find(d.mesh_key);
+            if (it != shell_mesh.end() && it->second.second + 1 >= g_epoch) side = it->second.first;
+        }
+        if (!side) return false;
+        g_hud_sides.assign(g_draw_vertices, float(side));
         return true;
     }
     if (g_draw_tris.empty()) return false;
@@ -1622,7 +1636,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f)
         g_cutscene_epoch = g_epoch;
     // (Movie frames drawn 4:3 or smaller -- the chapter title cards -- count too: big, moving pictures.)
-    if (d.textured() && g_draw_tex0_moving && (d.full_screen_2d || (d.flat2d && d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))
+    if (d.textured() && g_draw_tex0_moving && (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
         g_cutscene_epoch = g_epoch;
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
     // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
@@ -1701,7 +1715,9 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // content changes every frame or two) is scaled up to fill the width, cutting off the top and bottom.
     static const bool fmv_zoom_on = std::getenv("HOTD3_FMV_ZOOM") && std::atoi(std::getenv("HOTD3_FMV_ZOOM")) != 0;
     const bool fmv_zoom = fmv_zoom_on && g_cur_wide < 1.0f && !full_read && d.textured() && g_draw_tex0_moving &&
-                          (d.full_screen_2d || (d.flat2d && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 >= 440.0f));
+                          (d.full_screen_2d || (d.flat2d && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 >= 440.0f) ||
+                           // the chapter title cards: the movie drawn as tiles on a text/title layer
+                           (d.flat2d && hotd3_text_layer_w(d.bw0) && !hud));
     if (static const bool tf = std::getenv("HOTD3_TRACE_FMV") != nullptr; tf && d.textured() && (d.full_screen_2d || g_draw_tex0_moving || d.bx1 - d.bx0 >= 400.0f)) {
         static int n = 0;
         static std::set<std::tuple<u32, u32, u32, bool, bool, bool, bool>> seen;
@@ -1946,7 +1962,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     DrawState d = d_in;
     d.big_mesh = tris.size() >= 96;
     // Small draws (any target), and draws reading a widened target (screen effects).
-    const bool shellish = tris.size() <= 6144 && tris.front().w > 600.0f && tris.front().w < 2200.0f && tris.front().z > 3.5e6f &&
+    const bool shellish = tris.size() <= 6144 && tris.front().w / g_layer_scale > 600.0f && tris.front().w / g_layer_scale < 2200.0f && tris.front().z > 3.5e6f &&
                           tris.front().z < 1.25e7f;  // (a shotgun shell's part with many vertices: the brass rim)
     const bool small = tris.size() <= 384 || shellish;
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
@@ -1955,6 +1971,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
         d.bw1 = d.bz1 = -1e30f;
+        note_layer(tris.front().w, tris.front().z);
         for (const Vertex& v : tris) {
             flat = flat && screen_layer_w(v.w, tris.front().w);
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);

@@ -1601,7 +1601,10 @@ void draw_primitives(const std::vector<Vertex>& v) {
 // draw has to take the CPU path (unsupported formats, sparse/huge index range).
 // A vertex that could belong to a shotgun shell (a 3D model in front of everything: w about
 // 1000-1300, depth about 8e6). Shell parts with many vertices (the brass rim) are measured too.
-static bool shellish(const Vertex& v) { return v.w > 600.0f && v.w < 2200.0f && v.z > 3.5e6f && v.z < 1.25e7f; }
+static bool shellish(const Vertex& v) {
+    const float w = v.w / g_layer_scale;
+    return w > 600.0f && w < 2200.0f && v.z > 3.5e6f && v.z < 1.25e7f;
+}
 
 bool try_draw_ff_gpu() {
     static const bool cpu_only = std::getenv("HOTD3_CPU_VERTEX") != nullptr;
@@ -1669,6 +1672,8 @@ bool try_draw_ff_gpu() {
     size_t hud_vertices = 0;
     // (Bigger draws too if they read a widened target: screen distortion effects.)
     d.big_mesh = hi - lo >= 64;
+    if (arr.attr[0].enabled)
+        d.mesh_key = (u64(arr.attr[0].base) << 32 | u64(arr.attr[0].stride) << 24) ^ (u64(lo) * 0x9E3779B1u) ^ (u64(hi) << 7) ^ 1;
     if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])))) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
@@ -1682,6 +1687,7 @@ bool try_draw_ff_gpu() {
         for (u32 i = lo; i <= hi; ++i) {
             vs.push_back(fetch_array_vertex(i));
             const Vertex& vx = vs.back();
+            if (i == lo) note_layer(vx.w, vx.z);
             flat = flat && screen_layer_w(vx.w, vs.front().w);
             d.bw0 = i == lo ? vx.w : std::min(d.bw0, vx.w); d.bw1 = i == lo ? vx.w : std::max(d.bw1, vx.w);
             d.bz0 = i == lo ? vx.z : std::min(d.bz0, vx.z); d.bz1 = i == lo ? vx.z : std::max(d.bz1, vx.z);
@@ -1691,7 +1697,9 @@ bool try_draw_ff_gpu() {
         }
         const bool measured = vs.size() == size_t(hi - lo + 1);
         d.classify_wide(flat, x0, x1, y0, y1);
-        if (measured) hud_vertices = vs.size();  // (3D HUD pieces -- the shells -- move whole)
+        // (3D HUD pieces -- the shells -- move whole; their other passes, whose vertices the CPU
+        // can't evaluate, are recognised by their vertex data: mesh_key.)
+        if (measured || (!flat && hi - lo < 8192)) hud_vertices = size_t(hi - lo + 1);
         // HUD pieces: triangle bounds for the backend's per-element decision.
         if (flat && gl_prim == 0x0004 && d.surf.width == 640 && d.surf.height == 480) {  // HUD: screen-size targets
             hud_vertices = vs.size();
