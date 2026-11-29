@@ -502,6 +502,7 @@ Texture mip_level(const Texture& t, u32 l, u32& offset) {
 
 u32 texture_bytes(const Texture& t) {
     if (t.cube) return cube_face_stride(t) * 6;
+    if (t.volume) return t.w * t.h * t.d * texel_bytes(t.fmt);
     u32 off = 0;
     mip_level(t, gl_levels(t), off);
     return off;
@@ -586,7 +587,7 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     if (content) *content = 0;
     if (alpha_one) *alpha_one = false;
     if (const dev::Tex rt = alias_render_target(t, wide_k, alpha_one)) return rt;
-    const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4),
+    const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4) | (t.log_d << 12),
                                  t.fmt == 0x0B ? t.palette : 0u};
     CachedTexture& c = g_textures[key];
     struct Out {
@@ -612,6 +613,23 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     }
     c.hash = h;
     ProfScope prof_up(g_prof_tex_upload);
+    if (t.volume) {  // slices side by side (the shader filters between them)
+        const u32 aw = t.w * t.d;
+        if (c.tex && c.compressed) { g_dev->destroy_texture(c.tex); c.tex = {}; }
+        if (!c.tex) {
+            c.tex = g_dev->create_texture(int(aw), int(t.h), 1, dev::Fmt::BGRA8);
+            c.compressed = false;
+        }
+        static int logged = 0;
+        if (logged++ < 8)
+            std::fprintf(stderr, "[tex] volume texture %08x %ux%ux%u fmt %02x\n", t.base, t.w, t.h, t.d, t.fmt);
+        std::vector<u32> px(size_t(aw) * t.h);
+        for (u32 z = 0; z < t.d; ++z)
+            for (u32 y = 0; y < t.h; ++y)
+                for (u32 x = 0; x < t.w; ++x) px[size_t(y) * aw + z * t.w + x] = fetch_texel3(t, x, y, z);
+        g_dev->upload(c.tex, 0, 0, 0, 0, int(aw), int(t.h), px.data(), px.size() * 4);
+        return c.tex;
+    }
     const u32 levels = gl_levels(t);
     const dev::Fmt bc = g_dev->supports_bc() ? bc_format(t.fmt) : dev::Fmt::BGRA8;
     if (c.tex && c.compressed != (bc != dev::Fmt::BGRA8)) {
@@ -806,7 +824,12 @@ ShaderKey make_key(const DrawState& d) {
     ShaderKey k;
     for (int i = 0; i < 4; ++i)
         k.words.push_back(((d.stage_modes >> (5 * i)) & 0x1F) | ((i < d.tex_used && d.tex[i].enabled) ? 0x100u : 0u) |
-                          ((i < d.tex_used && d.tex[i].enabled && d.tex[i].cube) ? 0x200u : 0u));
+                          ((i < d.tex_used && d.tex[i].enabled && d.tex[i].cube) ? 0x200u : 0u) |
+                          // volume: log2 of its depth, and whether s/t/r wrap (else clamp)
+                          ((i < d.tex_used && d.tex[i].enabled && d.tex[i].volume)
+                               ? (d.tex[i].log_d << 12) | (d.tex[i].addr_u == 1 ? 0x10000u : 0u) |
+                                     (d.tex[i].addr_v == 1 ? 0x20000u : 0u) | (d.tex[i].addr_p == 1 ? 0x40000u : 0u)
+                               : 0u));
     k.words.push_back(d.comb.stages | (d.comb.mux_msb ? 0x100u : 0u) | (d.alpha_test ? 0x1000u | (d.alpha_func << 16) : 0u));
     for (u32 s = 0; s < d.comb.stages; ++s) {
         k.words.push_back(d.comb.st[s].ci);
@@ -902,8 +925,26 @@ void main() {
         if (mode == 4) s += "    R[" + std::to_string(8 + i) + "] = clamp(T[" + I + "], 0.0, 1.0);\n";
         else if (mode && has_tex && (key.words[size_t(i)] & 0x200))  // cube map: direction lookup
             s += "    R[" + std::to_string(8 + i) + "] = texture(uCube" + I + ", T[" + I + "].xyz);\n";
+        else if (mode && has_tex && ((key.words[size_t(i)] >> 12) & 0xF)) {
+            // Volume texture (the flashlight's and the lamps' light cones): slices side by side in a
+            // 2D texture; the lookup clamps or wraps inside a slice and blends the two nearest slices.
+            const u32 w = key.words[size_t(i)];
+            const std::string D = std::to_string(1u << ((w >> 12) & 0xF)) + ".0";
+            const std::string q = (mode == 1 || mode == 2) ? "(T[" + I + "].w != 0.0 ? T[" + I + "].w : 1.0)" : "1.0";
+            auto axis = [](const std::string& v, bool wrap) { return wrap ? "fract(" + v + ")" : "clamp(" + v + ", 0.0, 1.0)"; };
+            s += "    { vec3 c = T[" + I + "].xyz / " + q + "; vec2 ts = vec2(textureSize(uTex" + I + ", 0)); float D = " + D + ";\n";
+            s += "      vec2 uv = vec2(" + axis("c.x", w & 0x10000) + ", " + axis("c.y", w & 0x20000) + ");\n";
+            s += "      vec2 hp = 0.5 / vec2(ts.x / D, ts.y); uv = clamp(uv, hp, 1.0 - hp);\n";
+            s += "      float z = " + axis("c.z", w & 0x40000) + " * D - 0.5; float z0 = floor(z); float fz = z - z0;\n";
+            if (w & 0x40000)
+                s += "      float s0 = mod(z0, D), s1 = mod(z0 + 1.0, D);\n";
+            else
+                s += "      float s0 = clamp(z0, 0.0, D - 1.0), s1 = clamp(z0 + 1.0, 0.0, D - 1.0);\n";
+            s += "      R[" + std::to_string(8 + i) + "] = mix(texture(uTex" + I + ", vec2((s0 + uv.x) / D, uv.y)), texture(uTex" + I +
+                 ", vec2((s1 + uv.x) / D, uv.y)), fz); }\n";
+        }
         else if (mode && has_tex) {
-            const std::string q = mode == 1 ? "(T[" + I + "].w != 0.0 ? T[" + I + "].w : 1.0)" : "1.0";
+            const std::string q = (mode == 1 || mode == 2) ? "(T[" + I + "].w != 0.0 ? T[" + I + "].w : 1.0)" : "1.0";
             s += "    R[" + std::to_string(8 + i) + "] = texture(uTex" + I + ", wuv(T[" + I + "].xy / " + q + " * uTexScale[" + I + "].xy, " + I + "));\n";
         }
     }

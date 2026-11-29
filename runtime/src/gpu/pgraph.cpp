@@ -654,6 +654,26 @@ Vertex fetch_array_vertex(u32 index) {
 
 // ================================================================ surfaces
 
+u32 swizzle_offset3(u32 x, u32 y, u32 z, u32 log_w, u32 log_h, u32 log_d) {
+    u32 off = 0, bit = 0;
+    for (u32 i = 0; i < std::max(log_w, std::max(log_h, log_d)); ++i) {
+        if (i < log_w) off |= ((x >> i) & 1) << bit++;
+        if (i < log_h) off |= ((y >> i) & 1) << bit++;
+        if (i < log_d) off |= ((z >> i) & 1) << bit++;
+    }
+    return off;
+}
+
+u32 texel_bytes(u32 fmt) {
+    switch (fmt) {
+        case 0x00: case 0x01: case 0x0B: case 0x13: case 0x19: case 0x1B: case 0x1F: return 1;
+        case 0x02: case 0x03: case 0x04: case 0x05: case 0x10: case 0x11: case 0x17: case 0x1A: case 0x1C: case 0x1D:
+        case 0x20: case 0x27: case 0x28: case 0x29: case 0x2C: case 0x30: case 0x31: case 0x32: case 0x35:
+            return 2;
+        default: return 4;
+    }
+}
+
 u32 swizzle_offset(u32 x, u32 y, u32 log_w, u32 log_h) {
     u32 off = 0, bit = 0;
     for (u32 i = 0; i < std::max(log_w, log_h); ++i) {
@@ -818,11 +838,18 @@ Texture texture_state(int i) {
         t.log_h = (f >> 24) & 0xF;
         t.w = 1u << t.log_w;
         t.h = 1u << t.log_h;
+        if (((f >> 4) & 0xF) == 3 && !t.cube) {  // dimensionality 3: a volume texture
+            t.log_d = (f >> 28) & 0xF;
+            t.d = 1u << t.log_d;
+            t.volume = t.d > 1;
+            t.levels = 1;  // (only the top level is used)
+        }
     }
     t.w = std::max(t.w, 1u);
     t.h = std::max(t.h, 1u);
     t.addr_u = k(0x1B08 + o) & 0xF;
     t.addr_v = (k(0x1B08 + o) >> 8) & 0xF;
+    t.addr_p = (k(0x1B08 + o) >> 16) & 0xF;
     const u32 filt = k(0x1B14 + o);
     t.filter_linear = ((filt >> 24) & 0xF) != 1;  // mag filter: 1 = nearest
     t.palette = k(0x1B20 + o);
@@ -881,6 +908,15 @@ u32 dxt_texel(const Texture& t, u32 x, u32 y) {
         else alpha = ((6 - ai) * a0 + (ai - 1) * a1) / 5;
     }
     return (alpha << 24) | col;
+}
+
+u32 fetch_texel3(const Texture& t, u32 x, u32 y, u32 z) {
+    // Read the texel at its place in the volume through the linear path (one texel, pitch 0).
+    Texture one = t;
+    one.linear = true;
+    one.pitch = 0;
+    one.base = t.base + swizzle_offset3(x, y, z, t.log_w, t.log_h, t.log_d) * texel_bytes(t.fmt);
+    return fetch_texel(one, 0, 0);
 }
 
 u32 fetch_texel(const Texture& t, u32 x, u32 y) {

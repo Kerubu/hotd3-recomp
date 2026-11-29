@@ -66,6 +66,11 @@ struct Texture {
     u32 palette = 0;
     u32 border = 0;
     bool cube = false;  // six faces, each with all its mip levels, 128-byte aligned
+    // Volume (3D) texture: d slices of w x h (swizzled over x, y and z together). The renderer
+    // keeps them side by side in one 2D texture (w*d x h) and filters between slices itself.
+    u32 log_d = 0, d = 1;
+    bool volume = false;
+    u32 addr_p = 1;
     u32 levels = 1;
     // Minification: NV2A filter (1 nearest, 2 linear, 3-6 the GL mipmap modes in order
     // NEAREST_MIPMAP_NEAREST, LINEAR_MIPMAP_NEAREST, NEAREST_MIPMAP_LINEAR, LINEAR_MIPMAP_LINEAR),
@@ -240,6 +245,8 @@ inline Vec4 argb(u32 v) {
 u8* ram(u32 phys);
 u32 swizzle_offset(u32 x, u32 y, u32 log_w, u32 log_h);
 u32 fetch_texel(const Texture& t, u32 x, u32 y);
+u32 fetch_texel3(const Texture& t, u32 x, u32 y, u32 z);  // a volume texture's texel
+u32 texel_bytes(u32 fmt);
 void warn_once(const char* what, u32 v);
 
 }  // namespace hotd3::gpu::pgraph::detail
