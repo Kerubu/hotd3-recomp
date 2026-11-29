@@ -35,6 +35,10 @@ const std::vector<Option> kOptions = {
      "Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display "
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
      {{"auto", "Match display"}, {"0", "4:3 (original)"}, {"16:9", "16:9"}, {"16:10", "16:10"}, {"21:9", "21:9"}}, "0"},  // 4:3 until HOTD3's widescreen hooks exist (hooks.cpp)
+    {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
+     "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
+     "fills the width and cuts off a little at the top and bottom.",
+     {{"0", "4:3 with black sides"}, {"1", "Zoom to fill"}}, "0"},
     {"wide_hud", "HOTD3_WIDE_HUD", "Graphics", "HUD in widescreen",
      "Move the score, ammo and lives panels out to the screen edges in widescreen.",
      {{"1", "At the edges"}, {"0", "In the 4:3 area"}}, "1"},
@@ -92,6 +96,10 @@ const std::vector<Option> kOptions = {
      {{"1", "100%"}, {"0.9", "90%"}, {"0.8", "80%"}, {"0.7", "70%"}, {"0.6", "60%"}, {"0.5", "50%"},
       {"0.4", "40%"}, {"0.3", "30%"}, {"0.2", "20%"}, {"0.1", "10%"}},
      "1"},
+    {"sfx_3d_level", "HOTD3_3D_GAIN", "Audio", "Positioned sounds",
+     "Level of the sounds the game places around you (enemies' footsteps, growls, the bosses) against the "
+     "music, guns and voices. Balanced is the corrected level; Original is how they came out before.",
+     {{"0.45", "Quieter"}, {"0.586", "Balanced"}, {"0.75", "Louder"}, {"1", "Original (loud)"}}, "0.586"},
     {"check_updates", "HOTD3_CHECK_UPDATES", "Updates", "Check for updates",
      "When the program starts, look on GitHub for a newer version. If there is one, its changes are shown "
      "and you choose whether to update (only the program is replaced: the installed game, settings and "

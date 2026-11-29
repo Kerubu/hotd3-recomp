@@ -1,6 +1,8 @@
 // Internal PGRAPH types shared by the state decoder (pgraph.cpp), the software
 // rasteriser and the OpenGL backend (gl_backend.cpp).
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -11,6 +13,14 @@
 namespace hotd3::gpu::pgraph::detail {
 
 using Vec4 = std::array<float, 4>;
+
+// HOTD3 draws its 2D (HUD, text, sprites, fades) as quads at a fixed depth rather than with
+// pretransformed vertices: w = 560.541 (the 2D layer: one screen pixel per unit at that distance) or
+// 0.1001 (the near plane), besides w = 1. A draw whose vertices all share one of these is 2D ("flat").
+inline bool screen_layer_w(float w, float first) {
+    const bool layer = std::fabs(w - 1.0f) < 1e-4f || std::fabs(w - 560.541f) < 0.05f || std::fabs(w - 0.1001f) < 2e-5f;
+    return layer && std::fabs(w - first) <= 1e-4f * std::max(1.0f, first);
+}
 
 struct Vertex {
     float x, y, z, w;   // screen space, w = clip w
@@ -113,6 +123,7 @@ struct DrawState {
         overlay2d = flat && !full;
     }
     float bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
+    float bw0 = 0, bw1 = 0, bz0 = 0, bz1 = 0;  // w and z ranges of a small draw's vertices (CPU path)
     void classify_wide(bool flat, float x0, float x1, float y0, float y1) {
         flat2d = flat;
         bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;  // (bounds kept for non-flat draws too)

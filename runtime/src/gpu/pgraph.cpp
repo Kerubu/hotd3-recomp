@@ -1678,7 +1678,7 @@ bool try_draw_ff_gpu() {
         for (u32 i = lo; i <= hi; ++i) {
             vs.push_back(fetch_array_vertex(i));
             const Vertex& vx = vs.back();
-            flat = flat && std::fabs(vx.w - 1.0f) < 1e-4f;
+            flat = flat && screen_layer_w(vx.w, vs.front().w);
             x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
             if (big && !flat) break;

@@ -440,8 +440,11 @@ struct CachedTexture {
     u64 hash = 0;
     u64 epoch = ~0ull;
     bool compressed = false;  // S3TC storage (DXT uploaded as is)
+    u64 changed_epoch = 0;    // last frame its content changed
+    int streak = 0;           // content changes in a row, a few frames apart at most (a movie playing)
 };
 std::map<std::array<u32, 7>, CachedTexture> g_textures;
+bool g_draw_tex0_moving = false;  // stage 0's texture changes every frame or two (movie frames)
 
 u32 level_bytes(const Texture& t, u32 w, u32 h) {
     switch (t.fmt) {
@@ -576,7 +579,10 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4),
                                  t.fmt == 0x0B ? t.palette : 0u};
     CachedTexture& c = g_textures[key];
-    struct Out { CachedTexture& c; u64* content; ~Out() { if (content) *content = c.hash; } } out{c, content};
+    struct Out {
+        CachedTexture& c; u64* content;
+        ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.streak >= 8 && c.changed_epoch + 6 >= g_epoch; } }
+    } out{c, content};
     if (c.tex && c.epoch == g_epoch) return c.tex;
     const u32 bytes = texture_bytes(t);
     sync_range(t.base, bytes);  // render-to-texture: make RAM current first
@@ -588,6 +594,10 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     }
     c.epoch = g_epoch;
     if (c.tex && c.hash == h) return c.tex;
+    if (c.tex) {
+        c.streak = c.changed_epoch + 6 >= g_epoch ? c.streak + 1 : 1;  // (double-buffered movie frames: every 4 frames each)
+        c.changed_epoch = g_epoch;
+    }
     c.hash = h;
     ProfScope prof_up(g_prof_tex_upload);
     const u32 levels = gl_levels(t);
@@ -697,6 +707,7 @@ vec4 widen(vec4 c) {
     vClip = 0.0;
     if (uWide > 0.0 && uWide < 1.0) {
         float hs = uWideShift > 0.5 ? hudSide[VERTEX_ID - uHudBase] : 0.0;  // VERTEX_ID: defined by the device
+        if (uWideShift > 1.5) { c.y = c.y / uWide; return c; }  // movie zoomed to fill the width (top/bottom cut)
         if (hs > 1.5) { vClip = 1.0; hs = 0.0; }
         c.x = c.x * uWide + hs * (1.0 - uWide) * c.w;
     }
@@ -1242,6 +1253,48 @@ struct RecentSpark { float x, y; u64 epoch; };
 std::vector<RecentSpark> g_recent_sparks;
 RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started falling out
 
+// The HUD zone a 2D element (its bounds, 640x480) lies in: -1 left, 1 right, 0 none. strict: a single
+// draw not grouped yet (perhaps one letter of a centred text): only well away from the middle.
+int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
+    if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
+    if (y0 >= 250.0f && x1 <= 150.0f) return -1;                    // player 1's shells
+    if (y0 >= 250.0f && x0 >= 490.0f) return 1;                     // player 2's shells
+    const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
+    if (y0 >= 390.0f && y0 < 480.0f && x1 <= mid_l) return -1;      // player 1's label and lives
+    if (y0 >= 390.0f && y0 < 480.0f && x0 >= mid_r) return 1;       // player 2's (PRESS START when not playing)
+    return 0;
+}
+
+// Groups the last frame's 2D draws into elements (side by side on a line, similar height) and
+// remembers each draw's element's zone by its place.
+void close_hotd3_hud_frame() {
+    std::vector<TriBox>& bx = g_hud_frame_tris;
+    const size_t n = bx.size();
+    std::vector<int> parent(n);
+    for (size_t i = 0; i < n; ++i) parent[i] = int(i);
+    auto find = [&](int i) { while (parent[size_t(i)] != i) i = parent[size_t(i)] = parent[size_t(parent[size_t(i)])]; return i; };
+    for (size_t i = 0; i < n; ++i)
+        for (size_t j = i + 1; j < n; ++j) {
+            const TriBox &a = bx[i], &b = bx[j];
+            const float ha = a.y1 - a.y0, hb = b.y1 - b.y0;
+            if (a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
+                std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb)))
+                parent[size_t(find(int(i)))] = find(int(j));
+        }
+    std::vector<TriBox> el(n, TriBox{1e30f, 1e30f, -1e30f, -1e30f});
+    for (size_t i = 0; i < n; ++i) {
+        TriBox& e = el[size_t(find(int(i)))];
+        e.x0 = std::min(e.x0, bx[i].x0); e.y0 = std::min(e.y0, bx[i].y0);
+        e.x1 = std::max(e.x1, bx[i].x1); e.y1 = std::max(e.y1, bx[i].y1);
+    }
+    if (g_hud_prev_side.size() > 50000) g_hud_prev_side.clear();
+    for (size_t i = 0; i < n; ++i) {
+        const TriBox& e = el[size_t(find(int(i)))];
+        g_hud_prev_side[box_key(bx[i])] = hud_zone(e.x0, e.y0, e.x1, e.y1);
+    }
+    bx.clear();
+}
+
 bool hud_enabled(const DrawState& d) {
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
@@ -1276,92 +1329,30 @@ bool hud_enabled(const DrawState& d) {
                          (unsigned long long)g_epoch, bb.x0, bb.y0, bb.x1, bb.y1, g_draw_tris.size());
         }
     }
-    if (!g_wide_hud || d.full_screen_2d || !d.flat2d || g_draw_tris.empty() || !hud_texture(g_draw_tex0_hash)) return false;
-    if (g_draw_tex0_hash == kHudAtlas)
-        for (const TriBox& b : g_draw_tris)  // the score panel frame: ~190 px wide, in a top corner
-            if (b.y0 < 16 && b.y1 < 70 && b.x1 - b.x0 > 170 && b.x1 - b.x0 < 220 && (b.x0 < 16 || b.x1 > 624)) g_score_seen_epoch = g_epoch;
-    if (g_score_seen_epoch == ~0ull || g_score_seen_epoch + 1 < g_epoch) return false;  // not in gameplay
+    if (!g_wide_hud || d.full_screen_2d || !d.flat2d || g_draw_tris.empty() || g_draw_vertices == 0) return false;
+    // HOTD3's HUD sits in fixed places: each player's shotgun shells in a column at the side
+    // (shells ejected during a reload fall from there), and the player's label and lives (and the
+    // PRESS START / CREDIT prompts) along the bottom. 2D elements lying in those places move out to
+    // the widescreen edge on their side; anything reaching toward the middle (RELOAD prompts, text
+    // across the bottom, menus) stays where the game put it. Text is often drawn a letter at a time:
+    // the draws of each frame are grouped into elements (side by side on a line), decided as a whole,
+    // and the decision is used from the next frame on (by the draw's place on screen).
     if (g_hud_frame != g_epoch) {
-        close_hud_frame();
+        close_hotd3_hud_frame();
         g_hud_frame = g_epoch;
     }
-    // Default: stay and be clipped to the 4:3 part like other 2D (2). Only pieces moving out to an
-    // edge (-1 / 1) and sparks of a shot into a side area (0) may be drawn in the side areas: a piece
-    // left at 0 was drawn there unclipped -- the communication window's parts the game parks just off
-    // its 4:3 screen showed in the side area (with widescreen shooting).
-    g_hud_sides.assign(g_draw_vertices, 2.0f);
-    bool any = false;
-    const bool atlas_draw = g_draw_tex0_hash == kHudAtlas;
-    for (size_t t = 0; t < g_draw_tris.size(); ++t) {
-        // Sparks don't take part in grouping: one landing beside a
-        // panel would drag the panel's element toward the middle.
-        // The bullet sprite (u 0.73-0.97, v 0.83-0.89, normal/red frames) doubles as the
-        // spinning blue spark: only pieces on the gauge line are bullets.
-        const TriBox& tb = g_draw_tris[t];
-        const bool flash = tb.u0 >= 0.72f && tb.v0 >= 0.82f && tb.v1 <= 0.90f;
-        // Seen last frame: its element's decision. New (a changed digit or bullet count):
-        // its own zone test, so steady panels don't flicker when a part changes.
-        auto it = g_hud_prev_side.find(box_key(g_draw_tris[t]));
-        // Sparks are spawned at a gun's aim point (several HUD textures carry spark frames): a
-        // piece appearing there that isn't an established HUD piece is a spark.
-        bool at_aim = false;
-        // The magazine body (atlas u 0-0.2, v 0.7-1) falls out during a reload: never a spark.
-        const bool magazine = atlas_draw && tb.u1 <= 0.2f && tb.v0 >= 0.70f;
-        const float mcx = (tb.x0 + tb.x1) / 2, mcy = (tb.y0 + tb.y1) / 2;
-        if (magazine && it == g_hud_prev_side.end()) g_mag_fall = {mcx, mcy, g_epoch};  // falling out
-        // Bullets tumbling out with it (the bullet sprite, rotated) belong to the magazine too.
-        const bool mag_bullet = flash && g_mag_fall.epoch + 90 >= g_epoch && std::fabs(mcx - g_mag_fall.x) <= 260 &&
-                                std::fabs(mcy - g_mag_fall.y) <= 260;
-        if (it == g_hud_prev_side.end() && !gauge_bullet(tb) && !magazine && !mag_bullet)
-            for (int gun = 0; gun < 2 && !at_aim; ++gun) {
-                float ax, ay;
-                hotd3::io::aim_point(gun, ax, ay);
-                at_aim = ax >= tb.x0 - 24 && ax <= tb.x1 + 24 && ay >= tb.y0 - 24 && ay <= tb.y1 + 24;
-            }
-        // ...and its later animation frames stay sparks after the aim has moved on.
-        const float cx = (tb.x0 + tb.x1) / 2, cy = (tb.y0 + tb.y1) / 2;
-        if (!at_aim && it == g_hud_prev_side.end() && !gauge_bullet(tb) && !magazine && !mag_bullet)
-            for (const auto& sp : g_recent_sparks)
-                if (sp.epoch + 30 >= g_epoch && std::fabs(cx - sp.x) <= 48 && std::fabs(cy - sp.y) <= 48) { at_aim = true; break; }
-        const bool spark = at_aim || (atlas_draw && spark_part(tb));  // the bullet sprite spark is caught at the aim
-        if (spark) {
-            if (g_recent_sparks.size() >= 32) g_recent_sparks.erase(g_recent_sparks.begin());
-            g_recent_sparks.push_back({cx, cy, g_epoch});
-        }
-        if (!spark) g_hud_frame_tris.push_back(g_draw_tris[t]);
-        const TriBox& b = g_draw_tris[t];
-        // New pieces: digits and gauge parts join the panel they overlap; pieces from the
-        // atlas (which also holds the shot spark) must match a panel's size too.
-        int side = it != g_hud_prev_side.end() ? it->second : zone_side(b.x0, b.y0, b.x1, b.y1);
-        if (side && in_centre_area(b)) side = 0;  // inside a centred element (the life bar's fill)
-        if ((magazine || mag_bullet) && it == g_hud_prev_side.end()) side = g_mag_fall.x < 320.0f ? -1 : 1;  // falls with its panel
-        // The atlas also holds the shot spark: only learned panel parts move.
-        if (spark) {  // stays where it landed, clipped to the 4:3 part like other 2D -- unless it
-                      // landed in a widescreen side area (a shot there: widescreen shooting)
-            // Only a spark at a gun aimed into a side area: other atlas pieces counted as sparks (the
-            // communication window's, parked off-screen while it animates) stay clipped to the 4:3 part.
-            const float sx = (b.x0 + b.x1) / 2, sy = (b.y0 + b.y1) / 2;
-            bool side_aim = false;
-            if (sx < 0.0f || sx > 640.0f)
-                for (int gun = 0; gun < 2 && !side_aim; ++gun) {
-                    float ax, ay;
-                    hotd3::io::aim_point(gun, ax, ay);
-                    side_aim = (ax < 0.0f || ax > 640.0f) && std::fabs(ax - sx) <= 64.0f && std::fabs(ay - sy) <= 64.0f;
-                }
-            const float s = side_aim ? 0.0f : 2.0f;
-            for (int k = 0; k < 3; ++k) g_hud_sides[g_draw_corners[3 * t + size_t(k)]] = s;
-            any = true;
-            continue;
-        }
-        // The ammo-gauge sheet's HUD use is the gauge (low on the left / right); in the upper half its
-        // pieces are the communication window's (header bracket, stripes), which sits in the top-left band
-        // like the score panel: those were taken for HUD and moved to the edge. They stay (clipped).
-        if (side && g_draw_tex0_hash == kAmmoSheet && b.y1 < 240.0f) side = 0;
-        if (!side) continue;
-        any = true;
-        for (int k = 0; k < 3; ++k) g_hud_sides[g_draw_corners[3 * t + size_t(k)]] = float(side);
-    }
-    return any;
+    const TriBox box{d.bx0, d.by0, d.bx1, d.by1};
+    if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
+    const auto it = g_hud_prev_side.find(box_key(box));
+    // Not seen last frame (a shell falling out, a new prompt): only the unambiguous places.
+    // The shell columns go by the draw alone: grouped, a shell beside the RELOAD prompt took the prompt's
+    // (centred) decision and stayed.
+    const bool column = box.y0 >= 250.0f && (box.x1 <= 150.0f || box.x0 >= 490.0f) && box.x1 - box.x0 <= 200.0f;
+    const int side = column ? hud_zone(box.x0, box.y0, box.x1, box.y1, true)
+                     : it != g_hud_prev_side.end() ? it->second : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
+    if (!side) return false;
+    g_hud_sides.assign(g_draw_vertices, float(side));
+    return true;
 }
 
 // Textures, uniforms and pipeline state shared by both vertex paths.
@@ -1470,6 +1461,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // Textures (bound before drawing: may write back surfaces used as textures)
     float scale[8], tex_wide[4] = {1, 1, 1, 1};
     g_draw_tex0_hash = 0;
+    g_draw_tex0_moving = false;
     for (int i = 0; i < 4; ++i) {
         scale[2 * i] = scale[2 * i + 1] = 1.0f;
         const u32 mode = (d.stage_modes >> (5 * i)) & 0x1F;
@@ -1563,13 +1555,21 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool full_read = (stretch && (g_cur_wide < 1.0f || copies_wide)) || screen_effect || feedback_sprites;
     u.wide = full_read ? -1.0f : g_cur_wide;
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
+    // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
+    if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.by1 - d.by0 < 200.0f) {
+        static std::map<std::tuple<int, int, int, int, bool>, int> seen;
+        if (seen[{int(d.bx0), int(d.by0), int(d.bx1), int(d.by1), d.flat2d}]++ == 0)
+            std::fprintf(stderr, "[bars] epoch %llu flat %d full %d stretch %d textured %d tex %ux%u blend %d box %.0f,%.0f-%.0f,%.0f w %g\n",
+                         (unsigned long long)g_epoch, d.flat2d, d.full_screen_2d, stretch, d.textured(), d.tex[0].w, d.tex[0].h, d.blend,
+                         d.bx0, d.by0, d.bx1, d.by1, d.bw0);
+    }
     // HOTD3_TRACE_SMALL=1 (testing): small draws into the 640x480 picture (HUD candidates), per texture.
     if (static const bool ts = std::getenv("HOTD3_TRACE_SMALL") != nullptr; ts && d.surf.width == 640 && d.bx1 > d.bx0 && d.bx1 - d.bx0 < 500.0f) {
         static std::map<std::pair<u64, int>, int> seen;
         if (seen[{g_draw_tex0_hash, d.flat2d}]++ < 6)
-            std::fprintf(stderr, "[small] %016llx flat %d prim %x blend %d depth %d epoch %llu box %.0f,%.0f-%.0f,%.0f tex %ux%u tris %zu path %s\n",
+            std::fprintf(stderr, "[small] %016llx flat %d prim %x blend %d depth %d epoch %llu box %.0f,%.0f-%.0f,%.0f tex %ux%u tris %zu path %s w %g..%g z %g..%g\n",
                          (unsigned long long)g_draw_tex0_hash, d.flat2d, d.gl_prim, d.blend, d.depth_test, (unsigned long long)g_epoch,
-                         d.bx0, d.by0, d.bx1, d.by1, d.tex[0].w, d.tex[0].h, g_draw_tris.size(), g_trace_path);
+                         d.bx0, d.by0, d.bx1, d.by1, d.tex[0].w, d.tex[0].h, g_draw_tris.size(), g_trace_path, d.bw0, d.bw1, d.bz0, d.bz1);
     }
     // 2D that the game keeps off-screen in 4:3 (pieces of an animation waiting to slide
     // in) would show in the widescreen side areas: clip flat draws to the 4:3 part, as
@@ -1601,14 +1601,25 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          (unsigned long long)g_draw_tex0_hash, a0x, a0y, a1x, a1y);
         }
     }
-    if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud) || shot_effect) && !side_shot) {
+    // HOTD3_FMV_ZOOM=1 (launcher: Movies in widescreen): a full-screen movie frame (a texture whose
+    // content changes every frame or two) is scaled up to fill the width, cutting off the top and bottom.
+    static const bool fmv_zoom_on = std::getenv("HOTD3_FMV_ZOOM") && std::atoi(std::getenv("HOTD3_FMV_ZOOM")) != 0;
+    const bool fmv_zoom = fmv_zoom_on && g_cur_wide < 1.0f && !full_read && d.full_screen_2d && d.textured() && g_draw_tex0_moving;
+    if (static const bool tf = std::getenv("HOTD3_TRACE_FMV") != nullptr; tf && d.full_screen_2d && d.textured()) {
+        static int n = 0;
+        static std::set<std::tuple<u32, u32, u32, bool, bool>> seen;
+        if (n++ < 2000 && seen.insert({d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, d.blend}).second)
+            std::fprintf(stderr, "[fmv] epoch %llu tex %ux%u fmt %x moving %d zoom %d blend %d box %.0f,%.0f-%.0f,%.0f\n", (unsigned long long)g_epoch,
+                         d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, fmv_zoom, d.blend, d.bx0, d.by0, d.bx1, d.by1);
+    }
+    if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom) || shot_effect) && !side_shot) {
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
         rs.sy = 0;
         rs.sw = g_cur_native_w * g_scale;
         rs.sh = g_cur_gh;
     }
-    u.wide_shift = hud ? 1.0f : 0.0f;
+    u.wide_shift = fmv_zoom ? 2.0f : hud ? 1.0f : 0.0f;
     u.hud_base = g_hud_base;
     if (hud) {
         const size_t hb = std::max<size_t>(g_hud_sides.size(), 1) * sizeof(float);
@@ -1843,10 +1854,14 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
         (smaa::enabled() && small)) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
+        d.bw0 = d.bz0 = 1e30f;
+        d.bw1 = d.bz1 = -1e30f;
         for (const Vertex& v : tris) {
-            flat = flat && std::fabs(v.w - 1.0f) < 1e-4f;
+            flat = flat && screen_layer_w(v.w, tris.front().w);
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
             y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
+            d.bw0 = std::min(d.bw0, v.w); d.bw1 = std::max(d.bw1, v.w);
+            d.bz0 = std::min(d.bz0, v.z); d.bz1 = std::max(d.bz1, v.z);
         }
         if (g_wide_k < 1.0) d.classify_wide(flat, x0, x1, y0, y1);
         if (small) d.set_overlay2d(flat, x0, x1, y0, y1);

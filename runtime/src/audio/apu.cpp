@@ -629,6 +629,7 @@ float attenuate(uint32_t vol) {
 constexpr int kI3dl2Bin = 10;
 constexpr int kFirstFxBin = 12;
 float g_fx_gain = 0.7071f;  // HOTD3_FX_GAIN
+float g_3d_gain = 0.586f;  // HOTD3_3D_GAIN: 1 / (1 + 0.7071)
 bool g_fx_dup = false;     // HOTD3_FX_DUP=1: old behaviour (FX sends of dry voices too)
 
 void process_voice(uint16_t v, float (*mix)[kFrame]) {
@@ -700,6 +701,16 @@ void process_voice(uint16_t v, float (*mix)[kFrame]) {
     // sound is played twice (too loud). Voices sent only to FX (the gun shots) keep them.
     bool dry = false;
     for (int b = 0; b < 8 && !dry; ++b) dry = bin[b] < kI3dl2Bin && attenuate(vol[b]) != 0.0f;
+    if (g_trace) {  // loud voices: total gain into the speaker bins (one line per sample address and level)
+        float tot = 0;
+        for (int b = 0; b < 8; ++b)
+            if (bin[b] < kI3dl2Bin) tot += ea * attenuate(vol[b]) / float(1 << ((is3d && b < 4) ? g_hrtf_headroom : g_submix_headroom[bin[b]]));
+        static std::set<std::pair<uint32_t, int>> seen;
+        if (tot > 0.9f && seen.insert({vget(v, V_BA) & 0xFFFFFF, int(tot * 4)}).second && seen.size() < 4000)
+            std::fprintf(stderr, "[apu] loud voice %u%s: gain %.2f ba %06x fmt %08x vbin %08x bins %d,%d,%d,%d,%d,%d,%d,%d vol %03x %03x %03x %03x %03x %03x %03x %03x env %.2f\n",
+                         v, is3d ? " (3D)" : "", tot, vget(v, V_BA) & 0xFFFFFF, fmt, vbin, bin[0], bin[1], bin[2], bin[3], bin[4], bin[5], bin[6], bin[7],
+                         vol[0], vol[1], vol[2], vol[3], vol[4], vol[5], vol[6], vol[7], ea);
+    }
     for (int b = 0; b < 8; ++b) {
         const float att = attenuate(vol[b]);
         if (att == 0.0f) continue;
@@ -799,8 +810,11 @@ void downmix(const float (*mix)[kFrame], float* out /* kFrame*2 */) {
     constexpr float k = 0.7071f;
     for (int i = 0; i < kFrame; ++i) {
         const float c = mix[2][i] * k + mix[3][i] * 0.5f;
-        out[2 * i] = mix[0][i] + c + mix[4][i] * k + mix[6][i] + mix[8][i] * k;
-        out[2 * i + 1] = mix[1][i] + c + mix[5][i] * k + mix[7][i] + mix[9][i] * k;
+        // The 3D (positioned) sounds: HOTD3 sends them at full level to both the front and the back
+        // 3D bins, so front + back came out about 1.7 times (+4.6 dB) as loud as the same sound
+        // played flat (probably what made the first boss running about too loud). g_3d_gain levels them.
+        out[2 * i] = mix[0][i] + c + mix[4][i] * k + (mix[6][i] + mix[8][i] * k) * g_3d_gain;
+        out[2 * i + 1] = mix[1][i] + c + mix[5][i] * k + (mix[7][i] + mix[9][i] * k) * g_3d_gain;
         // FX sends (mixbin 12 on): on hardware HOTD3's DSP effects program mixes these back into
         // the speakers. The gun shots and the shotgun pump are sent only there (mixbin 12), so
         // without this they were silent. Pass them through dry, centred.
@@ -1226,6 +1240,7 @@ void init(bool play) {
     if (const char* s = std::getenv("HOTD3_TRACE_APU_VOICE")) g_trace_voice = std::atoi(s);
     if (const char* s = std::getenv("HOTD3_FX_GAIN")) g_fx_gain = float(std::atof(s));
     if (const char* s = std::getenv("HOTD3_FX_DUP")) g_fx_dup = std::atoi(s) != 0;
+    if (const char* s = std::getenv("HOTD3_3D_GAIN")) g_3d_gain = float(std::atof(s));
     if (const char* s = std::getenv("HOTD3_APU_SOLO")) {  // mute every voice except these
         bool keep[kMaxVoices] = {};
         for (char* e; *s; s = *e ? e + 1 : e) {
