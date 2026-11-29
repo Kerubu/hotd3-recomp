@@ -104,6 +104,14 @@ const std::vector<Option> kOptions = {
      "The cabinet's region, as the Chihiro's system menu sets it. \"From the board dump\" keeps the "
      "base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
      {{"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "auto"},
+    {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
+     "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
+     "dump\" keeps what the base board EEPROM says.",
+     {{"auto", "From the board dump"}, {"on", "On"}, {"off", "Off (1 coin, 1 credit)"}}, "auto"},
+    {"coin_chute", "HOTD3_COIN_CHUTE", "Coin settings", "Coin chute type",
+     "Common: both players share one credit count. Individual: each player has their own coin chute "
+     "and credits.",
+     {{"auto", "From the board dump"}, {"common", "Common"}, {"individual", "Individual"}}, "auto"},
     {"cheat_fast_forward", "HOTD3_CHEAT_FAST_FORWARD", "Cheats", "Fast-forward",
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",

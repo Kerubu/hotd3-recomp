@@ -32,6 +32,7 @@ bool trace() {
 std::vector<uint8_t> g_region(0x4080, 0xFF);
 
 void apply_region();
+void apply_coin();
 
 void load_eeproms() {
     const char* dir = std::getenv("HOTD3_BIOS_DIR");
@@ -47,6 +48,7 @@ void load_eeproms() {
         for (size_t i = 0; i + 1 < n; i += 2) std::swap(g_region[f.off + i], g_region[f.off + i + 1]);  // ROM_LOAD16_WORD_SWAP
     }
     apply_region();
+    apply_coin();
 }
 
 // ---- Battery-backed storage the game writes: the AN2131QC's external memory (a 128 KiB SRAM on the
@@ -73,6 +75,42 @@ void apply_region() {
     said = true;
 }
 
+// HOTD3_FREE_PLAY / HOTD3_COIN_CHUTE (launcher: Coin settings): the coin assignments live in the
+// 24LC024 (ic11) as two copies of a 64-byte block: "ACBU0001", u16 size in dwords (13), u16 byte
+// sum of the 52 data bytes, then the data. The coin part starts at data+0x10: [3] chute type
+// (0 common, 1 individual), [4] service type, [6] coin/credit setting (1-9, 10 = free play),
+// [7] free play, [8..B] that setting's coins/credits (checked against the game's table).
+// "auto" leaves what the dump or the game last saved.
+void apply_coin() {
+    const char* fp = std::getenv("HOTD3_FREE_PLAY");
+    const char* ch = std::getenv("HOTD3_COIN_CHUTE");
+    const int free_play = !fp || !*fp || !std::strcmp(fp, "auto") ? -1 : !std::strcmp(fp, "on") || !std::strcmp(fp, "1");
+    const int chute = !ch || !*ch || !std::strcmp(ch, "auto") ? -1 : !std::strcmp(ch, "individual");
+    if (free_play < 0 && chute < 0) return;
+    static const uint8_t kDefault[0x34] = {  // as the game writes it when the block is blank
+        1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x63, 9, 4, 0, 1, 1, 1, 0, 1, 1, 0, 1,
+        1, 1, 1, 1, 1, 1, 1, 1};
+    for (size_t blk = 0x2000; blk < 0x2080; blk += 0x40) {
+        uint8_t* b = &g_region[blk];
+        if (std::memcmp(b, "ACBU0001", 8) || b[8] != 0x0D || b[9] != 0) {
+            std::memcpy(b, "ACBU0001", 8);
+            b[8] = 0x0D; b[9] = 0;
+            std::memcpy(b + 12, kDefault, sizeof kDefault);
+        }
+        uint8_t* coin = b + 12 + 0x10;
+        if (chute >= 0) coin[3] = uint8_t(chute);
+        if (free_play == 1) { coin[6] = 10; coin[7] = 1; }
+        else if (free_play == 0 && (coin[7] || coin[6] == 10 || coin[6] == 0)) { coin[6] = 1; coin[7] = 0; }
+        if (free_play >= 0) { coin[8] = 1; coin[9] = 1; coin[10] = 0; coin[11] = 1; }  // settings 1 and 10: 1 coin, 1 credit
+        unsigned sum = 0;
+        for (int i = 0; i < 0x34; ++i) sum += b[12 + i];
+        b[10] = uint8_t(sum); b[11] = uint8_t(sum >> 8);
+    }
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[baseboard] coin: free play %s, chute %s\n", fp ? fp : "auto", ch ? ch : "auto");
+    said = true;
+}
+
 void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
@@ -88,6 +126,7 @@ void ensure_backup() {
         std::fclose(f);
     }
     apply_region();
+    apply_coin();
 }
 
 void save_file(const char* path, const std::vector<uint8_t>& data) {

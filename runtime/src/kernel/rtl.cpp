@@ -199,13 +199,14 @@ KEXPORT(RtlRaiseException) {
 // then unlink it, stopping at TargetFrame.
 KEXPORT(RtlUnwind) {
     constexpr u32 kEnd = 0xFFFFFFFF, kUnwinding = 0x2, kExitUnwind = 0x4;
-    const u32 target = a[0];
+    // Read every argument first: Args reads the guest stack at c.esp, which moves below.
+    const u32 target = a[0], arg_rec = a[2], ret_value = a[3];
     static bool logged = false;
     if (!logged) { logged = true; std::fprintf(stderr, "[rtl] RtlUnwind (frame=%08x)\n", target); }
     const Cpu saved = c;
     // EXCEPTION_RECORD (0x50 bytes) and CONTEXT stand-in, below the caller's stack.
     c.esp = (c.esp - 0x400) & ~15u;
-    u32 rec = a[2];
+    u32 rec = arg_rec;
     if (!rec) {
         rec = c.esp + 0x200;
         for (u32 i = 0; i < 0x50; i += 4) wr<u32>(rec + i, 0);
@@ -230,7 +231,7 @@ KEXPORT(RtlUnwind) {
     const u32 head = rd<u32>(c.fs_base + 0);
     c = saved;
     wr<u32>(c.fs_base + 0, head);
-    return a[3];
+    return ret_value;
 }
 
 // ---------------------------------------------------------------- time fields

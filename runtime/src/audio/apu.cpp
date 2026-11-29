@@ -626,6 +626,11 @@ float attenuate(uint32_t vol) {
     return vol == 0xFFF ? 0.0f : std::pow(10.0f, float(vol) / (64.0f * -20.0f));
 }
 
+constexpr int kI3dl2Bin = 10;
+constexpr int kFirstFxBin = 12;
+float g_fx_gain = 0.7071f;  // HOTD3_FX_GAIN
+bool g_fx_dup = false;     // HOTD3_FX_DUP=1: old behaviour (FX sends of dry voices too)
+
 void process_voice(uint16_t v, float (*mix)[kFrame]) {
     const uint32_t state = vget(v, V_STATE);
     if (state & ST_PAUSED) return;
@@ -690,11 +695,31 @@ void process_voice(uint16_t v, float (*mix)[kFrame]) {
     if (is3d)
         for (int i = 0; i < 4; ++i) bin[i] = g_hrtf_submix[i];
     const int ch = stereo ? 2 : 1;
+    // A voice with a dry (speaker) route uses its FX sends for the effect only; the effect
+    // isn't emulated and the sends are passed through dry (downmix), so drop them here or the
+    // sound is played twice (too loud). Voices sent only to FX (the gun shots) keep them.
+    bool dry = false;
+    for (int b = 0; b < 8 && !dry; ++b) dry = bin[b] < kI3dl2Bin && attenuate(vol[b]) != 0.0f;
     for (int b = 0; b < 8; ++b) {
         const float att = attenuate(vol[b]);
         if (att == 0.0f) continue;
+        if (dry && bin[b] >= kFirstFxBin && !g_fx_dup) {
+            if (g_trace) {
+                static std::set<uint64_t> seen;
+                if (seen.insert((uint64_t(vbin) << 32) | (fmt & 0x3FF) | (uint64_t(vol[b]) << 10)).second)
+                    std::fprintf(stderr, "[apu] voice %u: FX send of a dry voice dropped (vbin %08x fmt %08x bin %d vol %03x)\n",
+                                 v, vbin, fmt, bin[b], vol[b]);
+            }
+            continue;
+        }
         const float hr = float(1 << ((is3d && b < 4) ? g_hrtf_headroom : g_submix_headroom[bin[b]]));
         const float g = ea * att / hr;
+        if (g_trace && !dry && bin[b] >= kFirstFxBin) {
+            static std::set<uint64_t> seen;
+            if (seen.insert((uint64_t(vbin) << 32) | (fmt & 0x3FF) | (uint64_t(vol[b]) << 10) | (uint64_t(b) << 22)).second)
+                std::fprintf(stderr, "[apu] voice %u: FX-only send (ba %06x vbin %08x fmt %08x slot %d bin %d vol %03x)\n",
+                             v, vget(v, V_BA) & 0xFFFFFF, vbin, fmt, b, bin[b], vol[b]);
+        }
         float* dst = mix[bin[b]];
         for (int i = 0; i < kFrame; ++i) dst[i] += g * smp[i][b % ch];
     }
@@ -766,9 +791,6 @@ private:
 Reverb g_reverb;
 double g_dry_energy = 0, g_wet_energy = 0;
 float g_reverb_wet = 1.0f;
-constexpr int kI3dl2Bin = 10;
-constexpr int kFirstFxBin = 12;
-float g_fx_gain = 0.7071f;  // HOTD3_FX_GAIN
 
 // Stereo downmix of the DSOUND speaker mixbins: 0/1 front L/R, 2 centre, 3 LFE,
 // 4/5 back L/R, 6-9 the 3D (crosstalk) front/back L/R. Effect sends (I3DL2
@@ -1203,6 +1225,7 @@ void init(bool play) {
         }
     if (const char* s = std::getenv("HOTD3_TRACE_APU_VOICE")) g_trace_voice = std::atoi(s);
     if (const char* s = std::getenv("HOTD3_FX_GAIN")) g_fx_gain = float(std::atof(s));
+    if (const char* s = std::getenv("HOTD3_FX_DUP")) g_fx_dup = std::atoi(s) != 0;
     if (const char* s = std::getenv("HOTD3_APU_SOLO")) {  // mute every voice except these
         bool keep[kMaxVoices] = {};
         for (char* e; *s; s = *e ? e + 1 : e) {

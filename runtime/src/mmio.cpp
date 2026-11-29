@@ -130,7 +130,11 @@ void set_flags_from(HostCtx& uc, uint64_t a, uint64_t b, uint64_t r, unsigned bi
     const char* fn = fn_buf;
 #else
     Dl_info di{};
-    const char* fn = (dladdr(reinterpret_cast<void*>(rip), &di) && di.dli_sname) ? di.dli_sname : "?";
+    char fn_buf[64] = "?";
+    if (dladdr(reinterpret_cast<void*>(rip), &di))
+        std::snprintf(fn_buf, sizeof fn_buf, "%s+0x%llx", di.dli_sname ? di.dli_sname : "exe",
+                      (unsigned long long)(rip - reinterpret_cast<uint64_t>(di.dli_sname ? di.dli_saddr : di.dli_fbase)));
+    const char* fn = fn_buf;
 #endif
     char text[128] = "?";
     ZydisDecodedInstruction in;
