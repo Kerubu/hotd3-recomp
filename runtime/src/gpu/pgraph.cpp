@@ -1679,6 +1679,8 @@ bool try_draw_ff_gpu() {
             vs.push_back(fetch_array_vertex(i));
             const Vertex& vx = vs.back();
             flat = flat && screen_layer_w(vx.w, vs.front().w);
+            d.bw0 = i == lo ? vx.w : std::min(d.bw0, vx.w); d.bw1 = i == lo ? vx.w : std::max(d.bw1, vx.w);
+            d.bz0 = i == lo ? vx.z : std::min(d.bz0, vx.z); d.bz1 = i == lo ? vx.z : std::max(d.bz1, vx.z);
             x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
             if (big && !flat) break;
