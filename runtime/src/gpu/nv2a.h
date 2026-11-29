@@ -41,6 +41,8 @@ void set_vsync(bool on);
 // While held (the fast-forward key): the game runs HOTD3_CHEAT_FAST_FORWARD (2, 4, 8) times as fast; 0: off.
 void set_fast_forward(bool on);
 void set_crosshair(bool on, float size);
+// Whether player p's crosshair shows now, its aim in the game's 640x480 and the size setting.
+bool crosshair_in_picture(int p, float& ax, float& ay, float& size);
 
 void shutdown();
 

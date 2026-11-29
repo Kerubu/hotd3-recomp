@@ -22,6 +22,9 @@ const Image* get(int player, int size);
 int source_height(int player);
 // Player p's image's larger side in its own pixels (0: none).
 int source_size(int player);
+// Player p's image as loaded (straight-alpha RGBA bytes, w x h), for drawing blended into the picture;
+// nullptr if none. `version` changes when the image does.
+const std::vector<uint8_t>* source_rgba(int player, int& w, int& h, uint64_t& version);
 // Whether `path` is an image this can read, and its size (the launcher shows it).
 bool probe(const char* path, int& w, int& h);
 

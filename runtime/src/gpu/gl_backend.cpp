@@ -2,6 +2,8 @@
 #include "gpu/device.h"
 #include "gpu/gl_device.h"
 #include "gpu/smaa.h"
+#include "gpu/crosshair_image.h"
+#include "gpu/nv2a.h"
 #include "platform.h"
 #ifdef HOTD3_HAVE_VULKAN
 #include "gpu/vk_present.h"
@@ -2632,6 +2634,82 @@ namespace {
 }  // namespace
 
 // Copy a displayed surface into the next display slot and publish it for the window.
+// Image crosshairs (the game's gun marks, custom images): drawn blended into the shown picture, so their
+// soft, partly transparent edges look as in the game (the window overlay can only copy pixels).
+void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game_h) {
+    if (game_w != 640 || game_h != 480 || w <= 0 || h <= 0) return;
+    static dev::Program prog;
+    static dev::Tex tex[2];
+    static int tw[2] = {}, th[2] = {};
+    static uint64_t tver[2] = {};
+    bool any = false;
+    for (int p = 0; p < 2; ++p) {
+        float ax, ay, size;
+        if (!crosshair_in_picture(p, ax, ay, size)) continue;
+        int sw = 0, sh = 0;
+        uint64_t ver = 0;
+        const std::vector<uint8_t>* rgba = crosshair::source_rgba(p, sw, sh, ver);
+        if (!rgba || sw <= 0 || sh <= 0) continue;
+        if (!prog) {
+            prog = g_dev->program(
+                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; };\n"
+                "layout(location = 0) out vec2 vTex;\n"
+                "void main() {\n"
+                "    const vec2 c[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(0,1), vec2(1,0), vec2(1,1), vec2(0,1));\n"
+                "    vec2 q = c[VERTEX_ID];\n"
+                "    vTex = q;\n"
+                "    gl_Position = vec4(mix(uRect.xy, uRect.zw, q), 0.0, 1.0);\n"
+                "}\n",
+                "#version 450\nlayout(binding = 4) uniform sampler2D img;\n"
+                "layout(location = 0) in vec2 vTex;\nlayout(location = 0) out vec4 oColor;\n"
+                "void main() { oColor = texture(img, vTex); }\n");
+            if (!prog) return;
+        }
+        if (!tex[p] || tw[p] != sw || th[p] != sh || tver[p] != ver) {
+            if (tex[p]) g_dev->destroy_texture(tex[p]);
+            tex[p] = g_dev->create_texture(sw, sh, 1, dev::Fmt::BGRA8);
+            std::vector<uint32_t> px(size_t(sw) * size_t(sh));
+            for (size_t i = 0; i < px.size(); ++i) {  // premultiplied (no dark fringe when filtered)
+                const uint8_t* q = &(*rgba)[i * 4];
+                const uint32_t a = q[3];
+                px[i] = a << 24 | (q[0] * a / 255) << 16 | (q[1] * a / 255) << 8 | (q[2] * a / 255);
+            }
+            g_dev->upload(tex[p], 0, 0, 0, 0, sw, sh, px.data(), px.size() * 4);
+            tw[p] = sw;
+            th[p] = sh;
+            tver[p] = ver;
+        }
+        // Size: the game's own (the gun marks were cut from a from_h-line picture), else 5% of the height.
+        const int from_h = crosshair::source_height(p);
+        const float k = from_h > 0 ? float(h) / float(from_h) * size : float(h) * 0.05f * size / float(std::max(sw, sh));
+        const float qw = float(sw) * k, qh = float(sh) * k;
+        const float w43 = float(h) * 4.0f / 3.0f, off = (float(w) - w43) / 2.0f;
+        const float cx = off + ax * w43 / 640.0f, cy = ay * float(h) / 480.0f;
+        if (!any) {
+            g_dev->set_target(target, dev::Tex{}, w, h);
+            any = true;
+        }
+        dev::Slice ubo;
+        float* r = reinterpret_cast<float*>(g_dev->stream(16, g_dev->ubo_align(), ubo));
+        if (!r) return;
+        r[0] = (cx - qw / 2) / float(w) * 2.0f - 1.0f;
+        r[1] = (cy - qh / 2) / float(h) * 2.0f - 1.0f;
+        r[2] = (cx + qw / 2) / float(w) * 2.0f - 1.0f;
+        r[3] = (cy + qh / 2) / float(h) * 2.0f - 1.0f;
+        dev::DrawCall dc;
+        dc.prog = prog;
+        dc.ubo0 = ubo;
+        dc.tex[0] = tex[p];
+        dc.samp[0].min = dc.samp[0].mag = dev::kLinear;
+        dc.rs.blend = true;
+        dc.rs.blend_src = dev::kOne;
+        dc.rs.blend_dst = dev::kOneMinusSrcAlpha;
+        dc.first = 0;
+        dc.count = 6;
+        g_dev->draw(dc);
+    }
+}
+
 void publish(const ColorSurface& cs) {
     Slot& sl = g_slots[g_slot_next];
     const int slot = g_slot_next;
@@ -2666,6 +2744,7 @@ void publish(const ColorSurface& cs) {
     const bool aa_done = aa != g_smaa_done.end() && aa->second == g_epoch && !g_smaa_dirty[cs.desc.color_base];
     const bool scene_3d = g_3d_epoch == g_epoch;  // movies, menus, transitions: left alone
     if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
+    draw_picture_crosshairs(sl.tex, w, h, int(cs.desc.width), int(cs.desc.height));
     g_smaa_dirty[cs.desc.color_base] = false;
     const dev::Sync fence = g_dev->fence();  // visible to the window's context/queue
     std::lock_guard lk(g_display_m);

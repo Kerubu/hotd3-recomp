@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -29,6 +30,8 @@ struct Source {
 };
 Source g_src[2];
 uint64_t g_version = 0;
+std::mutex g_load_m;  // the window thread and the GPU thread both ask
+uint64_t g_src_version[2] = {0, 0};
 
 void load(int p, Source& s) {
     s.tried = true;
@@ -117,23 +120,34 @@ bool probe(const char* path, int& w, int& h) {
 int source_height(int player) {
     if (player < 0 || player > 1) return 0;
     Source& s = g_src[player];
-    if (!s.tried) load(player, s);
+    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
     return s.rgba.empty() ? 0 : s.from_h;
 }
 int source_size(int player) {
     if (player < 0 || player > 1) return 0;
     Source& s = g_src[player];
-    if (!s.tried) load(player, s);
+    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
     return s.rgba.empty() ? 0 : std::max(s.w, s.h);
 }
 
 const Image* get(int player, int size) {
     if (player < 0 || player > 1 || size < 1) return nullptr;
     Source& s = g_src[player];
-    if (!s.tried) load(player, s);
+    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
     if (s.rgba.empty()) return nullptr;
     if (s.fitted_size != size) fit(s, size);
     return &s.fitted;
+}
+
+const std::vector<uint8_t>* source_rgba(int player, int& w, int& h, uint64_t& version) {
+    if (player < 0 || player > 1) return nullptr;
+    Source& s = g_src[player];
+    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
+    if (s.rgba.empty()) return nullptr;
+    w = s.w;
+    h = s.h;
+    version = g_src_version[player];
+    return &s.rgba;
 }
 
 }  // namespace hotd3::gpu::crosshair

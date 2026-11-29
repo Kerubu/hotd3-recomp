@@ -1144,6 +1144,9 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
         int fit = std::max(8, int(s * 0.05f + 0.5f));
         if (const int from_h = crosshair::source_height(p); from_h > 0)
             fit = std::max(8, int(float(crosshair::source_size(p)) * ph / float(from_h) * size + 0.5f));
+        // Image crosshairs are drawn blended into the picture itself (pgraph::glb::publish), where
+        // their soft edges can be transparent; the window overlay only copies pixels.
+        if (crosshair::source_size(p) > 0) continue;
         if (const auto* img = crosshair::get(p, fit)) {
             images.push_back({cx - img->w / 2, cy - img->h / 2, img->w, img->h, img->px.data(), p, img->version});
             continue;
@@ -1604,6 +1607,24 @@ void shutdown() {
 #endif
     if (g_glctx) SDL_GL_DestroyContext(g_glctx);
     g_glctx = nullptr;
+}
+
+// For the picture's own crosshair drawing: whether player p's crosshair shows now, where (in the
+// game's 640x480) and the size setting.
+bool crosshair_in_picture(int p, float& ax, float& ay, float& size) {
+    if (g_crosshair_on < 0) {
+        const char* m = std::getenv("HOTD3_CROSSHAIR");
+        g_crosshair_on = !(m && !std::strcmp(m, "off"));
+        const char* e = std::getenv("HOTD3_CROSSHAIR_SIZE");
+        const float v = e ? float(std::atof(e)) : 1.0f;
+        g_crosshair_size = std::clamp(v > 0 ? v : 1.0f, 0.25f, 4.0f);
+    }
+    if (!g_crosshair_on || pause::active()) return false;
+    if (!io::input::crosshair(p, ax, ay) || !hotd3::player_in_game(p)) return false;
+    static const bool menus = !(std::getenv("HOTD3_CROSSHAIR_MENUS") && !std::strcmp(std::getenv("HOTD3_CROSSHAIR_MENUS"), "off"));
+    if (!pgraph::glb::shells_shown(p) && !(menus && pgraph::glb::choice_screen())) return false;
+    size = g_crosshair_size.load();
+    return true;
 }
 
 }  // namespace hotd3::gpu
