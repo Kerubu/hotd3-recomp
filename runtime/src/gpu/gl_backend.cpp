@@ -1431,7 +1431,10 @@ bool hud_enabled(const DrawState& d) {
     const bool text = std::fabs(d.bw0 - 0.1001f) < 0.0008f || hotd3_text_layer_w(d.bw0);
     // "SKIP WITH THE START BUTTON" (cutscenes, top right): every piece of it, at once. It blinks and is
     // drawn in layers whose letters group differently from frame to frame (halves of it were left behind).
-    const bool skip = box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2;
+    // Only on its own layer (w 0.1001): the boss's health bar sits in the same place, and as the
+    // letterbox bars slide away it used to lose its right end to the side.
+    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f &&
+                      g_epoch <= g_cutscene_epoch + 2;
     const int side = skip ? 1
                      : it != g_hud_prev_side.end() ? it->second
                      : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
@@ -1616,7 +1619,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                                     // The same buffer carries the mission-load map, a 3D scene rendered
                                     // into it (4:3 content, keeps its shape); the static is flat noise.
                                     !had_3d_this_frame(d.tex[0].base) && !shown_outside_gameplay(d.tex[0].base, d);
-    const bool band_fade = d.full_screen_2d && d.blend && (d.by0 > 2.0f || d.by1 < float(d.surf.height) - 2.0f);
+    // (Tall ones only: the subtitles' shadow strip spans the 4:3 width and keeps it.)
+    const bool band_fade = d.full_screen_2d && d.blend && (d.by0 > 2.0f || d.by1 < float(d.surf.height) - 2.0f) && d.by1 - d.by0 >= 200.0f;
     const bool stretch = (d.full_screen_2d && (!d.textured() || copies_wide || effect_layer || band_fade)) || centred_transition;
     // A full-screen copy of a widened target reads all of it, whatever the destination
     // (blur and glow passes copy the scene into smaller buffers).
