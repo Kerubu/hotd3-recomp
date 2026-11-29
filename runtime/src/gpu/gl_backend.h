@@ -29,6 +29,9 @@ bool shared();
 bool widescreen();
 // The 4:3 picture's share of the displayed width (1: widescreen off).
 double widescreen_factor();
+// Widescreen: the game's own projection is widened (hooks.cpp: its culling then covers the side
+// areas), so its 3D draws are already narrowed and the renderer leaves them as they are.
+bool game_widens();
 // Widescreen: whether texture `t` is read from a widened render target (pgraph then
 // computes screen bounds for bigger draws too, to recognise screen distortion effects).
 bool samples_wide_target(const detail::Texture& t);

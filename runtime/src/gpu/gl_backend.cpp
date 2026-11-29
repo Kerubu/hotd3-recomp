@@ -718,6 +718,11 @@ vec4 widen(vec4 c) {
     vFull = uWide < 0.0 ? 1.0 : 0.0;
     vClip = 0.0;
     if (uWide > 0.0 && uWide < 1.0) {
+        // 3: a 3D draw the game's widened projection narrowed already (4: and a HUD piece).
+        if (uWideShift > 2.5) {
+            if (uWideShift > 3.5) { float s = hudSide[VERTEX_ID - uHudBase]; if (s < 1.5) c.x += s * (1.0 - uWide) * c.w; }
+            return c;
+        }
         float hs = uWideShift > 0.5 ? hudSide[VERTEX_ID - uHudBase] : 0.0;  // VERTEX_ID: defined by the device
         if (uWideShift > 1.5) { c.y = c.y / uWide; return c; }  // movie zoomed to fill the width (top/bottom cut)
         if (hs > 1.5) { vClip = 1.0; hs = 0.0; }
@@ -1393,7 +1398,8 @@ bool hud_enabled(const DrawState& d) {
     // Cutscene character profiles (name, line and description, at one side): the whole profile moves
     // to the edge on its side, decided by where all of last frame's profile pieces lay together (one
     // piece at a time, the pieces near the middle went the wrong way or stayed: split apart).
-    if (hotd3_profile_layer_w(d.bw0)) {
+    // (Only in cutscenes: the tutorial's text boxes use the same layer and stay where they are.)
+    if (hotd3_profile_layer_w(d.bw0) && g_epoch <= g_cutscene_epoch + 30) {
         if (g_profile_frame != g_epoch) {
             g_profile_prev = g_profile_cur;
             g_profile_cur = TriBox{1e30f, 1e30f, -1e30f, -1e30f};
@@ -1741,6 +1747,10 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         rs.sh = g_cur_gh;
     }
     u.wide_shift = fmv_zoom ? 2.0f : hud ? 1.0f : 0.0f;
+    // The game's widened projection (hooks.cpp) narrowed its 3D draws already; 2D layers (the
+    // game's own screen coordinates) still take the renderer's narrowing.
+    if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f)
+        u.wide_shift = hud ? 4.0f : 3.0f;
     u.hud_base = g_hud_base;
     if (hud) {
         const size_t hb = std::max<size_t>(g_hud_sides.size(), 1) * sizeof(float);
@@ -2855,6 +2865,10 @@ void configure() {
 bool shared() { return g_shared; }
 bool widescreen() { return g_wide_k < 1.0; }
 double widescreen_factor() { return g_wide_k; }
+bool game_widens() {
+    static const bool on = !(std::getenv("HOTD3_WIDE_CULL") && std::getenv("HOTD3_WIDE_CULL")[0] == '0');
+    return on && g_wide_k < 1.0;
+}
 // The texture is a surface the GPU rendered (an offscreen render target), not a picture.
 // 3D (non-flat) draws into each colour target: last frame one happened.
 std::map<u32, u64> g_3d_drawn;  // colour base -> last epoch a 3D draw went into it

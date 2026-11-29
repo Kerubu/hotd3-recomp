@@ -30,6 +30,7 @@
 #include "hotd3/helpers.h"
 #include "hotd3/recomp.h"
 #include "hotd3/memory.h"
+#include "gpu/gl_backend.h"
 #include "io/input.h"
 #include "io/outputs.h"
 
@@ -162,9 +163,20 @@ void per_vblank() {
 }
 
 void guest_hook(Cpu& c, uint32_t entry) {
-    (void)c;
     switch (entry) {
-        // case 0x000xxxxx: ... break;   (addresses from config/hotd3_hooks.txt)
+        case 0x000f9130: {
+            // fn_000F9130(fov, aspect, near, far) builds the camera's projection matrix, which the
+            // game also culls scenery against. In widescreen, widen its aspect to the displayed
+            // width, so the side areas aren't culled (things popping in at the old 4:3 edge). The
+            // picture stays the same: gpu::pgraph::glb::game_widens() tells the renderer not to
+            // narrow those draws itself. HOTD3_WIDE_CULL=0 (testing): off.
+            const double k = gpu::pgraph::glb::widescreen_factor();
+            if (k < 1.0 && gpu::pgraph::glb::game_widens()) {
+                const uint32_t arg = c.esp + 8;  // [esp] return address, +4 fov, +8 aspect
+                wr<float>(arg, float(double(rd<float>(arg)) / k));
+            }
+            break;
+        }
         default: break;
     }
 }
