@@ -1030,6 +1030,8 @@ private:
             case ZYDIS_MNEMONIC_FLDCW: out_ += "c.fpu_cw = hotd3::rd<u16>(ea);"; return 1;
             case ZYDIS_MNEMONIC_FNCLEX: out_ += "c.fpu_sw &= u16(~0x80FFu);"; return 1;
             case ZYDIS_MNEMONIC_FNINIT: out_ += "hotd3::fninit(c);"; return 1;
+            case ZYDIS_MNEMONIC_FNSAVE: out_ += "hotd3::fnsave(c, ea);"; return 1;
+            case ZYDIS_MNEMONIC_FRSTOR: out_ += "hotd3::frstor(c, ea);"; return 1;
             case ZYDIS_MNEMONIC_FFREE: case ZYDIS_MNEMONIC_FWAIT: case ZYDIS_MNEMONIC_FNOP: return 1;
             case ZYDIS_MNEMONIC_FINCSTP: out_ += "c.fpu_top = (c.fpu_top + 1) & 7;"; return 1;
             case ZYDIS_MNEMONIC_FDECSTP: out_ += "c.fpu_top = (c.fpu_top - 1) & 7;"; return 1;

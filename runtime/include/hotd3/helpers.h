@@ -199,6 +199,24 @@ inline T fist(const Cpu& c, double v) {
 }
 
 inline void fninit(Cpu& c) { c.fpu_cw = 0x037F; c.fpu_sw = 0; c.fpu_tw = 0xFFFF; c.fpu_top = 0; }
+// fnsave / frstor: the 108-byte protected-mode image (control, status, tag words, the
+// instruction/operand pointers, then ST(0)..ST(7) as 80-bit values). fnsave then reinitialises.
+inline void fnsave(Cpu& c, u32 a) {
+    wr<u32>(a + 0, c.fpu_cw);
+    wr<u32>(a + 4, fnstsw(c));
+    wr<u32>(a + 8, c.fpu_tw);
+    for (u32 o = 12; o < 28; o += 4) wr<u32>(a + o, 0);
+    for (int i = 0; i < 8; ++i) wrf80(a + 28 + 10 * u32(i), c.st[(c.fpu_top + unsigned(i)) & 7]);
+    fninit(c);
+}
+inline void frstor(Cpu& c, u32 a) {
+    c.fpu_cw = rd<u16>(a + 0);
+    const u16 sw = rd<u16>(a + 4);
+    c.fpu_top = (sw >> 11) & 7;
+    c.fpu_sw = u16(sw & ~0x3800);
+    c.fpu_tw = rd<u16>(a + 8);
+    for (int i = 0; i < 8; ++i) c.st[(c.fpu_top + unsigned(i)) & 7] = rdf80(a + 28 + 10 * u32(i));
+}
 
 // --- SSE / MMX ---------------------------------------------------------------
 inline float* xf(Cpu& c, unsigned i) { return reinterpret_cast<float*>(c.xmm[i]); }
