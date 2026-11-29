@@ -178,7 +178,10 @@ const gpu::dev::OverlayImage* image() { return pause::active() && g_has_img ? &g
 bool handle_event(SDL_Window* win, const SDL_Event& e) {
     const bool toggle = io::input::is_pause_event(e);
     if (!pause::active()) {
-        if (toggle) open();
+        // Setting "pause_key_action": the pause key opens this menu, or quits the game at once.
+        static const bool quits = settings::get("pause_key_action") == "quit";
+        if (toggle && quits) g_exit = true;
+        else if (toggle) open();
         return toggle;
     }
     // While paused: quitting, window events and the fullscreen keys still work as usual.

@@ -31,6 +31,8 @@ bool trace() {
 //   0x2080 pc20_g24lc64.bin (8 KiB, read by the AN2131SC)
 std::vector<uint8_t> g_region(0x4080, 0xFF);
 
+void apply_region();
+
 void load_eeproms() {
     const char* dir = std::getenv("HOTD3_BIOS_DIR");
     const std::string base = dir ? dir : "work/bios";
@@ -44,6 +46,7 @@ void load_eeproms() {
         std::fclose(fp);
         for (size_t i = 0; i + 1 < n; i += 2) std::swap(g_region[f.off + i], g_region[f.off + i + 1]);  // ROM_LOAD16_WORD_SWAP
     }
+    apply_region();
 }
 
 // ---- Battery-backed storage the game writes: the AN2131QC's external memory (a 128 KiB SRAM on the
@@ -56,6 +59,19 @@ std::vector<uint8_t> g_sram(kSramSize, 0);
 bool g_backup_ready = false;
 const char* const kSramFile = "work/hdd/baseboard_sram.bin";
 const char* const kEepromFile = "work/hdd/baseboard_eeprom.bin";  // g_region as the game last wrote it
+
+// HOTD3_REGION (launcher: Region): the game reads the region from the first byte of a 32-byte block
+// at 0x1F00 of the base board EEPROM (1 Japan, 2 USA, 3 Export); the Chihiro's system menu sets it.
+void apply_region() {
+    const char* r = std::getenv("HOTD3_REGION");
+    if (!r || !*r || !std::strcmp(r, "auto")) return;
+    const uint8_t v = !std::strcmp(r, "japan") ? 1 : !std::strcmp(r, "usa") ? 2 : !std::strcmp(r, "export") ? 3 : 0;
+    if (!v) return;
+    static bool said = false;
+    g_region[0x1F00] = v;
+    if (!said) std::fprintf(stderr, "[baseboard] region: %s\n", r);
+    said = true;
+}
 
 void ensure_backup() {
     if (g_backup_ready) return;
@@ -71,6 +87,7 @@ void ensure_backup() {
         if (std::fread(v.data(), 1, v.size(), f) == v.size()) g_region = v;
         std::fclose(f);
     }
+    apply_region();
 }
 
 void save_file(const char* path, const std::vector<uint8_t>& data) {

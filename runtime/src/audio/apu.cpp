@@ -767,6 +767,8 @@ Reverb g_reverb;
 double g_dry_energy = 0, g_wet_energy = 0;
 float g_reverb_wet = 1.0f;
 constexpr int kI3dl2Bin = 10;
+constexpr int kFirstFxBin = 12;
+float g_fx_gain = 0.7071f;  // HOTD3_FX_GAIN
 
 // Stereo downmix of the DSOUND speaker mixbins: 0/1 front L/R, 2 centre, 3 LFE,
 // 4/5 back L/R, 6-9 the 3D (crosstalk) front/back L/R. Effect sends (I3DL2
@@ -777,6 +779,13 @@ void downmix(const float (*mix)[kFrame], float* out /* kFrame*2 */) {
         const float c = mix[2][i] * k + mix[3][i] * 0.5f;
         out[2 * i] = mix[0][i] + c + mix[4][i] * k + mix[6][i] + mix[8][i] * k;
         out[2 * i + 1] = mix[1][i] + c + mix[5][i] * k + mix[7][i] + mix[9][i] * k;
+        // FX sends (mixbin 12 on): on hardware HOTD3's DSP effects program mixes these back into
+        // the speakers. The gun shots and the shotgun pump are sent only there (mixbin 12), so
+        // without this they were silent. Pass them through dry, centred.
+        float fx = 0;
+        for (int b = kFirstFxBin; b < kMixbins; ++b) fx += mix[b][i];
+        out[2 * i] += fx * g_fx_gain;
+        out[2 * i + 1] += fx * g_fx_gain;
     }
     if (g_reverb_wet > 0) {
         float dry[kFrame * 2];
@@ -1193,6 +1202,7 @@ void init(bool play) {
             if (v >= 0 && v < kMaxVoices) g_mute[v] = true;
         }
     if (const char* s = std::getenv("HOTD3_TRACE_APU_VOICE")) g_trace_voice = std::atoi(s);
+    if (const char* s = std::getenv("HOTD3_FX_GAIN")) g_fx_gain = float(std::atof(s));
     if (const char* s = std::getenv("HOTD3_APU_SOLO")) {  // mute every voice except these
         bool keep[kMaxVoices] = {};
         for (char* e; *s; s = *e ? e + 1 : e) {

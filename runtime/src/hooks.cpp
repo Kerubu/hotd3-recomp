@@ -53,8 +53,14 @@ bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlay
 
 namespace {
 // Cheats (launcher: Cheats), each vblank for players in a game.
+constexpr uint32_t kShowScore = 0x279F98;
+
 void cheats() {
     static const bool ammo = env_int("HOTD3_CHEAT_AMMO") != 0, lives = env_int("HOTD3_CHEAT_LIVES") != 0;
+    // Show score: the flag the attract-screen code (one credit, then P1 P1 P2 P2 P1 P2 P1 triggers at
+    // "PRESS START") sets; the score is drawn in the top corner during play.
+    static const bool score = env_int("HOTD3_CHEAT_SHOW_SCORE") != 0;
+    if (score && rd<uint8_t>(kShowScore) != 1) wr<uint8_t>(kShowScore, 1);
     if (!ammo && !lives) return;
     static uint8_t start_lives[2] = {0, 0};
     for (int p = 0; p < 2; ++p) {

@@ -193,9 +193,44 @@ KEXPORT(RtlRaiseException) {
                  rd<u32>(rec + 4), rd<u32>(rec + 12), rd<u32>(c.esp));
     std::abort();  // TODO: SEH dispatch through the fs:[0] chain
 }
+// RtlUnwind(TargetFrame, TargetIp, ExceptionRecord, ReturnValue): MSVC's longjmp and
+// _except_handler3 use it (via _global_unwind2) to pop SEH frames. Walk the fs:[0]
+// chain, call each handler with EXCEPTION_UNWINDING so its __finally blocks run,
+// then unlink it, stopping at TargetFrame.
 KEXPORT(RtlUnwind) {
-    std::fprintf(stderr, "[rtl] RtlUnwind(frame=%08x ip=%08x) not supported (from %08x)\n", a[0], a[1], rd<u32>(c.esp));
-    std::abort();
+    constexpr u32 kEnd = 0xFFFFFFFF, kUnwinding = 0x2, kExitUnwind = 0x4;
+    const u32 target = a[0];
+    static bool logged = false;
+    if (!logged) { logged = true; std::fprintf(stderr, "[rtl] RtlUnwind (frame=%08x)\n", target); }
+    const Cpu saved = c;
+    // EXCEPTION_RECORD (0x50 bytes) and CONTEXT stand-in, below the caller's stack.
+    c.esp = (c.esp - 0x400) & ~15u;
+    u32 rec = a[2];
+    if (!rec) {
+        rec = c.esp + 0x200;
+        for (u32 i = 0; i < 0x50; i += 4) wr<u32>(rec + i, 0);
+        wr<u32>(rec + 0, 0xC0000027);  // STATUS_UNWIND
+    }
+    wr<u32>(rec + 4, rd<u32>(rec + 4) | kUnwinding | (target ? 0 : kExitUnwind));
+    const u32 ctx = c.esp + 0x260, disp = c.esp + 0x3F0;
+    u32 frame = rd<u32>(c.fs_base + 0);
+    int guard = 0;
+    while (frame != kEnd && frame != 0 && frame != target && guard++ < 256) {
+        const u32 handler = rd<u32>(frame + 4), next = rd<u32>(frame + 0);
+        const u32 sp = c.esp;
+        push32(c, disp);
+        push32(c, ctx);
+        push32(c, frame);
+        push32(c, rec);
+        call_indirect(c, handler, 0xFFFEFFE0);
+        c.esp = sp;  // handlers are cdecl
+        wr<u32>(c.fs_base + 0, next);
+        frame = next;
+    }
+    const u32 head = rd<u32>(c.fs_base + 0);
+    c = saved;
+    wr<u32>(c.fs_base + 0, head);
+    return a[3];
 }
 
 // ---------------------------------------------------------------- time fields

@@ -97,6 +97,13 @@ const std::vector<Option> kOptions = {
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
      "saves stay as they are).",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"pause_key_action", nullptr, "Game", "Pause key (Esc)",
+     "What the pause key does during play: open the pause menu, or quit the game straight away.",
+     {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
+    {"region", "HOTD3_REGION", "Game", "Region",
+     "The cabinet's region, as the Chihiro's system menu sets it. \"From the board dump\" keeps the "
+     "base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
+     {{"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "auto"},
     {"cheat_fast_forward", "HOTD3_CHEAT_FAST_FORWARD", "Cheats", "Fast-forward",
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
@@ -105,6 +112,8 @@ const std::vector<Option> kOptions = {
      "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
+     "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
     // Controls (the launcher's Controls page; see io/input.h for the formats).
     {"input_api", nullptr, "Controls", "Controller API",
      "Windows: which system API reads controllers (Auto lets SDL choose per device). Linux always uses evdev.",
