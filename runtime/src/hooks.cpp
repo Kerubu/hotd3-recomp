@@ -18,6 +18,7 @@
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -171,6 +172,18 @@ void guest_hook(Cpu& c, uint32_t entry) {
             // picture stays the same: gpu::pgraph::glb::game_widens() tells the renderer not to
             // narrow those draws itself. HOTD3_WIDE_CULL=0 (testing): off.
             const double k = gpu::pgraph::glb::widescreen_factor();
+            static const bool trace = std::getenv("HOTD3_TRACE_PROJ") != nullptr;
+            if (trace) {
+                static std::vector<uint64_t> seen;
+                const uint32_t ret = rd<uint32_t>(c.esp);
+                const float fov = rd<float>(c.esp + 4), asp = rd<float>(c.esp + 8);
+                uint64_t key = uint64_t(ret) << 32 | uint32_t(int(asp * 1000)) << 16 | uint32_t(int(fov * 100)) & 0xFFFF;
+                if (std::find(seen.begin(), seen.end(), key) == seen.end() && seen.size() < 200) {
+                    seen.push_back(key);
+                    std::fprintf(stderr, "[proj] from %#x fov %g aspect %g near %g far %g\n", ret, fov, asp,
+                                 rd<float>(c.esp + 12), rd<float>(c.esp + 16));
+                }
+            }
             if (k < 1.0 && gpu::pgraph::glb::game_widens()) {
                 const uint32_t arg = c.esp + 8;  // [esp] return address, +4 fov, +8 aspect
                 wr<float>(arg, float(double(rd<float>(arg)) / k));

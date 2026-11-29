@@ -725,7 +725,9 @@ vec4 widen(vec4 c) {
         }
         float hs = uWideShift > 0.5 ? hudSide[VERTEX_ID - uHudBase] : 0.0;  // VERTEX_ID: defined by the device
         if (uWideShift > 1.5) { c.y = c.y / uWide; return c; }  // movie zoomed to fill the width (top/bottom cut)
-        if (hs > 1.5) { vClip = 1.0; hs = 0.0; }
+        // Pieces that stay in the middle (hs 0) are kept inside the 4:3 part too, as the original
+        // screen edge did (the subtitles' shadow strip runs past it on both sides).
+        if (hs > 1.5 || (uWideShift > 0.5 && hs == 0.0)) { vClip = 1.0; hs = 0.0; }
         c.x = c.x * uWide + hs * (1.0 - uWide) * c.w;
     }
     return c;
@@ -1742,6 +1744,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         if (n++ < 20000 && seen.insert({d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, d.blend, d.flat2d, d.full_screen_2d}).second)
             std::fprintf(stderr, "[fmv] epoch %llu tex %ux%u fmt %x moving %d zoom %d blend %d flat %d full %d box %.0f,%.0f-%.0f,%.0f w %g\n", (unsigned long long)g_epoch,
                          d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, fmv_zoom, d.blend, d.flat2d, d.full_screen_2d, d.bx0, d.by0, d.bx1, d.by1, d.bw0);
+    }
+    static const bool trace_strip = std::getenv("HOTD3_TRACE_STRIP") != nullptr;
+    if (trace_strip && d.flat2d && (d.bx0 < -5.0f || d.bx1 > 645.0f) && d.by1 - d.by0 < 120.0f) {
+        static int n = 0;
+        if (n++ < 3000)
+            std::fprintf(stderr, "[strip] epoch %llu box %.0f,%.0f-%.0f,%.0f w %g full %d stretch %d full_read %d hud %d fmv %d tex %d %ux%u blend %d screen_fx %d fb %d\n",
+                         (unsigned long long)g_epoch, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.full_screen_2d, stretch, full_read, hud, fmv_zoom,
+                         d.textured(), d.tex[0].w, d.tex[0].h, d.blend, screen_effect, feedback_sprites);
     }
     if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom) || shot_effect) && !side_shot) {
         rs.scissor = true;
