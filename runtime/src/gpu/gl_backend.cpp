@@ -1280,7 +1280,7 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
-    if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && x1 >= 500.0f && g_epoch <= g_cutscene_epoch + 30) return 1;
+    if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 60) return 1;
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
@@ -1368,18 +1368,22 @@ bool hud_enabled(const DrawState& d) {
     if (!d.flat2d) {
         // A shell is drawn in more than one pass over the same vertices (the brass rim's shine is a
         // pass the CPU can't measure): later passes of a mesh seen as a shell this frame go with it.
-        static std::unordered_map<u64, std::pair<int, u64>> shell_mesh;
+        // (Keyed by the vertex buffer; a pass over vertices overlapping the last shell drawn from it
+        // this frame, with no bounds of its own or a shell's, goes to that shell's side.)
+        struct ShellMesh { int side; u64 epoch; u32 lo, hi; };
+        static std::unordered_map<u64, ShellMesh> shell_mesh;
         const bool shell = hotd3_shell(d) && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
         int side = 0;
         if (shell) {
             side = d.bx1 <= 165.0f ? -1 : 1;
             if (d.mesh_key) {
                 if (shell_mesh.size() > 256) shell_mesh.clear();
-                shell_mesh[d.mesh_key] = {side, g_epoch};
+                shell_mesh[d.mesh_key] = {side, g_epoch, d.mesh_lo, d.mesh_hi};
             }
-        } else if (d.mesh_key) {
+        } else if (d.mesh_key && ((d.bx0 == 0 && d.bx1 == 0) || hotd3_shell(d))) {
             const auto it = shell_mesh.find(d.mesh_key);
-            if (it != shell_mesh.end() && it->second.second + 1 >= g_epoch) side = it->second.first;
+            if (it != shell_mesh.end() && it->second.epoch == g_epoch && d.mesh_lo <= it->second.hi && d.mesh_hi >= it->second.lo)
+                side = it->second.side;
         }
         if (!side) return false;
         g_hud_sides.assign(g_draw_vertices, float(side));
@@ -1419,7 +1423,11 @@ bool hud_enabled(const DrawState& d) {
     // letter: a new letter waits for its line's decision next frame (a subtitle's first letters,
     // at the side, used to leave for the edge).
     const bool text = std::fabs(d.bw0 - 0.1001f) < 0.0008f || hotd3_text_layer_w(d.bw0);
-    const int side = it != g_hud_prev_side.end() ? it->second
+    // "SKIP WITH THE START BUTTON" (cutscenes, top right): every piece of it, at once. It blinks and is
+    // drawn in layers whose letters group differently from frame to frame (halves of it were left behind).
+    const bool skip = box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 60;
+    const int side = skip ? 1
+                     : it != g_hud_prev_side.end() ? it->second
                      : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
     if (!side) return false;
     g_hud_sides.assign(g_draw_vertices, float(side));

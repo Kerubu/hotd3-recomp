@@ -143,7 +143,8 @@ struct DrawState {
     }
     float bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
     float bw0 = 0, bw1 = 0, bz0 = 0, bz1 = 0;
-    u64 mesh_key = 0;  // GPU vertex path: the vertex data drawn (array base, stride, index range), 0 unknown  // w and z ranges of a small draw's vertices (CPU path)
+    u64 mesh_key = 0; u32 mesh_lo = 0, mesh_hi = 0;  // GPU vertex path: the vertex buffer drawn (base, stride) and index range; 0 unknown
+    // w and z ranges of a small draw's vertices (CPU path)
     void classify_wide(bool flat, float x0, float x1, float y0, float y1) {
         flat2d = flat;
         bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;  // (bounds kept for non-flat draws too)

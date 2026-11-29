@@ -1673,8 +1673,11 @@ bool try_draw_ff_gpu() {
     // (Bigger draws too if they read a widened target: screen distortion effects.)
     d.big_mesh = hi - lo >= 64;
     if (arr.attr[0].enabled)
-        d.mesh_key = (u64(arr.attr[0].base) << 32 | u64(arr.attr[0].stride) << 24) ^ (u64(lo) * 0x9E3779B1u) ^ (u64(hi) << 7) ^ 1;
-    if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])))) {
+        d.mesh_key = (u64(arr.attr[0].base) << 32 | u64(arr.attr[0].stride) << 24) ^ 1;  // (parts of one model share it)
+    d.mesh_lo = lo; d.mesh_hi = hi;
+    // (Shell parts with 64 or more vertices -- the brass rim -- are measured too: their first vertex shows them.)
+    if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])) ||
+                              (hi - lo < 2048 && shellish(fetch_array_vertex(lo))))) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         static std::vector<Vertex> vs;
@@ -1713,6 +1716,8 @@ bool try_draw_ff_gpu() {
             }
         }
     }
+    // Other small 3D draws: a later pass of a shell (vertices the CPU can't evaluate) goes by its mesh.
+    if (glb::widescreen() && !hud_vertices && hi - lo < 2048) hud_vertices = size_t(hi - lo + 1);
     glb::set_hud_triangles(hud_bounds, hud_corners, hud_vertices);
     // A capture: every draw's screen bounds (vertices in front of the eye) for draws.txt.
     if (glb::tracing_now() && hi - lo < 65536 && (d.bx0 == 0 && d.bx1 == 0)) {
