@@ -12,6 +12,7 @@
 #include "gpu/gl_backend.h"
 #include "gpu/nv2a.h"
 #include "imgui.h"
+#include "ui/fonts.h"
 #include "imgui_impl_sdlrenderer3.h"
 #include "io/input.h"
 #include "io/jvs.h"
@@ -54,28 +55,12 @@ void destroy() {
     g_surf = nullptr;
 }
 
-void style(float scale) {  // the launcher's look
+void style(float scale) {  // the launcher's look, framed in red
+    ui::apply_style(scale);
     ImGuiStyle& s = ImGui::GetStyle();
-    ImGui::StyleColorsDark();
-    s.WindowRounding = 0;  // (square: the picture is drawn without blending, see crosshair_image.h)
-    s.FrameRounding = 6;
-    s.GrabRounding = 6;
-    s.FramePadding = ImVec2(12, 8);
-    s.ItemSpacing = ImVec2(12, 10);
-    s.WindowPadding = ImVec2(28, 24);
-    s.WindowBorderSize = 2;
-    ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg] = ImVec4(0.06f, 0.07f, 0.10f, 1.0f);
-    c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.09f, 0.13f, 1.0f);
-    c[ImGuiCol_Border] = ImVec4(0.75f, 0.10f, 0.12f, 1.0f);
-    c[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.15f, 0.21f, 1.0f);
-    c[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.22f, 0.31f, 1.0f);
-    c[ImGuiCol_Header] = ImVec4(0.75f, 0.10f, 0.12f, 0.55f);
-    c[ImGuiCol_HeaderHovered] = ImVec4(0.85f, 0.15f, 0.17f, 0.75f);
-    c[ImGuiCol_Button] = ImVec4(0.16f, 0.19f, 0.27f, 1.0f);
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.28f, 0.40f, 1.0f);
-    c[ImGuiCol_NavCursor] = ImVec4(1.0f, 0.75f, 0.20f, 1.0f);
-    s.ScaleAllSizes(scale);
+    s.WindowBorderSize = 2 * scale;
+    s.Colors[ImGuiCol_Border] = ui::theme::kBloodDim;
+    s.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.045f, 0.045f, 1.0f);
 }
 
 void ensure(int w, int h, float scale) {
@@ -91,7 +76,7 @@ void ensure(int w, int h, float scale) {
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    io.FontGlobalScale = 1.25f * scale;
+    ui::load_fonts(17.0f * scale);
     style(scale);
     ImGui_ImplSDLRenderer3_Init(g_ren);
     g_w = w;

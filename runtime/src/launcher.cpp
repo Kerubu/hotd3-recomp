@@ -22,6 +22,7 @@
 #include "updater.h"
 #include "io/input.h"
 #include "settings.h"
+#include "ui/fonts.h"
 
 namespace hotd3::launcher {
 namespace {
@@ -49,26 +50,9 @@ void tooltip(const char* fmt, ...) {
     ImGui::EndTooltip();
 }
 
-void style(float scale) {
-    ImGuiStyle& s = ImGui::GetStyle();
-    ImGui::StyleColorsDark();
-    s.WindowRounding = 0;
-    s.FrameRounding = 6;
-    s.GrabRounding = 6;
-    s.FramePadding = ImVec2(12, 8);
-    s.ItemSpacing = ImVec2(12, 10);
-    s.WindowPadding = ImVec2(28, 24);
-    ImVec4* c = s.Colors;
-    c[ImGuiCol_WindowBg] = ImVec4(0.06f, 0.07f, 0.10f, 1.0f);
-    c[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.15f, 0.21f, 1.0f);
-    c[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.22f, 0.31f, 1.0f);
-    c[ImGuiCol_Header] = ImVec4(0.75f, 0.10f, 0.12f, 0.55f);
-    c[ImGuiCol_HeaderHovered] = ImVec4(0.85f, 0.15f, 0.17f, 0.75f);
-    c[ImGuiCol_Button] = ImVec4(0.16f, 0.19f, 0.27f, 1.0f);
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.28f, 0.40f, 1.0f);
-    c[ImGuiCol_NavCursor] = ImVec4(1.0f, 0.75f, 0.20f, 1.0f);
-    s.ScaleAllSizes(scale);
-}
+using namespace ui::theme;
+ui::Fonts g_fonts;
+void style(float scale) { ui::apply_style(scale); }
 
 // ---------------------------------------------------------------- controls page
 // "Set" / "+": the next key, mouse button or gamepad button pressed becomes the binding.
@@ -595,7 +579,7 @@ bool run() {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;  // our own settings file, not imgui.ini
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    io.FontGlobalScale = 1.25f * ui;
+    g_fonts = ui::load_fonts(17.0f * ui);
     style(ui);
     ImGui_ImplSDL3_InitForSDLRenderer(win, ren);
     ImGui_ImplSDLRenderer3_Init(ren);
@@ -646,38 +630,135 @@ bool run() {
         ImGui::Begin("launcher", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
-        ImGui::SetWindowFontScale(1.6f);
-        ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), "VIRTUA COP 3");
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::SameLine();
-        ImGui::TextDisabled("  static recompilation");
-        ImGui::Spacing();
+        // ---- Header: the game's name, a red rule under it.
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            ImGui::PushFont(g_fonts.title, ImGui::GetStyle().FontSizeBase * 1.9f);
+            ImGui::TextColored(kBlood, "THE HOUSE OF THE DEAD III");
+            ImGui::PopFont();
+            ImGui::PushFont(g_fonts.bold, 0.0f);
+            ImGui::TextColored(kMuted, "PC RECOMPILATION");
+            ImGui::PopFont();
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float w = ImGui::GetContentRegionAvail().x;
+            dl->AddRectFilled(ImVec2(p.x, p.y + 6 * ui), ImVec2(p.x + w, p.y + 8 * ui), ImGui::GetColorU32(kBloodDim));
+            ImGui::Dummy(ImVec2(w, 18 * ui));
+        }
 
-        const float label_w = ImGui::GetContentRegionAvail().x * 0.34f;
-        const float footer = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing() * 2;
-        ImGui::BeginTabBar("tabs");
-        const bool on_settings = ImGui::BeginTabItem("Settings", nullptr, g_show_settings ? ImGuiTabItemFlags_SetSelected : 0);
+        // ---- Pages: one per settings section, then Controls and Game files (a sidebar).
+        std::vector<const char*> pages;
+        for (const auto& o : settings::options()) {
+            if (o.choices.empty() || !std::strcmp(o.section, "Controls")) continue;
+            if (std::none_of(pages.begin(), pages.end(), [&](const char* x) { return !std::strcmp(x, o.section); }))
+                pages.push_back(o.section);
+        }
+        // Most used first; the program's own options (updates, launcher) last.
+        static const char* const kOrder[] = {"Game", "Coin settings", "Graphics", "Display", "Audio", "Cheats", "Updates", "Launcher"};
+        auto rank = [](const char* sct) {
+            for (int i = 0; i < int(std::size(kOrder)); ++i)
+                if (!std::strcmp(kOrder[i], sct)) return i;
+            return int(std::size(kOrder));
+        };
+        std::stable_sort(pages.begin(), pages.end(), [&](const char* x, const char* y) { return rank(x) < rank(y); });
+        const int controls_page_i = int(pages.size()), files_page_i = controls_page_i + 1;
+        pages.push_back("Controls");
+        pages.push_back("Game files");
+        static int page = 0;
+        if (g_show_settings) page = 0;
         g_show_settings = false;
-        if (on_settings) {
-        ImGui::BeginChild("settings", ImVec2(0, -footer));
-        // HOTD3_LAUNCHER_SCROLL=1 (testing): the end of the list, for screenshots.
+        static const bool open_controls = std::getenv("HOTD3_LAUNCHER_TAB") && !std::strcmp(std::getenv("HOTD3_LAUNCHER_TAB"), "controls");
+        if (open_controls && ImGui::GetFrameCount() < 3) page = controls_page_i;
+        {
+            static bool first = true;
+            const bool missing = first && !install::installed();
+            first = false;
+            static bool failed_shown = false;  // a failed install shows why on Game files: switch to it once
+            const bool failed = install::progress().state == 3;
+            if (missing || (failed && !failed_shown)) page = files_page_i;
+            failed_shown = failed;
+        }
+        if (const char* pg = std::getenv("HOTD3_LAUNCHER_PAGE"); pg && ImGui::GetFrameCount() < 3)  // (testing)
+            for (int i = 0; i < int(pages.size()); ++i)
+                if (!std::strcmp(pages[size_t(i)], pg)) page = i;
+        page = std::clamp(page, 0, int(pages.size()) - 1);
+
+        const float footer = ImGui::GetFrameHeight() * 1.6f + ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
+        const float side_w = 190.0f * ui;
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, kPanel);
+        ImGui::BeginChild("nav", ImVec2(side_w, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+        ImGui::Dummy(ImVec2(0, 6 * ui));
+        ImGui::PushFont(g_fonts.bold, 0.0f);
+        for (int i = 0; i < int(pages.size()); ++i) {
+            if (i == controls_page_i) {  // a gap between the settings sections and the other pages
+                ImGui::Dummy(ImVec2(0, 4 * ui));
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + 14 * ui, p.y), ImVec2(p.x + side_w - 14 * ui, p.y), ImGui::GetColorU32(kLine));
+                ImGui::Dummy(ImVec2(0, 6 * ui));
+            }
+            const bool sel = page == i;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float h = ImGui::GetFrameHeight() + 4 * ui;
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("page", ImVec2(side_w, h))) page = i;
+            const bool hov = ImGui::IsItemHovered();
+            ImGui::PopID();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            if (sel || hov) dl->AddRectFilled(p, ImVec2(p.x + side_w, p.y + h), ImGui::GetColorU32(sel ? kSelect : kHover));
+            if (sel) dl->AddRectFilled(p, ImVec2(p.x + 4 * ui, p.y + h), ImGui::GetColorU32(kBlood));
+            dl->AddText(ImVec2(p.x + 18 * ui, p.y + (h - ImGui::GetFontSize()) / 2), ImGui::GetColorU32(sel ? kText : kMuted), pages[size_t(i)]);
+        }
+        ImGui::PopFont();
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        ImGui::SameLine(0, 0);
+
+        ImGui::BeginChild("page", ImVec2(0, -footer), ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PushFont(g_fonts.bold, ImGui::GetStyle().FontSizeBase * 1.3f);
+        ImGui::TextUnformatted(pages[size_t(page)]);
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0, 4 * ui));
+        const float label_w = ImGui::GetContentRegionAvail().x * 0.42f;
+        // HOTD3_LAUNCHER_SCROLL=1 (testing): the end of the page, for screenshots.
         static const bool scroll_end = std::getenv("HOTD3_LAUNCHER_SCROLL") != nullptr;
         if (scroll_end && ImGui::GetFrameCount() > 3) ImGui::SetScrollY(ImGui::GetScrollMaxY());
-        const char* section = "";
+        if (page == controls_page_i) {
+            controls_page(label_w);
+        } else if (page == files_page_i) {
+            game_files_page(win, label_w);
+        } else {
+        int row_i = 0;
         for (const auto& o : settings::options()) {
-            if (o.choices.empty() || !std::strcmp(o.section, "Controls")) continue;  // the Controls page edits these
-            if (std::strcmp(section, o.section)) {
-                section = o.section;
-                ImGui::Spacing();
-                ImGui::SeparatorText(section);
+            if (o.choices.empty() || std::strcmp(o.section, pages[size_t(page)])) continue;
+            if (row_i++ > 0) {  // a hairline between settings
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y - ImGui::GetStyle().ItemSpacing.y / 2 - 1),
+                                                    ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y - ImGui::GetStyle().ItemSpacing.y / 2 - 1),
+                                                    ImGui::GetColorU32(kZebra));
             }
+            const ImVec2 row0 = ImGui::GetCursorScreenPos();
             const bool locked = settings::overridden(o.key);
             const std::string cur = settings::get(o.key);
             const char* cur_label = cur.c_str();
             for (const auto& c : o.choices)
                 if (cur == c.value) cur_label = c.label;
+            // Name, and under it what it does (the first sentence; the rest is in the tooltip).
+            ImGui::BeginGroup();
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(o.label);
+            float row_bottom = ImGui::GetCursorScreenPos().y;
+            if (*o.help) {
+                std::string first = o.help;
+                if (const size_t dot = first.find(". "); dot != std::string::npos) first.resize(dot + 1);
+                ImGui::SetCursorScreenPos(ImVec2(row0.x, ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y - 2 * ui));
+                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + label_w - 20 * ui);
+                ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 0.82f);
+                ImGui::TextColored(kMuted, "%s", first.c_str());
+                ImGui::PopFont();
+                ImGui::PopTextWrapPos();
+                row_bottom = ImGui::GetCursorScreenPos().y;
+            }
+            ImGui::EndGroup();
+            ImGui::SetCursorScreenPos(row0);
             ImGui::SameLine(label_w);
             const bool ff_row = !std::strcmp(o.key, "cheat_fast_forward");  // + its key, next to it
             ImGui::SetNextItemWidth(ff_row ? ImGui::GetContentRegionAvail().x * 0.3f : -1.0f);
@@ -715,6 +796,7 @@ bool run() {
                     for (const auto& d : settings::options())
                         if (!std::strcmp(d.key, "fast_forward")) settings::set("fast_forward", d.def);
             }
+            if (ImGui::GetCursorScreenPos().y < row_bottom) ImGui::SetCursorScreenPos(ImVec2(row0.x, row_bottom));
             if (!std::strcmp(o.key, "crosshair_size")) crosshair_image_rows(win, label_w);
             if (!std::strcmp(o.key, "shader_cache") && cur == "0") {
                 ImGui::SetCursorPosX(label_w);
@@ -725,39 +807,40 @@ bool run() {
                 ImGui::PopTextWrapPos();
             }
         }
+        }
         ImGui::EndChild();
-        ImGui::EndTabItem();
-        }
-        static const bool open_controls = std::getenv("HOTD3_LAUNCHER_TAB") && !std::strcmp(std::getenv("HOTD3_LAUNCHER_TAB"), "controls");
-        if (ImGui::BeginTabItem("Controls", nullptr, open_controls && ImGui::GetFrameCount() < 3 ? ImGuiTabItemFlags_SetSelected : 0)) {
-            ImGui::BeginChild("controls", ImVec2(0, -footer));
-            controls_page(label_w);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        {
-            static bool first = true;
-            const bool missing = first && !install::installed();
-            first = false;
-            // A failed install shows why on this tab: switch to it once.
-            static bool failed_shown = false;
-            const bool failed = install::progress().state == 3;
-            const bool show_failure = failed && !failed_shown;
-            failed_shown = failed;
-            if (ImGui::BeginTabItem("Game files", nullptr, missing || show_failure ? ImGuiTabItemFlags_SetSelected : 0)) {
-                ImGui::BeginChild("files", ImVec2(0, -footer));
-                if (std::getenv("HOTD3_LAUNCHER_SCROLL") && ImGui::GetFrameCount() > 3) ImGui::SetScrollY(ImGui::GetScrollMaxY());
-                game_files_page(win, label_w);
-                ImGui::EndChild();
-                ImGui::EndTabItem();
-            }
-        }
-        ImGui::EndTabBar();
 
-        ImGui::Spacing();
-        const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.10f, 0.12f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.15f, 0.17f, 1.0f));
+        ImGui::Dummy(ImVec2(0, ImGui::GetStyle().ItemSpacing.y));
+        const float bh = ImGui::GetFrameHeight() * 1.6f;
+        const float bw = 230.0f * ui, qw = 120.0f * ui;
+        const float row_y = ImGui::GetCursorPosY();
+        // Left of the buttons: the log link and where the settings are kept.
+        ImGui::SetCursorPosY(row_y + (bh - ImGui::GetTextLineHeightWithSpacing() * 2) / 2);
+        ImGui::BeginGroup();
+        if (g_just_installed && install::installed())
+            ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Installed. Check the settings, then press PLAY.");
+        if (!log::folder().empty()) {
+            if (ImGui::SmallButton("Open log folder")) SDL_OpenURL(("file://" + log::folder()).c_str());
+            if (ImGui::IsItemHovered())
+                tooltip("hotd3.log describes your system, settings and any problems (no names or folder paths).\n"
+                        "Attach it when reporting a problem.");
+            ImGui::SameLine();
+        }
+        if (g_update_dismissed && updater::state() == updater::State::kAvailable) {  // "Not now": offer again here
+            const std::string l = "Update to " + updater::latest_version();
+            if (ImGui::SmallButton(l.c_str())) g_update_dismissed = g_update_opened = false;
+            ImGui::SameLine();
+        }
+        ImGui::TextColored(kMuted, "Settings are saved when you press PLAY");
+        if (ImGui::IsItemHovered()) tooltip("%s", privacy::scrub(settings::file_path()).c_str());  // (in screenshots too)
+        ImGui::EndGroup();
+        ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - bw - qw - ImGui::GetStyle().ItemSpacing.x, row_y));
+        if (ImGui::Button("Quit", ImVec2(qw, bh))) done = true;
+        ImGui::SameLine();
+        ImGui::PushFont(g_fonts.bold, ImGui::GetStyle().FontSizeBase * 1.15f);
+        ImGui::PushStyleColor(ImGuiCol_Button, kBlood);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kBloodHover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, kBloodDim);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         // One button: PLAY once the game is installed; before that INSTALL installs from the
         // picked files. It doesn't start the game: the launcher stays open on Settings so players
@@ -775,9 +858,9 @@ bool run() {
         if (ready) std::snprintf(label, sizeof label, "PLAY");
         else if (installing) std::snprintf(label, sizeof label, "Installing... %d%%", int(ipr.fraction * 100.0f));
         else if (can_install) std::snprintf(label, sizeof label, "INSTALL");
-        else std::snprintf(label, sizeof label, "PLAY (pick your game files first)");
+        else std::snprintf(label, sizeof label, "PLAY (pick game files)");
         ImGui::BeginDisabled(!ready && !can_install);
-        const bool pressed = ImGui::Button(label, ImVec2(bw, 0)) || (g_press_main && (ready || can_install));
+        const bool pressed = ImGui::Button(label, ImVec2(bw, bh)) || (g_press_main && (ready || can_install));
         g_press_main = false;
         if (pressed) {
             if (ready) {
@@ -790,26 +873,8 @@ bool run() {
             }
         }
         ImGui::EndDisabled();
-        ImGui::PopStyleColor(2);
-        ImGui::SameLine();
-        if (ImGui::Button("Quit", ImVec2(bw, 0))) done = true;
-        ImGui::Spacing();
-        if (g_just_installed && ready)
-            ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "Installed. Check the settings, then press PLAY.");
-        // The log, for bug reports (it holds no personal information: see log.h).
-        if (!log::folder().empty()) {
-            if (ImGui::SmallButton("Open log folder")) SDL_OpenURL(("file://" + log::folder()).c_str());
-            if (ImGui::IsItemHovered())
-                tooltip("hotd3.log describes your system, settings and any problems (no names or folder paths).\n"
-                                  "Attach it when reporting a problem.");
-            ImGui::SameLine();
-        }
-        ImGui::TextDisabled("Settings: %s", privacy::scrub(settings::file_path()).c_str());  // (in screenshots too)
-        if (g_update_dismissed && updater::state() == updater::State::kAvailable) {  // "Not now": offer again here
-            ImGui::SameLine();
-            const std::string l = "Update to " + updater::latest_version();
-            if (ImGui::SmallButton(l.c_str())) g_update_dismissed = g_update_opened = false;
-        }
+        ImGui::PopStyleColor(3);
+        ImGui::PopFont();
         update_window();
         ImGui::End();
 

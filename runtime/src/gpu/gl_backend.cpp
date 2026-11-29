@@ -1563,6 +1563,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool full_read = (stretch && (g_cur_wide < 1.0f || copies_wide)) || screen_effect || feedback_sprites;
     u.wide = full_read ? -1.0f : g_cur_wide;
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
+    // HOTD3_TRACE_SMALL=1 (testing): small draws into the 640x480 picture (HUD candidates), per texture.
+    if (static const bool ts = std::getenv("HOTD3_TRACE_SMALL") != nullptr; ts && d.surf.width == 640 && d.bx1 > d.bx0 && d.bx1 - d.bx0 < 500.0f) {
+        static std::map<std::pair<u64, int>, int> seen;
+        if (seen[{g_draw_tex0_hash, d.flat2d}]++ < 6)
+            std::fprintf(stderr, "[small] %016llx flat %d prim %x blend %d depth %d epoch %llu box %.0f,%.0f-%.0f,%.0f tex %ux%u tris %zu path %s\n",
+                         (unsigned long long)g_draw_tex0_hash, d.flat2d, d.gl_prim, d.blend, d.depth_test, (unsigned long long)g_epoch,
+                         d.bx0, d.by0, d.bx1, d.by1, d.tex[0].w, d.tex[0].h, g_draw_tris.size(), g_trace_path);
+    }
     // 2D that the game keeps off-screen in 4:3 (pieces of an animation waiting to slide
     // in) would show in the widescreen side areas: clip flat draws to the 4:3 part, as
     // the original screen does. Not for stretched layers or HUD pieces moving out.
