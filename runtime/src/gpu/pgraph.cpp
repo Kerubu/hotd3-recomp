@@ -1599,6 +1599,10 @@ void draw_primitives(const std::vector<Vertex>& v) {
 
 // GPU vertex path for a draw from vertex arrays (fixed function or vertex program). Returns false if the
 // draw has to take the CPU path (unsupported formats, sparse/huge index range).
+// A vertex that could belong to a shotgun shell (a 3D model in front of everything: w about
+// 1000-1300, depth about 8e6). Shell parts with many vertices (the brass rim) are measured too.
+static bool shellish(const Vertex& v) { return v.w > 600.0f && v.w < 2200.0f && v.z > 3.5e6f && v.z < 1.25e7f; }
+
 bool try_draw_ff_gpu() {
     static const bool cpu_only = std::getenv("HOTD3_CPU_VERTEX") != nullptr;
     if (cpu_only || !glb::active() || !g_inline.empty() || !g_immediate.empty()) return false;
@@ -1683,10 +1687,11 @@ bool try_draw_ff_gpu() {
             d.bz0 = i == lo ? vx.z : std::min(d.bz0, vx.z); d.bz1 = i == lo ? vx.z : std::max(d.bz1, vx.z);
             x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
-            if (big && !flat) break;
+            if (big && !flat && !(hi - lo < 2048 && shellish(vs.front()))) break;
         }
+        const bool measured = vs.size() == size_t(hi - lo + 1);
         d.classify_wide(flat, x0, x1, y0, y1);
-        if (!big) hud_vertices = vs.size();  // (3D HUD pieces -- the shells -- move whole)
+        if (measured) hud_vertices = vs.size();  // (3D HUD pieces -- the shells -- move whole)
         // HUD pieces: triangle bounds for the backend's per-element decision.
         if (flat && gl_prim == 0x0004 && d.surf.width == 640 && d.surf.height == 480) {  // HUD: screen-size targets
             hud_vertices = vs.size();

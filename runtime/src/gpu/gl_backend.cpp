@@ -1278,7 +1278,7 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
-    if (!strict && y0 >= 24.0f && y1 <= 56.0f && x0 >= 330.0f && x1 >= 560.0f && g_epoch <= g_cutscene_epoch + 30) return 1;
+    if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && x1 >= 500.0f && g_epoch <= g_cutscene_epoch + 30) return 1;
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
@@ -1944,7 +1944,9 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     DrawState d = d_in;
     d.big_mesh = tris.size() >= 96;
     // Small draws (any target), and draws reading a widened target (screen effects).
-    const bool small = tris.size() <= 384;
+    const bool shellish = tris.size() <= 6144 && tris.front().w > 600.0f && tris.front().w < 2200.0f && tris.front().z > 3.5e6f &&
+                          tris.front().z < 1.25e7f;  // (a shotgun shell's part with many vertices: the brass rim)
+    const bool small = tris.size() <= 384 || shellish;
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
         (smaa::enabled() && small)) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
