@@ -912,12 +912,13 @@ void update() {
                 if (in.kind == Input::kMouse && p.raw && in.code < 16) pr[a] += raw_presses[i][in.code];
             }
         }
-        // Reload = the gun's screen sensor reading "off screen"; the game reloads from that
-        // alone. No trigger with it: an automatic weapon (G36C) keeps a trigger pull made off
-        // screen and fires that round once the gun points back at the screen.
+        // Reload = shooting off screen, as on the cabinet: the gun's screen sensor reads "off
+        // screen" and the trigger is pulled with it (HOTD3 reloads on an off-screen shot).
         io::set_player(i, p.x, p.y, st[1]);
         const long long t = (long long)now;
-        io::set_button(i, io::kTrigger, pr[0], st[0], (long long)p.press_ns[0], t);
+        const bool reload_first = st[1] && (!st[0] || p.press_ns[1] < p.press_ns[0]);
+        io::set_button(i, io::kTrigger, pr[0] + pr[1], st[0] || st[1],
+                       (long long)(reload_first ? p.press_ns[1] : p.press_ns[0]), t);
         io::set_button(i, io::kPedal, pr[2], st[2], (long long)p.press_ns[2], t);
         io::set_button(i, io::kChange, pr[3], st[3], (long long)p.press_ns[3], t);
         io::set_button(i, io::kStart, pr[4], st[4], (long long)p.press_ns[4], t);

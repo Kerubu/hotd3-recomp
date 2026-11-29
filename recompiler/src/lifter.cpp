@@ -1152,6 +1152,23 @@ private:
                         "); for (int i = 0; i < 4; ++i) { const u32 a = xv[i], b = bv[i]; xv[i] = " + e + "; }";
                 return 1;
             }
+            case ZYDIS_MNEMONIC_CMPPS: case ZYDIS_MNEMONIC_CMPSS: {
+                // compare predicate (imm8 & 7): eq, lt, le, unord, neq, nlt, nle, ord -> all-ones / zero masks
+                static const char* const kPred[8] = {"a == b", "a < b", "a <= b", "a != a || b != b",
+                                                     "!(a == b)", "!(a < b)", "!(a <= b)", "a == a && b == b"};
+                if (d < 0 || nops() < 3 || op(2).type != ZYDIS_OPERAND_TYPE_IMMEDIATE) return 0;
+                const char* e = kPred[op(2).imm.value.u & 7];
+                if (m == ZYDIS_MNEMONIC_CMPPS) {
+                    if (!v4(1, s)) return 0;
+                    out_ += "const hotd3::V4 x = hotd3::ld_x(c, " + D + "), y = " + s + "; u32* xv = hotd3::xu(c, " + D +
+                            "); for (int i = 0; i < 4; ++i) { const float a = x.f[i], b = y.f[i]; xv[i] = (" + e + ") ? 0xFFFFFFFFu : 0u; }";
+                } else {
+                    if (!f1(1, s)) return 0;
+                    out_ += "const float a = hotd3::xf(c, " + D + ")[0], b = " + s + "; hotd3::xu(c, " + D + ")[0] = (" + e +
+                            ") ? 0xFFFFFFFFu : 0u;";
+                }
+                return 1;
+            }
             case ZYDIS_MNEMONIC_COMISS: case ZYDIS_MNEMONIC_UCOMISS:
                 if (d < 0 || !f1(1, s)) return 0;
                 out_ += "hotd3::fcomi(c, hotd3::xf(c, " + D + ")[0], " + s + ");";

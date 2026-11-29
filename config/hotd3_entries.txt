@@ -10,3 +10,4 @@
 # whose last instruction, jmp [edx+0x14] at 0x125961, resumes the setjmp caller.
 setjmp 0x00125870
 longjmp-jump 0x00125961
+0x00148828  # called from 0x00148350 (found at run time)

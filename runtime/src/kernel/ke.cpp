@@ -91,10 +91,20 @@ void worker() {
         // Deliver interrupts, then DPCs, under the guest lock.
         while (!g_irqs.empty() || !g_dpcs.empty()) {
             u32 irq = 0, dpc = 0;
-            if (!g_irqs.empty()) { irq = g_irqs.front(); g_irqs.pop_front(); }
-            else { dpc = g_dpcs.front(); g_dpcs.pop_front(); }
+            // Take the guest lock before picking the work: a guest thread can cancel a timer
+            // (and its queued DPC, KeCancelTimer) meanwhile, then reuse the stack memory the
+            // KTIMER / KDPC lived in -- HOTD3 waits with stack timers thousands of times a minute.
             lk.unlock();
             sched::gil_acquire();
+            lk.lock();
+            if (!g_irqs.empty()) { irq = g_irqs.front(); g_irqs.pop_front(); }
+            else if (!g_dpcs.empty()) { dpc = g_dpcs.front(); g_dpcs.pop_front(); }
+            lk.unlock();
+            if (!irq && !dpc) {
+                sched::gil_release();
+                lk.lock();
+                continue;
+            }
             if (g_lat_trace && irq) {
                 std::lock_guard l2(g_m);
                 auto r = g_irq_raised.find(irq);
@@ -252,6 +262,12 @@ KEXPORT(KeSetTimerEx) { return set_timer(a[0], s64(u64(a[1]) | u64(a[2]) << 32),
 KEXPORT(KeCancelTimer) {
     std::lock_guard lk(g_m);
     wr<u8>(a[0] + kTimerInserted, 0);
+    // A DPC the timer queued but that hasn't run yet goes too: on the real (single) CPU it would
+    // have run before this thread got here, and the caller may free the timer and DPC next.
+    if (const u32 dpc = rd<u32>(a[0] + kTimerDpc); dpc && rd<u8>(dpc + kDpcInserted)) {
+        std::erase(g_dpcs, dpc);
+        wr<u8>(dpc + kDpcInserted, 0);
+    }
     return g_timers.erase(a[0]) != 0;
 }
 

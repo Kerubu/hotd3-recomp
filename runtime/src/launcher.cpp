@@ -195,6 +195,7 @@ void controls_page(float label_w) {
         }
         // Buttons
         for (int a = 0; a < 6; ++a) {
+            if (a == 2 || a == 3) continue;  // pedal, change weapon: Virtua Cop 3 only (HOTD3's gun has neither)
             ImGui::PushID(a);
             const std::string k = key_of(p, io::input::kActions[a]);
             const bool cap = g_cap.player == p && g_cap.action == a;
