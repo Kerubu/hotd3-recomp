@@ -1288,6 +1288,11 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
     if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2) return 1;
+    // The score (shown with the show-score option): a row of digits near the top corners, under
+    // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
+    const bool score_row = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && g_epoch > g_cutscene_epoch + 2;
+    if (score_row && x1 <= 200.0f) return -1;
+    if (score_row && x0 >= 440.0f) return 1;
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
