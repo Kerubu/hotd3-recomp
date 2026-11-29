@@ -15,6 +15,7 @@
 
 namespace hotd3 {
 
+std::set<uint32_t> g_setjmp_funcs, g_longjmp_jumps;
 std::set<uint32_t> g_hook_entries;  // functions that call hotd3::guest_hook(c, entry) first
 
 std::string fn_name(uint32_t va) {
@@ -110,6 +111,7 @@ public:
         for (const auto& [va, in] : f_.insns) {
             in_ = &in;
             next_ = va + in.insn.length;
+            cur_va_ = va;
             live_ = live_out_[va];
             out_.clear();
             ++stats_.total;
@@ -131,10 +133,23 @@ public:
             labels_.insert(f_.entry);
             s += "    goto " + label(f_.entry) + ";\n";
         }
+        // A function that calls setjmp runs its body inside a try: a hotd3::GuestLongjmp to one of
+        // its setjmp return addresses (thrown by a longjmp further down the host stack, guest
+        // state already restored) comes back here and resumes there.
+        std::string resume;
+        if (!resumes_.empty()) {
+            s += "    uint32_t resume_at = 0;\n    for (;;) { try {\n";
+            for (uint32_t r : resumes_) s += "    if (resume_at == " + hex(r) + ") goto " + label(r) + ";\n";
+        }
         for (const auto& [va, body] : bodies) {
             if (labels_.count(va)) s += label(va) + ":\n";
             s += "    // " + hex8(va) + "  " + disasm(f_.insns.at(va)) + "\n";
             s += "    { " + body + " }\n";
+        }
+        if (!resumes_.empty()) {
+            s += "    return;\n    } catch (const hotd3::GuestLongjmp& j) {\n        switch (j.target) {\n";
+            for (uint32_t r : resumes_) s += "            case " + hex(r) + ":\n";
+            s += "                resume_at = j.target; break;\n            default: throw;\n        }\n    } }\n";
         }
         s += "}\n";
         return s;
@@ -812,6 +827,10 @@ private:
         std::string t;
         if (!prelude() || !rd(0, t)) return false;
         out_ += "const u32 t = " + t + "; ";
+        if (g_longjmp_jumps.count(cur_va_)) {  // longjmp's last step: back to the setjmp caller
+            out_ += "throw hotd3::GuestLongjmp{t};";
+            return true;
+        }
         if (auto tbl = an_.read_jump_table(*in_); !tbl.empty()) {
             out_ += "switch (t) { ";
             std::set<uint32_t> seen;
@@ -829,6 +848,12 @@ private:
             if (t == next_) {  // `call $+5; pop reg` get-EIP idiom: just push the address
                 out_ += "hotd3::push32(c, " + hex(next_) + ");";
                 return true;
+            }
+            if (g_setjmp_funcs.count(t) && an_.is_function(t)) {
+                // setjmp: returns 0 now, and again (eax = the longjmp value) whenever a longjmp to
+                // this return address unwinds back into this function (see run()).
+                resumes_.insert(next_);
+                labels_.insert(next_);
             }
             if (an_.is_function(t)) out_ += "hotd3::push32(c, " + hex(next_) + "); " + fn_name(t) + "(c);";
             else out_ += F("hotd3::call_indirect(c, $0, $1);", {hex(t), hex(next_)});
@@ -1301,7 +1326,8 @@ private:
     const Function& f_;
     LiftStats& stats_;
     const Instruction* in_ = nullptr;
-    uint32_t next_ = 0, live_ = 0;
+    uint32_t next_ = 0, live_ = 0, cur_va_ = 0;
+    std::set<uint32_t> resumes_;  // setjmp return addresses in this function
     bool falls_ = true;
     std::string out_;
     std::set<uint32_t> labels_;

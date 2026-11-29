@@ -1,5 +1,12 @@
-# Extra function entry points for the HOTD3 executable that static analysis misses.
+# Extra function entry points for hod3xb.xbe that static analysis misses.
 # One hex address per line; '#' starts a comment. Add addresses reported by
 #   [dispatch] call to unknown guest address XXXXXXXX
 # and re-run the recompiler:
-#   build/recompiler/hotd3recomp work/fs/<game>.xbe generated --entries-file config/hotd3_entries.txt
+#   build/recompiler/hotd3recomp work/fs/hod3xb.xbe generated --entries-file config/hotd3_entries.txt --hooks-file config/hotd3_hooks.txt
+0x0014e1f2  # called from 0x0014bd4a (found at run time)
+
+# The game's task scheduler (fn_0011aff0-ish, 0x11b06e) switches tasks with the C library's
+# setjmp / longjmp on the buffer at 0x4FC700: MSVC _setjmp3 at 0x125870, longjmp at 0x1258EC
+# whose last instruction, jmp [edx+0x14] at 0x125961, resumes the setjmp caller.
+setjmp 0x00125870
+longjmp-jump 0x00125961

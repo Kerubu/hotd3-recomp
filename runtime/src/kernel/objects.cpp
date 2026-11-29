@@ -2,6 +2,7 @@
 #include "objects.h"
 
 #include <chrono>
+#include <cstdio>
 #include <string>
 #include <map>
 #include <unordered_map>
@@ -308,6 +309,29 @@ KEXPORT(NtCreateSemaphore) {
     wr<s32>(s + kSemLimit, s32(a[3]));
     wr<u32>(a[0], create_handle(s));
     return STATUS_SUCCESS;
+}
+// KeInitializeSemaphore(PRKSEMAPHORE, LONG Count, LONG Limit) (HOTD3 uses the Ke- forms)
+KEXPORT(KeInitializeSemaphore) {
+    init_dispatcher_header(a[0], kSemaphoreObject, 5, s32(a[1]));
+    wr<s32>(a[0] + kSemLimit, s32(a[2]));
+    return 0;
+}
+// KeReleaseSemaphore(PRKSEMAPHORE, KPRIORITY Increment, LONG Adjustment, BOOLEAN Wait): the previous count
+KEXPORT(KeReleaseSemaphore) {
+    const u32 s = a[0];
+    s32 prev;
+    {
+        std::lock_guard lk(kmutex());
+        prev = rd<s32>(s + kHdrSignal);
+        const s32 next = prev + s32(a[2]);
+        if (next > rd<s32>(s + kSemLimit) || next < prev) {
+            std::fprintf(stderr, "[kernel] KeReleaseSemaphore %08x: limit exceeded (%d + %d)\n", s, prev, s32(a[2]));
+            return u32(prev);  // (the real kernel raises STATUS_SEMAPHORE_LIMIT_EXCEEDED)
+        }
+        wr<s32>(s + kHdrSignal, next);
+    }
+    notify_waiters();
+    return u32(prev);
 }
 // NtReleaseSemaphore(HANDLE, LONG ReleaseCount, PLONG PreviousCount)
 KEXPORT(NtReleaseSemaphore) {

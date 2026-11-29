@@ -74,6 +74,10 @@ constexpr uint32_t kKernelThunkBase = 0xFFFF0000;  // + ordinal
 
 // Call the guest function at `target` as if by `call target` from `ret_addr`.
 void call_indirect(Cpu& c, uint32_t target, uint32_t ret_addr);
+// A guest longjmp in flight (recompiler --setjmp / --longjmp-jump): thrown by the longjmp's
+// final jump with the guest state already restored, caught by the setjmp call whose return
+// address is `target`.
+struct GuestLongjmp { uint32_t target; };
 // Called at the start of functions listed in config/hotd3_hooks.txt (runtime/src/hooks.cpp).
 void guest_hook(Cpu& c, uint32_t entry);
 // Once per guest vblank (video timing thread): cabinet settings applied to game state.

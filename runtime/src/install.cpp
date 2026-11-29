@@ -594,9 +594,19 @@ bool build_image_from_disc(const Files& files, const std::string& img) {
     return true;
 }
 
-// The game executable in the unpacked root: game::kXbeName if there is one, else the only .xbe.
+// The game executable in the unpacked root: the one boot.id names (a "\\name.xbe" path at
+// +0xA0), else game::kXbeName, else the only .xbe.
 std::string find_xbe(const fs::path& root) {
     std::error_code ec;
+    if (std::ifstream b(root / "boot.id", std::ios::binary); b) {
+        char id[0xC0] = {};
+        b.read(id, sizeof id);
+        if (b.gcount() == sizeof id && !std::memcmp(id, "BTID", 4)) {
+            std::string n(id + 0xA0, strnlen(id + 0xA0, 32));
+            if (!n.empty() && n[0] == '\\') n.erase(0, 1);
+            if (!n.empty() && fs::exists(root / n, ec)) return n;
+        }
+    }
     if (fs::exists(root / game::kXbeName, ec)) return game::kXbeName;
     std::vector<std::string> found;
     for (const auto& e : fs::directory_iterator(root, ec))
@@ -647,6 +657,21 @@ bool run(const Files& files) {
     if (ec) return fail("couldn't move the files into work/fs: " + ec.message());
     fs::remove_all("work/fs.old", ec);
     { std::ofstream("work/xbe.txt") << xbe << "\n"; }
+    // The cabinet's board dumps, if they sit with the game files: base board EEPROMs and the
+    // media board flash (io/baseboard.cpp, io/mediaboard.cpp). Optional: defaults stand in.
+    {
+        std::vector<fs::path> dirs = {exe_dir(), fs::path(roms_dir()), fs::path(roms_dir()) / game::kMameName};
+        for (const std::string& f : {files.pic, files.chd, files.netboot})
+            if (!f.empty()) dirs.insert(dirs.begin(), fs::path(f).parent_path());
+        fs::create_directories("work/bios", ec);
+        for (const char* name : {"ic10_g24lc64.bin", "ic11_24lc024.bin", "pc20_g24lc64.bin", "fpr21042_m29w160et.bin"})
+            for (const auto& d : dirs)
+                if (fs::is_regular_file(d / name, ec)) {
+                    fs::copy_file(d / name, fs::path("work/bios") / name, fs::copy_options::overwrite_existing, ec);
+                    std::fprintf(stderr, "[install] board dump %s%s\n", name, ec ? " could not be copied" : "");
+                    break;
+                }
+    }
     // The decrypted disc image was only needed to unpack it: the game runs from work/fs.
     if (!netboot) fs::remove(img, ec);
     set_status("Game files installed", 1.0f);

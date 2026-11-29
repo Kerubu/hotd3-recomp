@@ -2,6 +2,7 @@
 //
 //   hotd3recomp <input.xbe> <output_dir> [--no-ptr-scan] [--entry 0xADDR]...
 //                                      [--code-sections .text,D3D,...] [--stats] [--forms]
+//                                      [--setjmp 0xADDR] [--longjmp-jump 0xADDR]
 //   hotd3recomp <blob.bin> <output_dir> --raw 0xBASE --entries-file FILE   (lifter tests)
 #include <cstdio>
 #include <cstdlib>
@@ -50,7 +51,11 @@ int main(int argc, char** argv) {
             char line[256];
             while (std::fgets(line, sizeof line, ef)) {  // hex addresses, '#' comments
                 unsigned long v;
-                if (line[0] != '#' && std::sscanf(line, "%lx", &v) == 1) ao.extra_entries.push_back(uint32_t(v));
+                // also "setjmp 0xADDR" / "longjmp-jump 0xADDR" lines (see --setjmp)
+                if (line[0] == '#') continue;
+                if (std::sscanf(line, "setjmp %lx", &v) == 1) g_setjmp_funcs.insert(uint32_t(v));
+                else if (std::sscanf(line, "longjmp-jump %lx", &v) == 1) g_longjmp_jumps.insert(uint32_t(v));
+                else if (std::sscanf(line, "%lx", &v) == 1) ao.extra_entries.push_back(uint32_t(v));
             }
             std::fclose(ef);
         }
@@ -64,6 +69,8 @@ int main(int argc, char** argv) {
             }
             std::fclose(hf);
         }
+        else if (!std::strcmp(argv[i], "--setjmp") && i + 1 < argc) g_setjmp_funcs.insert(std::strtoul(argv[++i], nullptr, 0));
+        else if (!std::strcmp(argv[i], "--longjmp-jump") && i + 1 < argc) g_longjmp_jumps.insert(std::strtoul(argv[++i], nullptr, 0));
         else if (!std::strcmp(argv[i], "--entry") && i + 1 < argc) ao.extra_entries.push_back(std::strtoul(argv[++i], nullptr, 0));
         else if (!std::strcmp(argv[i], "--code-sections") && i + 1 < argc) code_sections = argv[++i];
         else usage();

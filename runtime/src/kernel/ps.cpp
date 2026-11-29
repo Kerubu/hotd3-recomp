@@ -121,6 +121,11 @@ void thread_main(GuestThread* t) {
         }
     } catch (const ThreadExit& e) {
         status = e.status;
+    } catch (const GuestLongjmp& j) {
+        // A longjmp whose setjmp isn't on this thread's stack any more (or wasn't marked with
+        // --setjmp): the recompiled code can't resume it.
+        std::fprintf(stderr, "[ps] thread %u: longjmp to %08x with no matching setjmp (esp %08x)\n", t->id, j.target, c.esp);
+        std::abort();
     }
     if (trace_enabled()) std::fprintf(stderr, "[ps] thread %u exited (%08x)\n", t->id, status);
 

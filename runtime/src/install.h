@@ -7,6 +7,9 @@
 //              high-density area (ISO 9660) and decrypted (DES, key from the PIC).
 //   Net boot:  the decrypted game image (.bin, a FATX file system), used as it is.
 //
+// Board dumps found next to them (base board EEPROMs ic10_g24lc64.bin, ic11_24lc024.bin,
+// pc20_g24lc64.bin; media board flash fpr21042_m29w160et.bin) are copied to work/bios.
+//
 // The FATX file system is then unpacked to work/fs, and the executable's SHA-1 checked
 // against the one the code was recompiled from (game.h). Nothing is ever written next to
 // the dumps, and nothing of them ships with the program.

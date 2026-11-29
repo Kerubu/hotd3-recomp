@@ -26,11 +26,11 @@ inline constexpr const char* kGdName = "GDX-0001";
 // the executable inside it is.
 inline constexpr const char* kNetbootExt = ".bin";
 
-// The game executable inside the image, and the SHA-1 of the one config/hotd3_*.txt and
-// hooks.cpp were written against. Empty until the first XBE has been extracted from a
-// known-good dump: then any XBE is accepted (with a warning in the log).
-inline constexpr const char* kXbeName = "default.xbe";
-inline constexpr const char* kXbeSha1 = "";
+// The game executable inside the image (boot.id names it at +0xA0; acdemoT.xbe next to it
+// is the small attract-demo launcher), and the SHA-1 of the one config/hotd3_*.txt and
+// hooks.cpp were written against (GDX-0001, V1.004). Empty SHA-1: any executable is accepted.
+inline constexpr const char* kXbeName = "hod3xb.xbe";
+inline constexpr const char* kXbeSha1 = "aecfeb5133a5355b9a3755f8e8bcb3ba7b12b7dd";
 
 // Updates: GitHub repository "owner/name" to check for releases; empty turns the
 // updater off.
