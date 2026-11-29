@@ -622,7 +622,7 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
         }
         static int logged = 0;
         if (logged++ < 8)
-            std::fprintf(stderr, "[tex] volume texture %08x %ux%ux%u fmt %02x\n", t.base, t.w, t.h, t.d, t.fmt);
+            std::fprintf(stderr, "[tex] volume texture %08x %ux%ux%u fmt %02x addr %u/%u/%u border %08x\n", t.base, t.w, t.h, t.d, t.fmt, t.addr_u, t.addr_v, t.addr_p, t.border);
         std::vector<u32> px(size_t(aw) * t.h);
         for (u32 z = 0; z < t.d; ++z)
             for (u32 y = 0; y < t.h; ++y)
@@ -828,7 +828,12 @@ ShaderKey make_key(const DrawState& d) {
                           // volume: log2 of its depth, and whether s/t/r wrap (else clamp)
                           ((i < d.tex_used && d.tex[i].enabled && d.tex[i].volume)
                                ? (d.tex[i].log_d << 12) | (d.tex[i].addr_u == 1 ? 0x10000u : 0u) |
-                                     (d.tex[i].addr_v == 1 ? 0x20000u : 0u) | (d.tex[i].addr_p == 1 ? 0x40000u : 0u)
+                                     (d.tex[i].addr_v == 1 ? 0x20000u : 0u) | (d.tex[i].addr_p == 1 ? 0x40000u : 0u) |
+                                     // border addressing per axis (outside the cone = border colour)
+                                     (d.tex[i].addr_u == 4 ? 0x80000u : 0u) | (d.tex[i].addr_v == 4 ? 0x100000u : 0u) |
+                                     (d.tex[i].addr_p == 4 ? 0x200000u : 0u) |
+                                     (argb(d.tex[i].border)[0] > 0.5f ? 0x400000u : 0u) |
+                                     (argb(d.tex[i].border)[3] > 0.5f ? 0x800000u : 0u)
                                : 0u));
     k.words.push_back(d.comb.stages | (d.comb.mux_msb ? 0x100u : 0u) | (d.alpha_test ? 0x1000u | (d.alpha_func << 16) : 0u));
     for (u32 s = 0; s < d.comb.stages; ++s) {
@@ -928,6 +933,9 @@ void main() {
         else if (mode && has_tex && ((key.words[size_t(i)] >> 12) & 0xF)) {
             // Volume texture (the flashlight's and the lamps' light cones): slices side by side in a
             // 2D texture; the lookup clamps or wraps inside a slice and blends the two nearest slices.
+            // Sampled at level 0 with no derivatives: where the slice changes between two pixels the
+            // atlas coordinate jumps, and anisotropic filtering then smeared whole rows of slices
+            // into thin lines across the lit walls.
             const u32 w = key.words[size_t(i)];
             const std::string D = std::to_string(1u << ((w >> 12) & 0xF)) + ".0";
             const std::string q = (mode == 1 || mode == 2) ? "(T[" + I + "].w != 0.0 ? T[" + I + "].w : 1.0)" : "1.0";
@@ -940,8 +948,19 @@ void main() {
                 s += "      float s0 = mod(z0, D), s1 = mod(z0 + 1.0, D);\n";
             else
                 s += "      float s0 = clamp(z0, 0.0, D - 1.0), s1 = clamp(z0 + 1.0, 0.0, D - 1.0);\n";
-            s += "      R[" + std::to_string(8 + i) + "] = mix(texture(uTex" + I + ", vec2((s0 + uv.x) / D, uv.y)), texture(uTex" + I +
-                 ", vec2((s1 + uv.x) / D, uv.y)), fz); }\n";
+            s += "      R[" + std::to_string(8 + i) + "] = mix(textureLod(uTex" + I + ", vec2((s0 + uv.x) / D, uv.y), 0.0), textureLod(uTex" + I +
+                 ", vec2((s1 + uv.x) / D, uv.y), 0.0), fz);\n";
+            // Border addressing: outside the texture (and behind the projector) is the border
+            // colour. Clamping there smeared the cone's edge texels into streaks across the room.
+            std::string out;
+            if (w & 0x80000) out += " || c.x < 0.0 || c.x > 1.0";
+            if (w & 0x100000) out += " || c.y < 0.0 || c.y > 1.0";
+            if (w & 0x200000) out += " || c.z < 0.0 || c.z > 1.0";
+            if (!out.empty()) {
+                const std::string bc = std::string("vec4(") + ((w & 0x400000) ? "1.0, 1.0, 1.0, " : "0.0, 0.0, 0.0, ") + ((w & 0x800000) ? "1.0)" : "0.0)");
+                s += "      if (" + q + " < 0.0" + out + ") R[" + std::to_string(8 + i) + "] = " + bc + ";\n";
+            }
+            s += "    }\n";
         }
         else if (mode && has_tex) {
             const std::string q = (mode == 1 || mode == 2) ? "(T[" + I + "].w != 0.0 ? T[" + I + "].w : 1.0)" : "1.0";
