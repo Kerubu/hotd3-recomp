@@ -1389,7 +1389,12 @@ void close_hotd3_hud_frame() {
     g_hud_prev_list.clear();
     for (size_t i = 0; i < n; ++i) {
         const TriBox& e = el[size_t(find(int(i)))];
-        const int zone = hud_zone(e.x0, e.y0, e.x1, e.y1);
+        int zone = hud_zone(e.x0, e.y0, e.x1, e.y1);
+        // A score digit goes by its own place: with a boss on screen its row touches the end of the
+        // boss bar's frame and was grouped with it (so it stayed in the middle).
+        const TriBox& b = bx[i];
+        if (!zone && b.y0 >= 40.0f && b.y1 <= 72.0f && b.y1 - b.y0 <= 26.0f && b.x1 - b.x0 <= 24.0f && g_epoch > g_cutscene_epoch + 2)
+            zone = b.x1 <= 200.0f ? -1 : b.x0 >= 440.0f ? 1 : 0;
         g_hud_prev_side[box_key(bx[i])] = zone;
         if (g_hud_prev_list.size() < 4000) g_hud_prev_list.push_back({bx[i], zone});
     }
