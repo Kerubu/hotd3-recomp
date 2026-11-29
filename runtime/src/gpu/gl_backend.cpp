@@ -1280,7 +1280,7 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
-    if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 60) return 1;
+    if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2) return 1;
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
@@ -1425,7 +1425,7 @@ bool hud_enabled(const DrawState& d) {
     const bool text = std::fabs(d.bw0 - 0.1001f) < 0.0008f || hotd3_text_layer_w(d.bw0);
     // "SKIP WITH THE START BUTTON" (cutscenes, top right): every piece of it, at once. It blinks and is
     // drawn in layers whose letters group differently from frame to frame (halves of it were left behind).
-    const bool skip = box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 60;
+    const bool skip = box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2;
     const int side = skip ? 1
                      : it != g_hud_prev_side.end() ? it->second
                      : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
