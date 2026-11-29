@@ -1145,6 +1145,22 @@ using BoxKey = std::array<int, 4>;
 BoxKey box_key(const TriBox& b) { return {int(std::lround(b.x0)), int(std::lround(b.y0)), int(std::lround(b.x1)), int(std::lround(b.y1))}; }
 std::vector<TriBox> g_hud_frame_tris;   // this frame's HUD triangles
 std::map<BoxKey, int> g_hud_prev_side;  // decision per triangle position (remembered)
+// Last frame's pieces and their elements' decisions: a piece that moved or grew a little since
+// (popups rising, zooming or fading in: BONUS LIFE, SCORE +300) takes its nearest one's.
+std::vector<std::pair<TriBox, int>> g_hud_prev_list;
+int hud_near_side(const TriBox& b) {
+    const float w = b.x1 - b.x0, h = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    float best = 1e30f;
+    int side = 0;
+    bool found = false;
+    for (const auto& [p, sd] : g_hud_prev_list) {
+        const float pw = p.x1 - p.x0, ph = p.y1 - p.y0;
+        if (std::fabs(pw - w) > 0.3f * std::max(w, pw) + 2.0f || std::fabs(ph - h) > 0.3f * std::max(h, ph) + 2.0f) continue;
+        const float dx = (p.x0 + p.x1) / 2 - cx, dy = (p.y0 + p.y1) / 2 - cy, d2 = dx * dx + dy * dy;
+        if (d2 < 24.0f * 24.0f && d2 < best) { best = d2; side = sd; found = true; }
+    }
+    return found ? side : 99;
+}
 u64 g_hud_frame = ~0ull;
 
 struct Steady { u64 last = 0; int count = 0; };
@@ -1354,8 +1370,13 @@ void close_hotd3_hud_frame() {
         for (size_t j = i + 1; j < n; ++j) {
             const TriBox &a = bx[i], &b = bx[j];
             const float ha = a.y1 - a.y0, hb = b.y1 - b.y0;
-            if (a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
-                std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb)))
+            // (Or one's centre lies inside the other, whatever their heights: a glow drawn behind an
+            // icon, as in the BONUS LIFE popup, whose glow used to go off on its own.)
+            const float acx = (a.x0 + a.x1) / 2, acy = (a.y0 + a.y1) / 2, bcx = (b.x0 + b.x1) / 2, bcy = (b.y0 + b.y1) / 2;
+            const bool nested = (acx >= b.x0 && acx <= b.x1 && acy >= b.y0 && acy <= b.y1) ||
+                                (bcx >= a.x0 && bcx <= a.x1 && bcy >= a.y0 && bcy <= a.y1);
+            if ((a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
+                 std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb))) || nested)
                 parent[size_t(find(int(i)))] = find(int(j));
         }
     std::vector<TriBox> el(n, TriBox{1e30f, 1e30f, -1e30f, -1e30f});
@@ -1365,9 +1386,12 @@ void close_hotd3_hud_frame() {
         e.x1 = std::max(e.x1, bx[i].x1); e.y1 = std::max(e.y1, bx[i].y1);
     }
     if (g_hud_prev_side.size() > 50000) g_hud_prev_side.clear();
+    g_hud_prev_list.clear();
     for (size_t i = 0; i < n; ++i) {
         const TriBox& e = el[size_t(find(int(i)))];
-        g_hud_prev_side[box_key(bx[i])] = hud_zone(e.x0, e.y0, e.x1, e.y1);
+        const int zone = hud_zone(e.x0, e.y0, e.x1, e.y1);
+        g_hud_prev_side[box_key(bx[i])] = zone;
+        if (g_hud_prev_list.size() < 4000) g_hud_prev_list.push_back({bx[i], zone});
     }
     bx.clear();
 }
@@ -1483,8 +1507,10 @@ bool hud_enabled(const DrawState& d) {
     // letterbox bars slide away it used to lose its right end to the side.
     const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f &&
                       g_epoch <= g_cutscene_epoch + 2;
+    const int near = it == g_hud_prev_side.end() && !skip ? hud_near_side(box) : 99;
     const int side = skip ? 1
                      : it != g_hud_prev_side.end() ? it->second
+                     : near != 99 ? near
                      : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
     if (!side) return false;
     g_hud_sides.assign(g_draw_vertices, float(side));
