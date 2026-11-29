@@ -1277,6 +1277,8 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (rating && x1 <= 175.0f) return -1;
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
+    // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
+    if (!strict && y0 >= 24.0f && y1 <= 56.0f && x0 >= 330.0f && x1 >= 560.0f && g_epoch <= g_cutscene_epoch + 30) return 1;
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
@@ -1584,7 +1586,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                                     // The same buffer carries the mission-load map, a 3D scene rendered
                                     // into it (4:3 content, keeps its shape); the static is flat noise.
                                     !had_3d_this_frame(d.tex[0].base) && !shown_outside_gameplay(d.tex[0].base, d);
-    const bool stretch = (d.full_screen_2d && (!d.textured() || copies_wide || effect_layer)) || centred_transition;
+    const bool band_fade = d.full_screen_2d && d.blend && (d.by0 > 2.0f || d.by1 < float(d.surf.height) - 2.0f);
+    const bool stretch = (d.full_screen_2d && (!d.textured() || copies_wide || effect_layer || band_fade)) || centred_transition;
     // A full-screen copy of a widened target reads all of it, whatever the destination
     // (blur and glow passes copy the scene into smaller buffers).
     // A mesh drawing the widened scene back over (nearly) the whole screen is a screen
