@@ -140,6 +140,11 @@ struct DrawState {
         const bool full_w = x0 <= 2.0f && x1 >= float(surf.width) - 2.0f;
         const bool full_h = y0 <= 2.0f && y1 >= float(surf.height) - 2.0f;
         full_screen_2d = flat && full_w && (full_h || !textured());
+        // Cutscene letterbox bars: untextured, edge to edge, at the top or bottom -- some scenes draw
+        // them off the 2D layers (not flat), and they stopped short of the widescreen edges.
+        if (!flat && full_w && !textured() && (y0 <= 2.0f || y1 >= float(surf.height) - 2.0f) && y1 - y0 < 130.0f &&
+            x1 <= float(surf.width) + 2.0f && x0 >= -2.0f)
+            full_screen_2d = true;
     }
     bool stencil_test = false;
     u32 stencil_func = 0x207, stencil_ref = 0, stencil_func_mask = 0xFF, stencil_write_mask = 0xFF;

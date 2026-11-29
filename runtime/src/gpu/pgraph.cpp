@@ -1686,6 +1686,7 @@ bool try_draw_ff_gpu() {
             if (big && !flat) break;
         }
         d.classify_wide(flat, x0, x1, y0, y1);
+        if (!big) hud_vertices = vs.size();  // (3D HUD pieces -- the shells -- move whole)
         // HUD pieces: triangle bounds for the backend's per-element decision.
         if (flat && gl_prim == 0x0004 && d.surf.width == 640 && d.surf.height == 480) {  // HUD: screen-size targets
             hud_vertices = vs.size();

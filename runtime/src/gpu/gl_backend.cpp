@@ -1235,6 +1235,8 @@ u64 g_draw_tex0_hash = 0;  // content hash of stage 0's texture for the draw bei
 // Per-vertex sides for the draw being set up, read by the vertex shader from an SSBO at
 // gl_VertexID - uHudBase.
 std::vector<float> g_hud_sides;
+TriBox g_profile_prev{0, 0, 0, 0}, g_profile_cur{1e30f, 1e30f, -1e30f, -1e30f};
+u64 g_profile_frame = ~0ull;
 std::vector<TriBox> g_draw_tris;    // this draw's triangles (640x480 bounds)
 std::vector<u32> g_draw_corners;    // their corner vertices (3 each)
 size_t g_draw_vertices = 0;
@@ -1267,10 +1269,11 @@ RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started fallin
 // draw not grouped yet (perhaps one letter of a centred text): only well away from the middle.
 int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
-    if (y0 >= 250.0f && x1 <= 150.0f) return -1;                    // player 1's shells
-    if (y0 >= 250.0f && x0 >= 490.0f) return 1;                     // player 2's shells
-    // Shot ratings (EXCELLENT, GOOD, FASTER, TWIN SHOT) rise above each player's shells.
-    const bool rating = y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 48.0f;
+    // (The shells are 3D models, moved by hud_enabled; flat pieces in their columns are other
+    // things: ranking rows, attract-screen picture tiles, subtitles' ends.)
+    // Shot ratings (EXCELLENT, GOOD, FASTER, TWIN SHOT) rise above each player's shells. Not for a
+    // single new piece: the first letters of a caption at the side ("20 years after...").
+    const bool rating = !strict && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 48.0f;
     if (rating && x1 <= 175.0f) return -1;
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
@@ -1312,6 +1315,14 @@ void close_hotd3_hud_frame() {
     bx.clear();
 }
 
+// A shotgun shell: a small 3D model in front of everything (w about 1000-1300, depth about 8e6 where
+// the scene is at 1.67e7). Right after a cutscene the camera eases back and they sit a little
+// nearer or farther for a second or two: the range allows for that.
+bool hotd3_shell(const DrawState& d) {
+    return d.bw0 > 600.0f && d.bw1 < 2200.0f && d.bz0 > 3.5e6f && d.bz1 < 1.25e7f && d.bx1 > d.bx0 &&
+           d.bx1 - d.bx0 <= 100.0f && d.by1 - d.by0 <= 100.0f;
+}
+
 bool hud_enabled(const DrawState& d) {
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
@@ -1346,20 +1357,29 @@ bool hud_enabled(const DrawState& d) {
                          (unsigned long long)g_epoch, bb.x0, bb.y0, bb.x1, bb.y1, g_draw_tris.size());
         }
     }
-    if (!g_wide_hud || d.full_screen_2d || g_draw_tris.empty() || g_draw_vertices == 0) return false;
+    if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) return false;
     // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about
     // 8e6 where the scene is at 1.67e7), in a column at each player's side: they move out with the
     // rest of that player's HUD.
     if (!d.flat2d) {
-        const bool shell = d.bw0 > 950.0f && d.bw1 < 1400.0f && d.bz0 > 6.5e6f && d.bz1 < 1.05e7f &&
-                           d.bx1 - d.bx0 <= 90.0f && d.by1 - d.by0 <= 90.0f && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
+        const bool shell = hotd3_shell(d) && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
         if (!shell) return false;
         g_hud_sides.assign(g_draw_vertices, d.bx1 <= 165.0f ? -1.0f : 1.0f);
         return true;
     }
-    // Cutscene character profiles (name and description, at the left): to the left edge.
+    if (g_draw_tris.empty()) return false;
+    // Cutscene character profiles (name, line and description, at one side): the whole profile moves
+    // to the edge on its side, decided by where all of last frame's profile pieces lay together (one
+    // piece at a time, the pieces near the middle went the wrong way or stayed: split apart).
     if (hotd3_profile_layer_w(d.bw0)) {
-        g_hud_sides.assign(g_draw_vertices, -1.0f);
+        if (g_profile_frame != g_epoch) {
+            g_profile_prev = g_profile_cur;
+            g_profile_cur = TriBox{1e30f, 1e30f, -1e30f, -1e30f};
+            g_profile_frame = g_epoch;
+        }
+        g_profile_cur.x0 = std::min(g_profile_cur.x0, d.bx0); g_profile_cur.x1 = std::max(g_profile_cur.x1, d.bx1);
+        const TriBox& u = g_profile_prev.x1 > g_profile_prev.x0 ? g_profile_prev : g_profile_cur;
+        g_hud_sides.assign(g_draw_vertices, u.x0 + u.x1 < 640.0f ? -1.0f : 1.0f);
         return true;
     }
     // HOTD3's HUD sits in fixed places: each player's shotgun shells in a column at the side
@@ -1376,12 +1396,13 @@ bool hud_enabled(const DrawState& d) {
     const TriBox box{d.bx0, d.by0, d.bx1, d.by1};
     if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
     const auto it = g_hud_prev_side.find(box_key(box));
-    // Not seen last frame (a shell falling out, a new prompt): only the unambiguous places.
-    // The shell columns go by the draw alone: grouped, a shell beside the RELOAD prompt took the prompt's
-    // (centred) decision and stayed.
-    const bool column = box.y0 >= 250.0f && (box.x1 <= 150.0f || box.x0 >= 490.0f) && box.x1 - box.x0 <= 200.0f;
-    const int side = column ? hud_zone(box.x0, box.y0, box.x1, box.y1, true)
-                     : it != g_hud_prev_side.end() ? it->second : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
+    // Not seen last frame (a new prompt): only the unambiguous places.
+    // Text layers (subtitles, captions, ratings: typed out a letter at a time) never go by a single
+    // letter: a new letter waits for its line's decision next frame (a subtitle's first letters,
+    // at the side, used to leave for the edge).
+    const bool text = std::fabs(d.bw0 - 0.1001f) < 0.0008f || hotd3_text_layer_w(d.bw0);
+    const int side = it != g_hud_prev_side.end() ? it->second
+                     : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
     if (!side) return false;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;
@@ -1588,15 +1609,16 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     u.wide = full_read ? -1.0f : g_cur_wide;
     // The shotgun shells (small 3D models in front of everything at each player's side): the
     // crosshair shows while a player's are on screen (when that player can shoot).
-    if (!d.flat2d && d.surf.width == 640 && d.surf.height == 480 && d.bw0 > 950.0f && d.bw1 < 1400.0f && d.bz0 > 6.5e6f &&
-        d.bz1 < 1.05e7f && d.bx1 - d.bx0 <= 90.0f && d.by1 - d.by0 <= 90.0f && d.by0 >= 150.0f) {
+    if (!d.flat2d && d.surf.width == 640 && d.surf.height == 480 && hotd3_shell(d) && d.by0 >= 150.0f) {
         if (d.bx1 <= 165.0f) g_shells_epoch[0] = g_epoch;
         else if (d.bx0 >= 475.0f) g_shells_epoch[1] = g_epoch;
     }
     // Cutscene letterbox bars and movie frames: not a screen to shoot at (the crosshair stays hidden).
-    if (d.flat2d && !d.textured() && std::fabs(d.bw0 - 0.101f) < 0.0005f && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f)
+    if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f)
         g_cutscene_epoch = g_epoch;
-    if (d.full_screen_2d && d.textured() && g_draw_tex0_moving) g_cutscene_epoch = g_epoch;
+    // (Movie frames drawn 4:3 or smaller -- the chapter title cards -- count too: big, moving pictures.)
+    if (d.textured() && g_draw_tex0_moving && (d.full_screen_2d || (d.flat2d && d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))
+        g_cutscene_epoch = g_epoch;
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
     // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
     if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.bx1 - d.bx0 < 700.0f && d.by1 - d.by0 < 120.0f && (d.by0 < 4.0f || d.by1 > 476.0f)) {
@@ -1673,13 +1695,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // HOTD3_FMV_ZOOM=1 (launcher: Movies in widescreen): a full-screen movie frame (a texture whose
     // content changes every frame or two) is scaled up to fill the width, cutting off the top and bottom.
     static const bool fmv_zoom_on = std::getenv("HOTD3_FMV_ZOOM") && std::atoi(std::getenv("HOTD3_FMV_ZOOM")) != 0;
-    const bool fmv_zoom = fmv_zoom_on && g_cur_wide < 1.0f && !full_read && d.full_screen_2d && d.textured() && g_draw_tex0_moving;
-    if (static const bool tf = std::getenv("HOTD3_TRACE_FMV") != nullptr; tf && d.full_screen_2d && d.textured()) {
+    const bool fmv_zoom = fmv_zoom_on && g_cur_wide < 1.0f && !full_read && d.textured() && g_draw_tex0_moving &&
+                          (d.full_screen_2d || (d.flat2d && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 >= 440.0f));
+    if (static const bool tf = std::getenv("HOTD3_TRACE_FMV") != nullptr; tf && d.textured() && (d.full_screen_2d || g_draw_tex0_moving || d.bx1 - d.bx0 >= 400.0f)) {
         static int n = 0;
-        static std::set<std::tuple<u32, u32, u32, bool, bool>> seen;
-        if (n++ < 2000 && seen.insert({d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, d.blend}).second)
-            std::fprintf(stderr, "[fmv] epoch %llu tex %ux%u fmt %x moving %d zoom %d blend %d box %.0f,%.0f-%.0f,%.0f\n", (unsigned long long)g_epoch,
-                         d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, fmv_zoom, d.blend, d.bx0, d.by0, d.bx1, d.by1);
+        static std::set<std::tuple<u32, u32, u32, bool, bool, bool, bool>> seen;
+        if (n++ < 20000 && seen.insert({d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, d.blend, d.flat2d, d.full_screen_2d}).second)
+            std::fprintf(stderr, "[fmv] epoch %llu tex %ux%u fmt %x moving %d zoom %d blend %d flat %d full %d box %.0f,%.0f-%.0f,%.0f w %g\n", (unsigned long long)g_epoch,
+                         d.tex[0].w, d.tex[0].h, d.tex[0].fmt, g_draw_tex0_moving, fmv_zoom, d.blend, d.flat2d, d.full_screen_2d, d.bx0, d.by0, d.bx1, d.by1, d.bw0);
     }
     if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom) || shot_effect) && !side_shot) {
         rs.scissor = true;
@@ -1948,6 +1971,8 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
             g_draw_corners.insert(g_draw_corners.end(), {u32(t), u32(t + 1), u32(t + 2)});
         }
         g_draw_vertices = tris.size();
+    } else if (g_wide_hud && small && d.surf.width == 640 && d.surf.height == 480) {
+        g_draw_vertices = tris.size();  // (3D HUD pieces -- the shells -- move whole)
     }
     poll_readbacks();
     ProfScope prof(g_prof_draw);

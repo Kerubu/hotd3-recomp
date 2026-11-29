@@ -69,41 +69,40 @@ void load(int p, Source& s) {
     std::fprintf(stderr, "[crosshair] player %d: %s %dx%d\n", p + 1, s.from_h ? "the game's gun mark" : "custom image", w, h);
 }
 
-// Shrink to fit `size` (box filter, alpha-weighted colour), then make it drawable without blending.
+// Scale to fit `size` (up or down: 4x4 bilinear samples per pixel, alpha-weighted colour), then make
+// it drawable without blending: the window overlay is a plain copy, so partly covered pixels (the soft
+// edges) are drawn in an ordered dither by their coverage, in their own full colour -- not darkened
+// toward black and cut off at a threshold, which left a rough dark rim.
 void fit(Source& s, int size) {
     Image& out = s.fitted;
-    int nw = s.w, nh = s.h;
-    if (s.w > size || s.h > size) {
-        const double k = double(size) / double(std::max(s.w, s.h));
-        nw = std::max(1, int(s.w * k + 0.5));
-        nh = std::max(1, int(s.h * k + 0.5));
-    }
+    const double k = double(size) / double(std::max(s.w, s.h));
+    const int nw = std::max(1, int(s.w * k + 0.5)), nh = std::max(1, int(s.h * k + 0.5));
     out.w = nw;
     out.h = nh;
     out.px.assign(size_t(nw) * size_t(nh), 0);
-    for (int y = 0; y < nh; ++y) {
-        const int sy0 = int(int64_t(y) * s.h / nh), sy1 = std::max(sy0 + 1, int(int64_t(y + 1) * s.h / nh));
+    auto texel = [&](int x, int y) { return &s.rgba[(size_t(std::clamp(y, 0, s.h - 1)) * size_t(s.w) + size_t(std::clamp(x, 0, s.w - 1))) * 4]; };
+    static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    for (int y = 0; y < nh; ++y)
         for (int x = 0; x < nw; ++x) {
-            const int sx0 = int(int64_t(x) * s.w / nw), sx1 = std::max(sx0 + 1, int(int64_t(x + 1) * s.w / nw));
             double r = 0, g = 0, b = 0, a = 0;
-            int n = 0;
-            for (int yy = sy0; yy < sy1; ++yy)
-                for (int xx = sx0; xx < sx1; ++xx) {
-                    const uint8_t* q = &s.rgba[(size_t(yy) * size_t(s.w) + size_t(xx)) * 4];
-                    const double qa = q[3] / 255.0;
-                    r += q[0] * qa;
-                    g += q[1] * qa;
-                    b += q[2] * qa;
-                    a += qa;
-                    ++n;
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    const double fx = (x + (i + 0.5) / 4.0) * s.w / nw - 0.5, fy = (y + (j + 0.5) / 4.0) * s.h / nh - 0.5;
+                    const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
+                    const double tx = fx - x0, ty = fy - y0;
+                    const double wts[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
+                    const uint8_t* q[4] = {texel(x0, y0), texel(x0 + 1, y0), texel(x0, y0 + 1), texel(x0 + 1, y0 + 1)};
+                    for (int t = 0; t < 4; ++t) {
+                        const double qa = q[t][3] / 255.0 * wts[t];
+                        r += q[t][0] * qa; g += q[t][1] * qa; b += q[t][2] * qa; a += qa;
+                    }
                 }
-            const double alpha = a / n;  // coverage
-            if (alpha < 0.25) continue;  // transparent: not drawn
-            // Colour over black by coverage (r,g,b are alpha-weighted sums: average = sum / n).
-            auto c = [&](double v) { return uint32_t(std::clamp(v / n + 0.5, 0.0, 255.0)); };
+            const double alpha = a / 16.0;  // coverage
+            if (alpha < (bayer[y & 3][x & 3] + 0.5) / 16.0) continue;  // dithered by coverage
+            // Straight colour: the alpha-weighted average.
+            auto c = [&](double v) { return uint32_t(std::clamp(v / a + 0.5, 0.0, 255.0)); };
             out.px[size_t(y) * size_t(nw) + size_t(x)] = 0xFF000000u | c(r) << 16 | c(g) << 8 | c(b);
         }
-    }
     out.version = ++g_version;
     s.fitted_size = size;
 }
