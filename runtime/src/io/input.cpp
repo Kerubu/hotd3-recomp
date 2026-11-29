@@ -856,6 +856,8 @@ void handle_event(const SDL_Event& e) {
     }
 }
 
+Uint64 g_start_seen_ns[2] = {0, 0};  // a player's start button last pressed / held (SDL ns)
+
 void update() {
     if (io::scripted()) return;  // scripted test input drives the cabinet
     const Uint64 now = SDL_GetTicksNS();
@@ -920,6 +922,7 @@ void update() {
         io::set_button(i, io::kPedal, pr[2], st[2], (long long)p.press_ns[2], t);
         io::set_button(i, io::kChange, pr[1] + pr[3], st[1] || st[3], (long long)(pr[1] ? p.press_ns[1] : p.press_ns[3]), t);
         io::set_button(i, io::kStart, pr[4], st[4], (long long)p.press_ns[4], t);
+        if (pr[4] > 0 || st[4]) g_start_seen_ns[i & 1] = now;
         io::set_button(i, io::kCoin, pr[5], st[5], (long long)p.press_ns[5], t);
     }
     Player cab;  // test / service: keys, gamepad 1, the system mouse's buttons
@@ -953,6 +956,8 @@ double take_loop_gap_ms() {
     g_loop_gap_max_ns = 0;
     return ms;
 }
+
+Uint64 last_start_ns(int p) { return g_start_seen_ns[p & 1]; }
 
 bool crosshair(int p, float& x, float& y) {
     const Player& pl = g_p[p & 1];

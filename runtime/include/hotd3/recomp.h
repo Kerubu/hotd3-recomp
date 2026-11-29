@@ -85,6 +85,8 @@ void per_vblank();
 void request_scene_skip();  // testing: end the current section (see hooks.cpp)
 // Player p (0, 1) is in a game (playing or at the continue countdown).
 bool player_in_game(int p);
+// A person is playing (not the attract demo): lives came up right after their start button.
+bool person_playing(int p);
 GuestFunc lookup_function(uint32_t addr);
 
 [[noreturn]] void unimplemented(Cpu& c, uint32_t func_addr, const char* file, int line);

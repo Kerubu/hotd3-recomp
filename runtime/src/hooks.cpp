@@ -16,6 +16,8 @@
 //   - free play (HOTD3_FREEPLAY): the credit library's coin settings block.
 //   - outputs (io/outputs.h): ammo, life, recoil pulse per shot, damage.
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
+#include <SDL3/SDL.h>
+
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +30,7 @@
 #include "hotd3/helpers.h"
 #include "hotd3/recomp.h"
 #include "hotd3/memory.h"
+#include "io/input.h"
 #include "io/outputs.h"
 
 namespace hotd3 {
@@ -50,6 +53,24 @@ int env_int(const char* name) {
 }  // namespace
 
 bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
+
+// A person playing, not the attract demo (whose players have lives too): the player's lives came
+// up within 15 s of their start button (a game or a continue), and haven't run out since.
+namespace { std::atomic<bool> g_person[2]{false, false}; }
+bool person_playing(int p) { return g_person[p & 1] && player_in_game(p); }
+void track_people() {
+    static bool was[2] = {false, false};
+    const Uint64 now = SDL_GetTicksNS();
+    for (int p = 0; p < 2; ++p) {
+        const bool in = player_in_game(p);
+        if (in && !was[p]) {
+            const Uint64 st = io::input::last_start_ns(p);
+            g_person[p] = st && now - st < 15'000'000'000ull;
+        }
+        if (!in) g_person[p] = false;
+        was[p] = in;
+    }
+}
 
 namespace {
 // Cheats (launcher: Cheats), each vblank for players in a game.
@@ -93,6 +114,7 @@ std::vector<uint32_t> hex_list(const char* env) {
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
     cheats();
+    track_people();
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).
     struct Poke { uint32_t addr; uint8_t val; unsigned long from; bool keep; };

@@ -42,6 +42,7 @@
 #include "hotd3/memory.h"
 
 namespace hotd3::gpu {
+bool crosshair_wanted(int p);  // (below)
 
 // HOTD3_FAST_UNTIL (testing): set when fast-forward should end early (HOTD3_FAST_STOP_FRAME, hooks.cpp).
 std::atomic<bool> g_fast_stop{false};
@@ -1132,11 +1133,7 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
               gap = std::max(2, int(s * 0.0067f + 0.5f));
     for (int p = 0; p < 2; ++p) {
         float ax, ay;
-        if (!io::input::crosshair(p, ax, ay) || !hotd3::player_in_game(p)) continue;
-        // Only while the player can shoot: their shotgun shells are on screen (in play), or on the
-        // screens where you shoot to choose (HOTD3_CROSSHAIR_MENUS, on by default).
-        static const bool menus = !(std::getenv("HOTD3_CROSSHAIR_MENUS") && !std::strcmp(std::getenv("HOTD3_CROSSHAIR_MENUS"), "off"));
-        if (!pgraph::glb::shells_shown(p) && !(menus && pgraph::glb::choice_screen())) continue;
+        if (!io::input::crosshair(p, ax, ay) || !crosshair_wanted(p)) continue;
         const int cx = int(gx0 + ax * gw / 640.0f), cy = int(y + ay * ph / 480.0f);
         // A custom image (HOTD3_CROSSHAIR_IMAGE_P1/_P2), centred on the aim, fitted into the built-in
         // crosshair's size (5% of the window height at 100%).
@@ -1620,11 +1617,18 @@ bool crosshair_in_picture(int p, float& ax, float& ay, float& size) {
         g_crosshair_size = std::clamp(v > 0 ? v : 1.0f, 0.25f, 4.0f);
     }
     if (!g_crosshair_on || pause::active()) return false;
-    if (!io::input::crosshair(p, ax, ay) || !hotd3::player_in_game(p)) return false;
-    static const bool menus = !(std::getenv("HOTD3_CROSSHAIR_MENUS") && !std::strcmp(std::getenv("HOTD3_CROSSHAIR_MENUS"), "off"));
-    if (!pgraph::glb::shells_shown(p) && !(menus && pgraph::glb::choice_screen())) return false;
+    if (!io::input::crosshair(p, ax, ay) || !crosshair_wanted(p)) return false;
     size = g_crosshair_size.load();
     return true;
+}
+bool crosshair_wanted(int p) {
+    static const bool menus = !(std::getenv("HOTD3_CROSSHAIR_MENUS") && !std::strcmp(std::getenv("HOTD3_CROSSHAIR_MENUS"), "off"));
+    // Not in the attract demo or on the title screen: a person playing (shells shown, or a menu in
+    // the game), or a menu right after the player's start button (mode / difficulty before lives).
+    const Uint64 st = io::input::last_start_ns(p);
+    const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
+    const bool choice = menus && pgraph::glb::choice_screen();
+    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
 }
 
 }  // namespace hotd3::gpu
