@@ -912,15 +912,13 @@ void update() {
                 if (in.kind == Input::kMouse && p.raw && in.code < 16) pr[a] += raw_presses[i][in.code];
             }
         }
-        // Reload = shooting off screen, as on the cabinet: the gun's screen sensor reads "off
-        // screen" and the trigger is pulled with it (HOTD3 reloads on an off-screen shot).
-        io::set_player(i, p.x, p.y, st[1]);
+        // Reload = the shotgun's pump (HOTD3's cabinet gun; the JVS switch Virtua Cop 3 used for
+        // its change-weapon button, io/baseboard.cpp). The screen sensor stays as aimed.
+        io::set_player(i, p.x, p.y, false);
         const long long t = (long long)now;
-        const bool reload_first = st[1] && (!st[0] || p.press_ns[1] < p.press_ns[0]);
-        io::set_button(i, io::kTrigger, pr[0] + pr[1], st[0] || st[1],
-                       (long long)(reload_first ? p.press_ns[1] : p.press_ns[0]), t);
+        io::set_button(i, io::kTrigger, pr[0], st[0], (long long)p.press_ns[0], t);
         io::set_button(i, io::kPedal, pr[2], st[2], (long long)p.press_ns[2], t);
-        io::set_button(i, io::kChange, pr[3], st[3], (long long)p.press_ns[3], t);
+        io::set_button(i, io::kChange, pr[1] + pr[3], st[1] || st[3], (long long)(pr[1] ? p.press_ns[1] : p.press_ns[3]), t);
         io::set_button(i, io::kStart, pr[4], st[4], (long long)p.press_ns[4], t);
         io::set_button(i, io::kCoin, pr[5], st[5], (long long)p.press_ns[5], t);
     }

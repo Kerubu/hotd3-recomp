@@ -6,19 +6,16 @@
 // - per_vblank(): once per guest vblank, from the NV2A (gpu/nv2a.cpp).
 //
 // Everything that reads or writes fixed guest addresses depends on the exact executable
-// these were found in (game.h: kXbeSha1). Nothing game-specific is known yet for HOTD3,
-// so only the generic developer tools are here. Virtua Cop 3's versions of the features
+// these were found in (game.h: kXbeSha1). Known so far: the players' lives and shells
+// (cheats, crosshair). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
 // below (cheats, recoil/lamp outputs, free play, widescreen aim and culling) are kept in
 // docs/vc3-hooks-reference.cpp as a guide to what to look for: the same engine family,
 // different addresses.
 //
 // TODO(hotd3), roughly in order:
-//   - player_in_game(): the per-player state (playing / continue / game over / attract);
-//     the crosshair and outputs use it.
 //   - free play (HOTD3_FREEPLAY): the credit library's coin settings block.
 //   - outputs (io/outputs.h): ammo, life, recoil pulse per shot, damage.
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
-//   - cheats: infinite ammo / lives.
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -40,8 +37,39 @@ std::atomic<unsigned long> g_vblanks{0};  // per_vblank calls (for logs)
 // Section skipping (testing): not available for this game yet.
 void request_scene_skip() {}
 
-// Until the player state is found: everyone counts as playing (the crosshair always shows).
-bool player_in_game(int) { return true; }
+// ---- Player data (hod3xb.xbe GDX-0001, found by RAM snapshots during scripted play):
+// per player, 0x22C apart: lives (u8) at 0x276714 (P2 0x276940), shells in the shotgun (u8,
+// 6 = full) at 0x276760 (P2 0x27698C). Lives are 0 while not playing (attract, continue).
+namespace {
+constexpr uint32_t kLives = 0x00276714, kAmmo = 0x00276760, kPlayerStride = 0x22C;
+constexpr uint8_t kShells = 6;
+int env_int(const char* name) {
+    const char* e = std::getenv(name);
+    return e ? std::atoi(e) : 0;
+}
+}  // namespace
+
+bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
+
+namespace {
+// Cheats (launcher: Cheats), each vblank for players in a game.
+void cheats() {
+    static const bool ammo = env_int("HOTD3_CHEAT_AMMO") != 0, lives = env_int("HOTD3_CHEAT_LIVES") != 0;
+    if (!ammo && !lives) return;
+    static uint8_t start_lives[2] = {0, 0};
+    for (int p = 0; p < 2; ++p) {
+        const uint32_t off = uint32_t(p) * kPlayerStride;
+        const uint8_t n = rd<uint8_t>(kLives + off);
+        if (!n) {  // not playing: the next game's lives are taken as its starting lives
+            start_lives[p] = 0;
+            continue;
+        }
+        if (!start_lives[p] || n > start_lives[p]) start_lives[p] = n;
+        if (lives && n < start_lives[p]) wr<uint8_t>(kLives + off, start_lives[p]);
+        if (ammo && rd<uint8_t>(kAmmo + off) < kShells) wr<uint8_t>(kAmmo + off, kShells);
+    }
+}
+}  // namespace
 
 namespace {
 std::vector<uint32_t> hex_list(const char* env) {
@@ -58,6 +86,7 @@ std::vector<uint32_t> hex_list(const char* env) {
 
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
+    cheats();
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).
     struct Poke { uint32_t addr; uint8_t val; unsigned long from; bool keep; };

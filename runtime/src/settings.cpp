@@ -101,7 +101,10 @@ const std::vector<Option> kOptions = {
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
      {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "0"},
-    // (Free play and the game cheats of vcop3-recomp come back once found in HOTD3: hooks.cpp.)
+    {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
+     "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
+     "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
     // Controls (the launcher's Controls page; see io/input.h for the formats).
     {"input_api", nullptr, "Controls", "Controller API",
      "Windows: which system API reads controllers (Auto lets SDL choose per device). Linux always uses evdev.",

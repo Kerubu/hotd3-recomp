@@ -167,9 +167,7 @@ private:
                         if (st.service && p == 0) v |= 0x4000;
                         if (g.trigger) v |= 0x0200;
                         if (g.offscreen) v |= 0x0100;  // gun screen sensor: set = pointing off screen
-                        // (The "All weapons" cheat takes the button over: hooks.cpp cycles the weapons.)
-                        static const bool cycle = std::getenv("HOTD3_CHEAT_WEAPON") && std::atoi(std::getenv("HOTD3_CHEAT_WEAPON")) == 99;
-                        if (g.change && !cycle) v |= 0x0080;
+                        if (g.change) v |= 0x0080;  // HOTD3: the shotgun's pump (reload); VC3: change weapon
                         if (g.pedal) v |= 0x0040;
                     }
                     for (int b = 0; b < s[2]; ++b) r.push_back(uint8_t(v >> (8 * (1 - b))));
