@@ -190,6 +190,10 @@ void run_program(VpState& s, u32 start) {
 // ================================================================ vertex fetch
 
 Vec4 g_current[16];  // inline attribute values (SET_VERTEX_DATA*)
+// Immediate-mode vertices (SET_VERTEX3F / 4F / 4S between BEGIN and END): every attribute as it
+// was when the position's last word was written (attribute 0 = the position).
+std::vector<std::array<Vec4, 16>> g_immediate;
+Vec4 g_imm_pos{0, 0, 0, 1};
 std::vector<u32> g_inline;
 std::vector<u32> g_indices;
 std::vector<std::pair<u32, u32>> g_ranges;  // DRAW_ARRAYS (start, count)
@@ -1597,7 +1601,7 @@ void draw_primitives(const std::vector<Vertex>& v) {
 // draw has to take the CPU path (unsupported formats, sparse/huge index range).
 bool try_draw_ff_gpu() {
     static const bool cpu_only = std::getenv("HOTD3_CPU_VERTEX") != nullptr;
-    if (cpu_only || !glb::active() || !g_inline.empty()) return false;
+    if (cpu_only || !glb::active() || !g_inline.empty() || !g_immediate.empty()) return false;
     if (g_indices.empty() && g_ranges.empty()) return false;
     GpuArrays arr;
     for (int a = 0; a < 16; ++a) {
@@ -1730,6 +1734,11 @@ void flush_draw() {
     prepare_vertex_state();
     prepare_arrays();
     }
+    // HOTD3_TRACE_DRAWS=1 (dev): each draw's primitive, texture 0 and vertex source.
+    static const bool trace_draws = std::getenv("HOTD3_TRACE_DRAWS") != nullptr;
+    if (trace_draws)
+        std::fprintf(stderr, "[draw] prim %u tex0 %08x color %08x inline %zu indices %zu ranges %zu\n", g_prim, k(0x1B00),
+                     k(0x210), g_inline.size(), g_indices.size(), g_ranges.size());
     if (try_draw_ff_gpu()) {
         g_inline.clear();
         g_indices.clear();
@@ -1757,6 +1766,11 @@ void flush_draw() {
                 verts.push_back(transform(s));
             }
         }
+    }
+    for (const auto& im : g_immediate) {  // immediate-mode vertices
+        VpState s;
+        for (int a = 0; a < 16; ++a) s.v[a] = im[size_t(a)];
+        verts.push_back(transform(s));
     }
     // Array vertices: transform each distinct index once (indexed meshes reference
     // most vertices several times), in parallel for big draws, then expand.
@@ -1794,6 +1808,7 @@ void flush_draw() {
     }
     draw_primitives(verts);
     g_inline.clear();
+    g_immediate.clear();
     g_indices.clear();
     g_ranges.clear();
 }
@@ -1850,6 +1865,25 @@ void method(u32 m, u32 data) {
         if (++g_vp.const_word == 4) { g_vp.const_word = 0; ++g_vp.const_slot; }
         return;
     }
+    if (m >= 0x1500 && m < 0x1530) {  // SET_VERTEX3F (0x1500), SET_VERTEX4F (0x1518), SET_VERTEX4S (0x1528)
+        float f; std::memcpy(&f, &data, 4);
+        bool emit = false;
+        if (m < 0x150C) { g_imm_pos[(m - 0x1500) / 4] = f; g_imm_pos[3] = 1; emit = m == 0x1508; }
+        else if (m >= 0x1518 && m < 0x1528) { g_imm_pos[(m - 0x1518) / 4] = f; emit = m == 0x1524; }
+        else if (m >= 0x1528) {
+            const u32 c = (m - 0x1528) / 4;
+            g_imm_pos[c * 2] = float(s16(data));
+            g_imm_pos[c * 2 + 1] = float(s16(data >> 16));
+            emit = m == 0x152C;
+        }
+        if (emit) {
+            std::array<Vec4, 16> v;
+            for (int a = 0; a < 16; ++a) v[size_t(a)] = g_current[a];
+            v[0] = g_imm_pos;
+            g_immediate.push_back(v);
+        }
+        return;
+    }
     if (m >= 0x1880 && m < 0x1A00) {  // SET_VERTEX_DATA2F_M / 2S / 4UB / 4S_M (current attribute values)
         float f; std::memcpy(&f, &data, 4);
         if (m < 0x1900) { const u32 a = (m - 0x1880) / 8, c = ((m - 0x1880) / 4) & 1; g_current[a][c] = f; if (c == 1) { g_current[a][2] = 0; g_current[a][3] = 1; } }
@@ -1868,7 +1902,7 @@ void method(u32 m, u32 data) {
         case 0x1EA4: g_vp.const_slot = data; g_vp.const_word = 0; break;  // SET_TRANSFORM_CONSTANT_LOAD
         case 0x17FC:  // SET_BEGIN_END
             if (data == 0) flush_draw();
-            else { g_prim = data; g_inline.clear(); g_indices.clear(); g_ranges.clear(); }
+            else { g_prim = data; g_inline.clear(); g_indices.clear(); g_ranges.clear(); g_immediate.clear(); }
             break;
         case 0x1818: g_inline.push_back(data); break;  // INLINE_ARRAY
         case 0x1800: g_indices.push_back(data & 0xFFFF); g_indices.push_back(data >> 16); break;  // ARRAY_ELEMENT16
