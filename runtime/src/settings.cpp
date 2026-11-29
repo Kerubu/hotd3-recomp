@@ -16,7 +16,7 @@ namespace {
 std::map<std::string, std::string> g_values;
 
 const std::vector<Option> kOptions = {
-#ifdef _WIN32  // Windows: Vulkan by default (most dependable there); OpenGL works too
+#if defined(_WIN32) && defined(HOTD3_HAVE_VULKAN)  // Windows: Vulkan by default (most dependable there); OpenGL works too
     {"renderer", "HOTD3_RENDERER", "Graphics", "Renderer",
      "Vulkan (default on Windows) or OpenGL 4.5. Try the other one if a game scene looks wrong or stutters.",
      {{"opengl", "OpenGL"}, {"vulkan", "Vulkan"}}, "vulkan"},
