@@ -125,8 +125,12 @@ bool displayed(u32 base);
 // rendered into before a full-screen copy. Draws keep their shape in the middle, and
 // sampling one into anything but a full-screen draw reads that middle part, so
 // smaller uses (preview boxes) come out as on the original.
+// Half- and quarter-size copies of the screen (the blur passes: the game-over map goes from
+// blurred to sharp) are widened too: a full-screen copy into one keeps the whole widescreen
+// picture at its shape, and drawing it back fills the width (a 4:3 one squeezed it).
 bool wide_surface(const Surface& s) {
-    return g_wide_k < 1.0 && s.width == 640 && s.height == 480;
+    return g_wide_k < 1.0 && ((s.width == 640 && s.height == 480) || (s.width == 320 && s.height == 240) ||
+                              (s.width == 160 && s.height == 120));
 }
 float g_cur_wide = 1.0f;  // uWide for draws into the bound target
 int g_cur_gw = 0, g_cur_gh = 0, g_cur_native_w = 0;  // its GPU size and guest width
@@ -442,6 +446,7 @@ struct CachedTexture {
     bool compressed = false;  // S3TC storage (DXT uploaded as is)
     u64 changed_epoch = 0;    // last frame its content changed
     int streak = 0;           // content changes in a row, a few frames apart at most (a movie playing)
+    bool movie = false;       // has played as a movie: its full-screen draws are movie frames from then on
 };
 std::map<std::array<u32, 7>, CachedTexture> g_textures;
 bool g_draw_tex0_moving = false;  // stage 0's texture changes every frame or two (movie frames)
@@ -581,7 +586,7 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     CachedTexture& c = g_textures[key];
     struct Out {
         CachedTexture& c; u64* content;
-        ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.streak >= 8 && c.changed_epoch + 6 >= g_epoch; } }
+        ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.movie; } }
     } out{c, content};
     if (c.tex && c.epoch == g_epoch) return c.tex;
     const u32 bytes = texture_bytes(t);
@@ -595,8 +600,10 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     c.epoch = g_epoch;
     if (c.tex && c.hash == h) return c.tex;
     if (c.tex) {
-        c.streak = c.changed_epoch + 6 >= g_epoch ? c.streak + 1 : 1;  // (double-buffered movie frames: every 4 frames each)
+        // (Double-buffered movie frames, and movies at 15 fps: each buffer changes every 4-8 frames.)
+        c.streak = c.changed_epoch + 12 >= g_epoch ? c.streak + 1 : 1;
         c.changed_epoch = g_epoch;
+        if (c.streak >= 4 && t.w >= 512 && t.h >= 384) c.movie = true;
     }
     c.hash = h;
     ProfScope prof_up(g_prof_tex_upload);
@@ -1259,9 +1266,16 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
     if (y0 >= 250.0f && x1 <= 150.0f) return -1;                    // player 1's shells
     if (y0 >= 250.0f && x0 >= 490.0f) return 1;                     // player 2's shells
+    // Shot ratings (EXCELLENT, GOOD, FASTER, TWIN SHOT) rise above each player's shells.
+    const bool rating = y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 48.0f;
+    if (rating && x1 <= 175.0f) return -1;
+    if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
-    if (y0 >= 390.0f && y0 < 480.0f && x1 <= mid_l) return -1;      // player 1's label and lives
-    if (y0 >= 390.0f && y0 < 480.0f && x0 >= mid_r) return 1;       // player 2's (PRESS START when not playing)
+    // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
+    // end above it (y ~410); they are typed out a letter at a time and used to come apart.
+    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
+    if (bottom && x1 <= mid_l) return -1;      // player 1's label and lives
+    if (bottom && x0 >= mid_r) return 1;       // player 2's (PRESS START when not playing)
     return 0;
 }
 
@@ -1329,7 +1343,22 @@ bool hud_enabled(const DrawState& d) {
                          (unsigned long long)g_epoch, bb.x0, bb.y0, bb.x1, bb.y1, g_draw_tris.size());
         }
     }
-    if (!g_wide_hud || d.full_screen_2d || !d.flat2d || g_draw_tris.empty() || g_draw_vertices == 0) return false;
+    if (!g_wide_hud || d.full_screen_2d || g_draw_tris.empty() || g_draw_vertices == 0) return false;
+    // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about
+    // 8e6 where the scene is at 1.67e7), in a column at each player's side: they move out with the
+    // rest of that player's HUD.
+    if (!d.flat2d) {
+        const bool shell = d.bw0 > 950.0f && d.bw1 < 1400.0f && d.bz0 > 6.5e6f && d.bz1 < 1.05e7f &&
+                           d.bx1 - d.bx0 <= 90.0f && d.by1 - d.by0 <= 90.0f && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
+        if (!shell) return false;
+        g_hud_sides.assign(g_draw_vertices, d.bx1 <= 165.0f ? -1.0f : 1.0f);
+        return true;
+    }
+    // Cutscene character profiles (name and description, at the left): to the left edge.
+    if (hotd3_profile_layer_w(d.bw0)) {
+        g_hud_sides.assign(g_draw_vertices, -1.0f);
+        return true;
+    }
     // HOTD3's HUD sits in fixed places: each player's shotgun shells in a column at the side
     // (shells ejected during a reload fall from there), and the player's label and lives (and the
     // PRESS START / CREDIT prompts) along the bottom. 2D elements lying in those places move out to
@@ -1556,12 +1585,30 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     u.wide = full_read ? -1.0f : g_cur_wide;
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
     // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
-    if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.by1 - d.by0 < 200.0f) {
-        static std::map<std::tuple<int, int, int, int, bool>, int> seen;
-        if (seen[{int(d.bx0), int(d.by0), int(d.bx1), int(d.by1), d.flat2d}]++ == 0)
-            std::fprintf(stderr, "[bars] epoch %llu flat %d full %d stretch %d textured %d tex %ux%u blend %d box %.0f,%.0f-%.0f,%.0f w %g\n",
-                         (unsigned long long)g_epoch, d.flat2d, d.full_screen_2d, stretch, d.textured(), d.tex[0].w, d.tex[0].h, d.blend,
-                         d.bx0, d.by0, d.bx1, d.by1, d.bw0);
+    if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.bx1 - d.bx0 < 700.0f && d.by1 - d.by0 < 120.0f && (d.by0 < 4.0f || d.by1 > 476.0f)) {
+        static std::map<std::tuple<int, int, int, int, bool, bool, int>, int> seen;
+        if (seen[{int(d.bx0) / 4, int(d.by0) / 4, int(d.bx1) / 4, int(d.by1) / 4, d.flat2d, stretch, int(g_epoch / 300)}]++ == 0)
+            std::fprintf(stderr, "[bars] path %s fullread %d hud %d epoch %llu flat %d full %d stretch %d textured %d tex %ux%u blend %d box %.0f,%.0f-%.0f,%.0f w %g..%g prim %x\n",
+                         g_trace_path, full_read, hud, (unsigned long long)g_epoch, d.flat2d, d.full_screen_2d, stretch, d.textured(), d.tex[0].w, d.tex[0].h, d.blend,
+                         d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.gl_prim);
+    }
+    // HOTD3_TRACE_COVER=1 (testing): untextured draws spanning the screen width (letterbox masks).
+    if (static const bool tc2 = std::getenv("HOTD3_TRACE_COVER") != nullptr; tc2 && (!d.textured() || g_epoch >= 1250) && d.bx1 - d.bx0 >= 560.0f && d.bx1 - d.bx0 < 800.0f) {
+        static std::map<std::tuple<int, int, int, int, bool, int>, int> seen;
+        if (seen[{int(d.bx0) / 8, int(d.by0) / 8, int(d.bx1) / 8, int(d.by1) / 8, d.flat2d, int(g_epoch / 500)}]++ == 0)
+            std::fprintf(stderr, "[cover] epoch %llu tex %ux%u %016llx path %s flat %d full %d stretch %d blend %d surf %ux%u @%08x box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g prim %x verts %zu\n",
+                         (unsigned long long)g_epoch, d.textured() ? d.tex[0].w : 0, d.textured() ? d.tex[0].h : 0, (unsigned long long)g_draw_tex0_hash,
+                         g_trace_path, d.flat2d, d.full_screen_2d, stretch, d.blend, d.surf.width, d.surf.height, d.surf.color_base,
+                         d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.bz0, d.bz1, d.gl_prim, g_draw_tris.size());
+    }
+    // HOTD3_TRACE_WIDE=1 (testing): draws reading a widened picture that are not stretched.
+    if (static const bool tw = std::getenv("HOTD3_TRACE_WIDE") != nullptr; tw && copies_wide && d.surf.width >= 320) {
+        static std::map<std::tuple<int, int, int, int, int, bool, bool>, int> seen;
+        if (seen[{int(d.bx0) / 8, int(d.by0) / 8, int(d.bx1) / 8, int(d.by1) / 8, int(d.surf.width), d.flat2d, stretch}]++ == 0)
+            std::fprintf(stderr, "[wide] epoch %llu flat %d full %d stretch %d fullread %d screen_fx %d fb %d blend %d surf %ux%u @%08x tex %ux%u @%08x tw %.3f box %.0f,%.0f-%.0f,%.0f w %g..%g prim %x\n",
+                         (unsigned long long)g_epoch, d.flat2d, d.full_screen_2d, stretch, full_read, screen_effect, feedback_sprites, d.blend,
+                         d.surf.width, d.surf.height, d.surf.color_base, d.tex[0].w, d.tex[0].h, d.tex[0].base, tex_wide[0],
+                         d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.gl_prim);
     }
     // HOTD3_TRACE_SMALL=1 (testing): small draws into the 640x480 picture (HUD candidates), per texture.
     if (static const bool ts = std::getenv("HOTD3_TRACE_SMALL") != nullptr; ts && d.surf.width == 640 && d.bx1 > d.bx0 && d.bx1 - d.bx0 < 500.0f) {

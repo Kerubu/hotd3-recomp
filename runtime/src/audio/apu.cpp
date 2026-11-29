@@ -15,6 +15,8 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include "log.h"
+#include <map>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -98,6 +100,7 @@ uint8_t g_hrtf_headroom = 0;
 uint8_t g_hrtf_submix[4] = {};
 uint32_t g_sge_handle = 0;
 bool g_trace = false;
+bool g_trace_loud = false;  // HOTD3_TRACE_LOUD
 std::set<uint32_t> g_seen;
 struct { uint32_t frames, idle_frames, voices, traps, fetches, locked_skips, underruns, lock_waits, idle_trapped, idle_halted; } g_stat{};
 bool g_mute[kMaxVoices] = {};  // HOTD3_APU_MUTE=v,v,... / HOTD3_APU_SOLO (debugging)
@@ -342,7 +345,7 @@ void fe_method(uint32_t m, uint32_t arg) {
             break;
         case 0x160: break;                                      // SET_CURRENT_HRTF_ENTRY
         case 0x190: g_ssl_base_page = arg; break;               // SET_CURRENT_SSL
-        case 0x280: g_hrtf_headroom = arg & 7; break;
+        case 0x280: g_hrtf_headroom = arg & 7; if (g_trace_loud) std::fprintf(stderr, "[apu] HRTF headroom %u\n", arg); break;
         case 0x2C0:
             for (int i = 0; i < 4; ++i) g_hrtf_submix[i] = (arg >> (8 * i)) & 0x1F;
             break;
@@ -368,6 +371,7 @@ void fe_method(uint32_t m, uint32_t arg) {
         default:
             if (m >= 0x200 && m < 0x280) {                      // SET_SUBMIX_HEADROOM[bin]
                 g_submix_headroom[(m - 0x200) / 4] = arg & 7;
+                if (g_trace_loud) std::fprintf(stderr, "[apu] submix %u headroom %u\n", (m - 0x200) / 4, arg);
             } else if (m >= 0x600 && m < 0x800) {               // SSL segment offset/length pairs
                 wr<uint32_t>((reg(VPSSLADDR) + g_ssl_base_page * 8 + (m - 0x600)) & 0x7FFFFFF, arg);
             } else if (g_trace && g_seen.insert(0x80000000 | m).second) {
@@ -629,7 +633,9 @@ float attenuate(uint32_t vol) {
 constexpr int kI3dl2Bin = 10;
 constexpr int kFirstFxBin = 12;
 float g_fx_gain = 0.7071f;  // HOTD3_FX_GAIN
-float g_3d_gain = 0.586f;  // HOTD3_3D_GAIN: 1 / (1 + 0.7071)
+struct LoudStat { double energy = 0; uint32_t vbin = 0, fmt = 0; uint8_t bins[8] = {}; uint16_t vol[8] = {}; };
+std::map<uint64_t, LoudStat> g_loud;
+float g_3d_gain = 0.25f;  // HOTD3_3D_GAIN (see downmix)
 bool g_fx_dup = false;     // HOTD3_FX_DUP=1: old behaviour (FX sends of dry voices too)
 
 void process_voice(uint16_t v, float (*mix)[kFrame]) {
@@ -710,6 +716,22 @@ void process_voice(uint16_t v, float (*mix)[kFrame]) {
             std::fprintf(stderr, "[apu] loud voice %u%s: gain %.2f ba %06x fmt %08x vbin %08x bins %d,%d,%d,%d,%d,%d,%d,%d vol %03x %03x %03x %03x %03x %03x %03x %03x env %.2f\n",
                          v, is3d ? " (3D)" : "", tot, vget(v, V_BA) & 0xFFFFFF, fmt, vbin, bin[0], bin[1], bin[2], bin[3], bin[4], bin[5], bin[6], bin[7],
                          vol[0], vol[1], vol[2], vol[3], vol[4], vol[5], vol[6], vol[7], ea);
+    }
+    if (g_trace_loud) {  // HOTD3_TRACE_LOUD: what each voice adds to the output (approximately), per second
+        float g2 = 0;
+        for (int b = 0; b < 8; ++b) {
+            if (bin[b] == kI3dl2Bin || (bin[b] > kI3dl2Bin && bin[b] < kFirstFxBin)) continue;
+            if (dry && bin[b] >= kFirstFxBin && !g_fx_dup) continue;
+            float k = bin[b] >= kFirstFxBin ? g_fx_gain : bin[b] >= 6 ? g_3d_gain : 1.0f;
+            const float gg = k * ea * attenuate(vol[b]) / float(1 << ((is3d && b < 4) ? g_hrtf_headroom : g_submix_headroom[bin[b]]));
+            g2 += gg * gg;
+        }
+        double e = 0;
+        for (int i = 0; i < kFrame; ++i) e += double(smp[i][0]) * smp[i][0];
+        LoudStat& ls = g_loud[(uint64_t(vget(v, V_BA) & 0xFFFFFF) << 8) | (is3d ? 1 : 0)];
+        ls.energy += e * g2;
+        ls.vbin = vbin; ls.fmt = fmt;
+        for (int b = 0; b < 8; ++b) { ls.bins[b] = uint8_t(bin[b]); ls.vol[b] = uint16_t(vol[b]); }
     }
     for (int b = 0; b < 8; ++b) {
         const float att = attenuate(vol[b]);
@@ -811,8 +833,10 @@ void downmix(const float (*mix)[kFrame], float* out /* kFrame*2 */) {
     for (int i = 0; i < kFrame; ++i) {
         const float c = mix[2][i] * k + mix[3][i] * 0.5f;
         // The 3D (positioned) sounds: HOTD3 sends them at full level to both the front and the back
-        // 3D bins, so front + back came out about 1.7 times (+4.6 dB) as loud as the same sound
-        // played flat (probably what made the first boss running about too loud). g_3d_gain levels them.
+        // 3D bins, and never sets the HRTF headroom (on hardware the HRTF stage has headroom; here
+        // none was applied). They came out 12-14 dB above the music and guns -- the chapter title
+        // cards' whoosh, the bosses. g_3d_gain = 1/4 (as an HRTF headroom of 2) puts the chapter card
+        // whoosh at the level of a gunshot; the launcher's "Positioned sounds" setting adjusts it.
         out[2 * i] = mix[0][i] + c + mix[4][i] * k + (mix[6][i] + mix[8][i] * k) * g_3d_gain;
         out[2 * i + 1] = mix[1][i] + c + mix[5][i] * k + (mix[7][i] + mix[9][i] * k) * g_3d_gain;
         // FX sends (mixbin 12 on): on hardware HOTD3's DSP effects program mixes these back into
@@ -933,6 +957,22 @@ bool run_frame(float* out) {
     if (mode == FECTL_TRAPPED) ++g_stat.idle_trapped;
     else if (mode == FECTL_HALTED) ++g_stat.idle_halted;
     ++g_stat.frames;
+    if (g_trace_loud && g_stat.frames % 1500 == 0) {  // (frames of 32 samples at 48 kHz: 1500 = 1 s)
+        std::vector<std::pair<double, uint64_t>> top;
+        double total = 0;
+        for (auto& [k, ls] : g_loud) { top.push_back({ls.energy, k}); total += ls.energy; }
+        std::sort(top.rbegin(), top.rend());
+        std::fprintf(stderr, "[loud] t %.1f total rms %.3f:", log::uptime(), std::sqrt(total / (1500.0 * kFrame)));
+        for (size_t i = 0; i < top.size() && i < 4; ++i) {
+            const LoudStat& ls = g_loud[top[i].second];
+            std::fprintf(stderr, " | ba %06llx%s rms %.3f fmt %08x bins %d,%d,%d,%d,%d,%d,%d,%d vol %x,%x,%x,%x,%x,%x,%x,%x",
+                         (unsigned long long)(top[i].second >> 8), (top[i].second & 1) ? " 3D" : "", std::sqrt(top[i].first / (1500.0 * kFrame)), ls.fmt,
+                         ls.bins[0], ls.bins[1], ls.bins[2], ls.bins[3], ls.bins[4], ls.bins[5], ls.bins[6], ls.bins[7],
+                         ls.vol[0], ls.vol[1], ls.vol[2], ls.vol[3], ls.vol[4], ls.vol[5], ls.vol[6], ls.vol[7]);
+        }
+        std::fprintf(stderr, "\n");
+        g_loud.clear();
+    }
     float mix[kMixbins][kFrame] = {};
     bool trapped = mode == FECTL_TRAPPED || mode == FECTL_HALTED;  // one trap at a time
     for (int list = 0; list < 3; ++list) {
@@ -1241,6 +1281,7 @@ void init(bool play) {
     if (const char* s = std::getenv("HOTD3_FX_GAIN")) g_fx_gain = float(std::atof(s));
     if (const char* s = std::getenv("HOTD3_FX_DUP")) g_fx_dup = std::atoi(s) != 0;
     if (const char* s = std::getenv("HOTD3_3D_GAIN")) g_3d_gain = float(std::atof(s));
+    g_trace_loud = std::getenv("HOTD3_TRACE_LOUD") != nullptr;
     if (const char* s = std::getenv("HOTD3_APU_SOLO")) {  // mute every voice except these
         bool keep[kMaxVoices] = {};
         for (char* e; *s; s = *e ? e + 1 : e) {

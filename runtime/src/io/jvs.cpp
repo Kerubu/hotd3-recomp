@@ -210,6 +210,22 @@ std::vector<ScriptEvent> load_script() {
 
 void note_test(bool down);  // (below: remembers when TEST went down)
 
+// The first-run "enter the Test Menu?" answer: TEST held for a moment once the game is up
+// (counted in game frames, so a slow start-up still gets there first).
+static std::atomic<uint64_t> g_test_at{0};
+static std::atomic<bool> g_test_forced{false};
+void press_test_at(uint64_t frame) { g_test_at = frame; }
+void test_tick(uint64_t frame) {
+    const uint64_t at = g_test_at.load();
+    if (!at || (frame != at && frame != at + 20)) return;
+    std::lock_guard lk(g_m);
+    g_test_forced = frame == at;
+    if (g_test_forced) note_test(true);
+    g_state.test = g_test_forced;
+    std::fprintf(stderr, "[input] frame %llu: test %s (calibration)\n", (unsigned long long)frame, g_test_forced ? "down" : "up");
+    if (!g_test_forced) g_test_at = 0;
+}
+
 void script_tick(uint64_t vblank) {
     static std::vector<ScriptEvent> events = load_script();
     if (events.empty()) return;
@@ -279,6 +295,7 @@ bool test_pressed_within(double seconds) {
 }
 void set_test_service(bool test, bool service) {
     std::lock_guard lk(g_m);
+    test = test || g_test_forced;
     note_test(test);
     g_state.test = test;
     g_state.service = service;

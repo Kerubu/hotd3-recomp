@@ -270,6 +270,7 @@ void kelvin_method(u32 method, u32 data) {
                 }
             }
             ++g.flips;
+            io::test_tick(g.flips.load());
             // HOTD3_SCRIPT_BY_FLIP: the input script counts game frames instead of vblanks
             // (identical input timing for renderers of any speed).
             if (static const bool by_flip = std::getenv("HOTD3_SCRIPT_BY_FLIP") != nullptr; by_flip) io::script_tick(g.flips.load());

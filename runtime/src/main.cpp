@@ -190,6 +190,29 @@ int main(int argc, char** argv) {
                              "  hotd3 --install <hotd3.zip> <gdx-0001.chd>\n  hotd3 --install <netboot.bin>\n", why.c_str());
         return 1;
     }
+    // First run: the default gun calibration is slightly off, so offer the game's Test Menu
+    // (Gun Adjustment) before playing. Asked once; "Yes" holds TEST when the game is up.
+    if (!no_settings && !headless && !io::scripted() && settings::get("calibration_prompted") != "1") {
+        const SDL_MessageBoxButtonData buttons[] = {
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No"},
+        };
+        const SDL_MessageBoxData box = {
+            SDL_MESSAGEBOX_INFORMATION, nullptr, "The House of the Dead III",
+            "This is your first time running the game. The gun aiming calibration has not been set. "
+            "Would you like to enter the Test Menu first to configure it?",
+            2, buttons, nullptr};
+        int pressed = 0;
+        if (SDL_ShowMessageBox(&box, &pressed)) {
+            settings::set("calibration_prompted", "1");
+            settings::save();
+            if (pressed == 1) {
+                io::press_test_at(120);  // 2 s of game frames in: the start-up checks are done
+                std::printf("[main] first run: opening the Test Menu for gun calibration\n");
+            }
+        }
+    }
+    if (const char* t = std::getenv("HOTD3_PRESS_TEST_AT")) io::press_test_at(std::strtoull(t, nullptr, 10));  // (testing)
     auto xbe = Xbe::load(xbe_path, err);
     if (!xbe) { std::fprintf(stderr, "error: %s: %s\n", privacy::short_path(xbe_path).c_str(), err.c_str()); return 1; }
     if (xbe->entry != hotd3_entry_point) {

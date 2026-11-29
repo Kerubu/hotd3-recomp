@@ -35,6 +35,8 @@ void set_single_shot_weapon(int p, bool single);
 //   aim1|aim2 <x 0..1> <y 0..1>
 // Called once per vblank from the video timing thread.
 void script_tick(uint64_t vblank);
+void press_test_at(uint64_t frame);  // hold TEST briefly at that game frame (opens the Test Menu)
+void test_tick(uint64_t frame);       // (each game frame)
 CabinetState state();  // thread-safe snapshot (buttons: what the game is being shown)
 // The game polls the controls (one I/O board message).
 void begin_poll();

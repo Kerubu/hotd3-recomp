@@ -29,7 +29,12 @@ bool trace() {
 //   0x0000 ic10_g24lc64.bin (8 KiB: base board firmware data, serial, region at 0x1F10)
 //   0x2000 ic11_24lc024.bin (128 B)
 //   0x2080 pc20_g24lc64.bin (8 KiB, read by the AN2131SC)
-std::vector<uint8_t> g_region(0x4080, 0xFF);
+//   0x4080 the upper half of the 24LC024 (256 bytes; the dumps have the first 128): the game keeps
+//          its GAME ASSIGNMENTS there (difficulty, lives, blood colour, violence...)
+constexpr size_t kIc11Hi = 0x4080;
+std::vector<uint8_t> g_region(0x4100, 0xFF);
+// Offset in g_region of byte `a` of the 24LC024.
+size_t ic11_at(size_t a) { a &= 0xFF; return a < 0x80 ? 0x2000 + a : kIc11Hi + (a - 0x80); }
 
 void apply_region();
 void apply_coin();
@@ -122,7 +127,12 @@ void ensure_backup() {
     }
     if (std::FILE* f = std::fopen(kEepromFile, "rb")) {
         std::vector<uint8_t> v(g_region.size());
-        if (std::fread(v.data(), 1, v.size(), f) == v.size()) g_region = v;
+        // (Saves from before the 24LC024's upper half was kept are 0x4080 bytes: the rest stays blank.)
+        const size_t n = std::fread(v.data(), 1, v.size(), f);
+        if (n == v.size() || n == kIc11Hi) {
+            if (n == kIc11Hi) std::fill(v.begin() + kIc11Hi, v.end(), 0xFF);
+            g_region = v;
+        }
         std::fclose(f);
     }
     apply_region();
@@ -346,8 +356,18 @@ protected:
         put(3, 0x53);          // OUTB
         uint8_t status = 0;
         switch (s.bRequest) {
-            case 0x16: set_in(1, g_region.data() + s.wValue, s.wIndex & 0xFF); break;          // read EEPROM 1 via EP1
-            case 0x17: set_in(2, g_region.data() + 0x2000 + s.wValue, s.wIndex & 0xFF); break;  // read EEPROM 2 via EP2
+            // (The saved copies are loaded before the first read of anything: the game reads the
+            // EEPROMs at start-up before the SRAM, and got the dump's settings back each time --
+            // test-menu changes kept there, like the blood colour, were lost at the next start.)
+            case 0x16: ensure_backup(); set_in(1, g_region.data() + s.wValue, s.wIndex & 0xFF); break;          // read EEPROM 1 via EP1
+            case 0x17: {  // read EEPROM 2 (256 bytes) via EP2
+                ensure_backup();
+                uint8_t b[256];
+                const size_t n = s.wIndex & 0xFF;
+                for (size_t i = 0; i < n; ++i) b[i] = g_region[ic11_at(s.wValue + i)];
+                set_in(2, b, n);
+                break;
+            }
             case 0x18:  // read external memory (SRAM) via EP3: address wValue, wIndex bytes
                 ensure_backup();
                 set_in(3, g_sram.data() + std::min<size_t>(s.wValue, kSramSize),
@@ -424,8 +444,11 @@ private:
             for (size_t i = 0; i < w.data.size() && w.addr + i < kSramSize; ++i) g_sram[w.addr + i] = w.data[i];
             save_file(kSramFile, g_sram);
         } else {
-            const size_t base = ep == 1 ? 0x0000 : 0x2000, size = ep == 1 ? 0x2000 : 0x80;
-            for (size_t i = 0; i < w.data.size() && w.addr + i < size; ++i) g_region[base + w.addr + i] = w.data[i];
+            if (ep == 1) {
+                for (size_t i = 0; i < w.data.size() && w.addr + i < 0x2000; ++i) g_region[w.addr + i] = w.data[i];
+            } else {
+                for (size_t i = 0; i < w.data.size() && w.addr + i < 0x100; ++i) g_region[ic11_at(w.addr + i)] = w.data[i];
+            }
             save_file(kEepromFile, g_region);
         }
         w = {};

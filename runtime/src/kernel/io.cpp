@@ -359,6 +359,8 @@ KEXPORT(NtWriteFile) {
     const ssize_t n = (f->raw_device && f->raw_device->wr) ? f->raw_device->wr(off, host_ptr(a[5]), a[6])
                                                             : pwrite(f->fd, host_ptr(a[5]), a[6], int64_t(off));
     const u32 status = n < 0 ? STATUS_ACCESS_DENIED : STATUS_SUCCESS;
+    if (static const bool tw = std::getenv("HOTD3_TRACE_WRITES") != nullptr; tw)  // (testing) what the game saves where
+        std::fprintf(stderr, "[io] write %s @%#llx len %u -> %lld\n", f->host.filename().string().c_str(), (unsigned long long)off, a[6], (long long)n);
     if (n > 0) f->pos = off + u64(n);
     write_iosb(a[4], status, n > 0 ? u32(n) : 0);
     if (a[1]) if (const u32 ev = handle_to_object(a[1])) set_event(ev);

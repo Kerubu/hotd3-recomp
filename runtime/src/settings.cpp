@@ -97,9 +97,9 @@ const std::vector<Option> kOptions = {
       {"0.4", "40%"}, {"0.3", "30%"}, {"0.2", "20%"}, {"0.1", "10%"}},
      "1"},
     {"sfx_3d_level", "HOTD3_3D_GAIN", "Audio", "Positioned sounds",
-     "Level of the sounds the game places around you (enemies' footsteps, growls, the bosses) against the "
-     "music, guns and voices. Balanced is the corrected level; Original is how they came out before.",
-     {{"0.45", "Quieter"}, {"0.586", "Balanced"}, {"0.75", "Louder"}, {"1", "Original (loud)"}}, "0.586"},
+     "Level of the sounds the game places around you (bosses, the chapter title cards, enemies) against "
+     "the music, guns and voices. Balanced matches them to the gunshots.",
+     {{"0.18", "Quieter"}, {"0.25", "Balanced"}, {"0.4", "Louder"}, {"0.586", "As in v3"}, {"1", "Original (very loud)"}}, "0.25"},
     {"check_updates", "HOTD3_CHECK_UPDATES", "Updates", "Check for updates",
      "When the program starts, look on GitHub for a newer version. If there is one, its changes are shown "
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
@@ -163,7 +163,8 @@ const std::vector<Option> kOptions = {
     {"service", nullptr, "Controls", "", "", {}, "key:F3"},
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
-    {"install_dir", nullptr, "Files", "", "", {}, ""},  // game data folder (empty: per-user data folder)
+    {"install_dir", nullptr, "Files", "", "", {}, ""},
+    {"calibration_prompted", nullptr, "Files", "", "", {}, "0"},  // 1: the first-run gun calibration question was asked  // game data folder (empty: per-user data folder)
     {"skip_launcher", nullptr, "Launcher", "Show this launcher",
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
 };

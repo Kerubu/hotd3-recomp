@@ -16,9 +16,18 @@ using Vec4 = std::array<float, 4>;
 
 // HOTD3 draws its 2D (HUD, text, sprites, fades) as quads at a fixed depth rather than with
 // pretransformed vertices: w = 560.541 (the 2D layer: one screen pixel per unit at that distance) or
-// 0.1001 (the near plane), besides w = 1. A draw whose vertices all share one of these is 2D ("flat").
+// about 0.1 (the near plane: text, the cutscene letterbox bars), besides w = 1. A draw whose vertices all share one of these is 2D ("flat").
+// Text and titles also sit on a family of layers at whole multiples of w = 559.98 (2x, 3x, 5x ... 20x:
+// chapter titles, the attract text), and the cutscene character profiles at w = 560.09 / 560.15.
+inline bool hotd3_text_layer_w(float w) {
+    if (w < 559.0f || w > 11300.0f) return false;
+    const float k = std::round(w / 559.98f);
+    return k >= 1.0f && k <= 20.0f && std::fabs(w - k * 559.98f) < 0.02f * k;
+}
+inline bool hotd3_profile_layer_w(float w) { return w > 560.05f && w < 560.2f; }
 inline bool screen_layer_w(float w, float first) {
-    const bool layer = std::fabs(w - 1.0f) < 1e-4f || std::fabs(w - 560.541f) < 0.05f || std::fabs(w - 0.1001f) < 2e-5f;
+    const bool layer = std::fabs(w - 1.0f) < 1e-4f || std::fabs(w - 560.541f) < 0.05f || std::fabs(w - 0.1005f) < 0.0008f ||  // (0.1001 text, 0.101 the cutscene bars)
+                       hotd3_text_layer_w(w) || hotd3_profile_layer_w(w);
     return layer && std::fabs(w - first) <= 1e-4f * std::max(1.0f, first);
 }
 
