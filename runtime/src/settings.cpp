@@ -74,6 +74,9 @@ const std::vector<Option> kOptions = {
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
+     "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
+     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
      "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
      "first time. Simple: a plain cross. A custom image below replaces either.",
