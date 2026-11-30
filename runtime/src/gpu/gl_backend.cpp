@@ -1422,8 +1422,10 @@ void close_hotd3_hud_frame() {
             const float acx = (a.x0 + a.x1) / 2, acy = (a.y0 + a.y1) / 2, bcx = (b.x0 + b.x1) / 2, bcy = (b.y0 + b.y1) / 2;
             const bool nested = (acx >= b.x0 && acx <= b.x1 && acy >= b.y0 && acy <= b.y1) ||
                                 (bcx >= a.x0 && bcx <= a.x1 && bcy >= a.y0 && bcy <= a.y1);
+            // (Text-layer lines don't join HUD-layer pieces side by side: INSERT COIN(S), blinking just right
+            // of player 1's lives, pulled the lives to the middle every other blink -- they jumped in and out.)
             if ((a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
-                 std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb))) || nested)
+                 std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb)) && a.text == b.text) || nested)
                 parent[size_t(find(int(i)))] = find(int(j));
         }
     std::vector<TriBox> el(n, TriBox{1e30f, 1e30f, -1e30f, -1e30f});
@@ -1533,6 +1535,18 @@ bool hud_enabled(const DrawState& d) {
     // up (or down) by the letterbox bar's height, into the room the bars left.
     // (The prologue draws its profiles on the HUD layer: those count while no gameplay HUD is up -- not in
     // boss fights, which have letterbox bars too.)
+    // The attract tutorial's two lives boxes ("Taking damage will reduce your lives by one.", "When you run
+    // out of lives, the game is over.") point down at player 1's lives, which go out to the left edge: the
+    // box, its text and its pointer go with them (the other tutorial boxes stay where the game puts them).
+    // Known by the box's top frame piece and the pointer's, both drawn only for these two boxes.
+    if (hotd3_profile_layer_w(d.bw0)) {
+        static u64 lives_box_epoch = ~0ull;
+        if (g_draw_tex0_hash == 0xbc8974acfad69222ull || g_draw_tex0_hash == 0xf20f54605f20b1a0ull) lives_box_epoch = g_epoch;
+        if (lives_box_epoch != ~0ull && lives_box_epoch + 1 >= g_epoch && d.by0 >= 250.0f && d.by1 <= 360.0f && d.bx0 >= 80.0f && d.bx1 <= 560.0f) {
+            g_hud_sides.assign(g_draw_vertices, -1.0f);
+            return true;
+        }
+    }
     const bool gameplay_hud = g_score_seen_epoch != ~0ull && g_score_seen_epoch + 30 >= g_epoch;
     if (cutscene_zoom_on() && (hotd3_profile_layer_w(d.bw0) || (hotd3_hud_layer_w(d.bw0) && !gameplay_hud)) &&
         g_epoch <= g_cutscene_epoch + 30 && d.by0 < 360.0f && d.by1 <= 372.0f) {
