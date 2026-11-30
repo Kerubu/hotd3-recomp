@@ -419,6 +419,14 @@ static int loader_poll(Cpu& c) {
     // job queue, and the main thread sits in a Sleep(1) loop at 0x7B000 until that queue drains: about
     // 150 ms per frame at the game over screen. Those three waits return to 0x7AF4A/0x7AF4F/0x7AF54.
     if (site == 0x0007AF4Au || site == 0x0007AF4Fu) return 1;
+    // CRI's ADX servers (file reads included) run once per refresh, from two threads that wait for
+    // it (0xBE7F0 and 0xBEC20): a load the game waits for moved one step per refresh, and the game over
+    // screen froze 50 ms and more for it. While the game waits for its loads, they run every 1 ms.
+    // HOTD3_FAST_ADX=0: off.
+    static const bool fast_adx = !(std::getenv("HOTD3_FAST_ADX") && !std::strcmp(std::getenv("HOTD3_FAST_ADX"), "0"));
+    if (fast_adx && (site == 0x000BE805u || site == 0x000BEC35u) &&
+        std::chrono::steady_clock::now().time_since_epoch().count() < g_loading_until_ns.load(std::memory_order_relaxed))
+        return 3;
     return site == 0x0007AF54u ? 2 : 0;
 }
 KEXPORT(KeWaitForSingleObject) {
@@ -426,6 +434,10 @@ KEXPORT(KeWaitForSingleObject) {
         if (p == 2) {
             sched::gil_release();
             std::this_thread::yield();
+            sched::gil_acquire();
+        } else if (p == 3) {
+            sched::gil_release();
+            platform::sleep_for(std::chrono::milliseconds(1));
             sched::gil_acquire();
         }
         return STATUS_SUCCESS;

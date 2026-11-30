@@ -124,6 +124,7 @@ const char* name(uint32_t ordinal) {
     return e ? e->name : "?";
 }
 
+std::atomic<int64_t> g_loading_until_ns{0};
 thread_local uint32_t t_kcaller = 0, t_kcaller2 = 0, t_kcaller3 = 0;
 uint32_t current_caller() { return t_kcaller; }
 uint32_t current_caller2() { return t_kcaller2; }

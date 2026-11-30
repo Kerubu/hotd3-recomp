@@ -288,6 +288,8 @@ KEXPORT(KeDelayExecutionThread) {
     // HOTD3_FAST_MEDIA=0: off.
     static const bool fast_media = !(std::getenv("HOTD3_FAST_MEDIA") && !std::strcmp(std::getenv("HOTD3_FAST_MEDIA"), "0"));
     s64 wait = rel;
+    if (current_caller3() == 0x0007B020u)  // (the main thread waiting for its loads: see objects.cpp)
+        g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000, std::memory_order_relaxed);
     if (fast_media && current_caller3() == 0x0011C9ABu && wait > 10000) wait = 10000;
     sched::Unlocked unlocked;
     const auto t0 = std::chrono::steady_clock::now();

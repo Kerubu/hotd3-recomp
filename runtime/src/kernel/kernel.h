@@ -14,6 +14,9 @@
 
 #include "hotd3/helpers.h"
 
+#include <atomic>
+#include <cstdint>
+
 namespace hotd3::kernel {
 
 enum Conv : int { kStdcall = 0, kFastcall = 1, kCdecl = 2 };
@@ -49,6 +52,9 @@ void call(Cpu& c, uint32_t ordinal);
 // The guest return address of the kernel call this thread is in (stutter log).
 uint32_t current_caller();
 uint32_t current_caller2();
+// The game is waiting for its loads (the main thread's Sleep(1) loop at 0x7B000): until this
+// steady_clock time in ns (objects.cpp lets CRI's vblank-paced servers run more often meanwhile).
+extern std::atomic<int64_t> g_loading_until_ns;
 uint32_t current_caller3();  // (the caller's caller, through the guest frame pointer: a guess)          // return address already pushed
 const char* name(uint32_t ordinal);
 
