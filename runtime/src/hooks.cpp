@@ -58,20 +58,26 @@ int env_int(const char* name) {
 
 bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
 
-// A person playing, not the attract demo (whose players have lives too): the player's lives came
-// up within 15 s of their start button (a game or a continue), and haven't run out since.
+// A person playing, not the attract demo (whose players have lives too): the player pressed their start
+// button since they were last out of the game (a game or a continue), within the last 2 minutes, and their
+// lives haven't run out since. (It used to need the lives within 15 s of start: a player who took longer
+// over the mode and difficulty menus lost their crosshair for the whole game.)
 namespace { std::atomic<bool> g_person[2]{false, false}; }
 bool person_playing(int p) { return g_person[p & 1] && player_in_game(p); }
 void track_people() {
     static bool was[2] = {false, false};
+    static Uint64 out_since[2] = {0, 0};
     const Uint64 now = SDL_GetTicksNS();
     for (int p = 0; p < 2; ++p) {
         const bool in = player_in_game(p);
         if (in && !was[p]) {
             const Uint64 st = io::input::last_start_ns(p);
-            g_person[p] = st && now - st < 15'000'000'000ull;
+            g_person[p] = st && st >= out_since[p] && now - st < 120'000'000'000ull;
         }
-        if (!in) g_person[p] = false;
+        if (!in) {
+            if (was[p]) out_since[p] = now;
+            g_person[p] = false;
+        }
         was[p] = in;
     }
 }
