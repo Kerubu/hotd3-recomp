@@ -199,7 +199,7 @@ struct ThreadStats {
     uint64_t top_ns = 0; uint32_t top_obj = 0, top_caller = 0, top_caller2 = 0; int top_kind = 0;
     struct Site { uint32_t obj, c1, c2, c3; int kind; uint64_t ns; uint32_t n; };
     std::vector<Site> sites;  // where the time went since the last report
-    struct Sample { uint32_t a[3]; uint32_t n; };
+    struct Sample { uint32_t a[3]; int64_t host; uint32_t n; };
     std::vector<Sample> samples;  // where it was running (under m)
     uint32_t nsamples = 0;
 };
@@ -264,7 +264,7 @@ void start_sampler() {
         }).detach();
     });
 }
-void take_sample(uint32_t esp) {
+void take_sample(uint32_t esp, int64_t host) {
     ThreadStats* t = t_stats;
     if (!t || esp < 0x1000u || esp > mem::kRamSize - 1024u) return;
     uint32_t a[3] = {0, 0, 0};
@@ -276,8 +276,8 @@ void take_sample(uint32_t esp) {
     std::lock_guard l(t->m);
     ++t->nsamples;
     for (auto& sm : t->samples)
-        if (sm.a[0] == a[0] && sm.a[1] == a[1] && sm.a[2] == a[2]) { ++sm.n; return; }
-    if (t->samples.size() < 256) t->samples.push_back({{a[0], a[1], a[2]}, 1});
+        if (sm.host == host && sm.a[0] == a[0] && sm.a[1] == a[1] && sm.a[2] == a[2]) { ++sm.n; return; }
+    if (t->samples.size() < 256) t->samples.push_back({{a[0], a[1], a[2]}, host, 1});
 }
 
 std::atomic<uint64_t> g_total_hold_ns{0};
@@ -314,10 +314,10 @@ std::string take_thread_report() {
                 char w[64];
                 std::snprintf(w, sizeof w, "; running (%u samples):", t->nsamples);
                 where += w;
-                for (size_t i = 0; i < t->samples.size() && i < 4; ++i) {
+                for (size_t i = 0; i < t->samples.size() && i < 6; ++i) {
                     const auto& sm = t->samples[i];
-                    char x[96];
-                    std::snprintf(x, sizeof x, " %u%% in %08x<%08x<%08x", sm.n * 100 / t->nsamples, sm.a[0], sm.a[1], sm.a[2]);
+                    char x[128];
+                    std::snprintf(x, sizeof x, " %u%% in %08x<%08x<%08x (loop y%+llx)", sm.n * 100 / t->nsamples, sm.a[0], sm.a[1], sm.a[2], (long long)sm.host);
                     where += x;
                 }
             }
@@ -468,7 +468,9 @@ void yield_point(Cpu& c) {
         sched::g_refused_irql.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    if (g_sample_request.exchange(false, std::memory_order_relaxed)) sched::take_sample(c.esp);
+    // (where in the recompiled code: the back-edge that called here, relative to this function)
+    if (g_sample_request.exchange(false, std::memory_order_relaxed))
+        sched::take_sample(c.esp, reinterpret_cast<intptr_t>(__builtin_return_address(0)) - reinterpret_cast<intptr_t>(&yield_point));
     g_yield_request.store(false, std::memory_order_relaxed);
     if (!g_real_yield.exchange(false, std::memory_order_relaxed)) {
         // (only a sample was asked for; a real request that came in meanwhile stays pending)
