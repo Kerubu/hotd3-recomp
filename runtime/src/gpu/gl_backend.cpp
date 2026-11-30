@@ -2151,6 +2151,16 @@ void smaa_before_overlay(const DrawState& d, ColorSurface*& cs) {
 }
 
 bool samples_wide_target(const Texture& t);
+// HOTD3_HIDE_BOARD_ID=1 (setting "Board ID text"): the "MAIN BD ID / MEDIA BD ID" lines the game prints
+// under the SEGA and WOW logos at start-up and in the attract loop (in the Chihiro's system font, two
+// rows of up to 13 characters at x 209, y 369-401 of the 640x480 picture) are not drawn.
+constexpr u64 kSystemFont = 0x05d1720c83028dc6ull;  // the system font's texture (content hash)
+bool hidden_board_id(const DrawState& d) {
+    static const bool on = [] { const char* e = std::getenv("HOTD3_HIDE_BOARD_ID"); return e && (!std::strcmp(e, "1") || !std::strcmp(e, "on")); }();
+    return on && g_draw_tex0_hash == kSystemFont && d.surf.width == 640 && d.bx0 >= 205.0f && d.bx0 <= 213.0f &&
+           d.by0 >= 365.0f && d.by1 <= 405.0f && d.by1 - d.by0 <= 20.0f;
+}
+
 void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     if (tris.empty() || skip_stale_map(d_in, tris)) return;
     DrawState d = d_in;
@@ -2208,6 +2218,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     ps.emplace(g_prof_prog);
     g_trace_path = "cpu";
     setup_draw(d, program_for(d));  // culled on the CPU: no face culling here
+    if (hidden_board_id(d)) return;
 
     ps.emplace(g_prof_vbo);
     // Vertices: screen space -> clip space (keeping w for perspective-correct interpolation)

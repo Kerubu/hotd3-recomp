@@ -103,6 +103,10 @@ const std::vector<Option> kOptions = {
      "of the picture. Play fullscreen and aim with the system mouse.",
      {{"0", "Off"}, {"1", "1%"}, {"1.5", "1.5%"}, {"2", "2%"}, {"3", "3%"}, {"4", "4%"}, {"5", "5%"}, {"7", "7%"}},
      "0"},
+    {"hide_board_id", "HOTD3_HIDE_BOARD_ID", "Display", "Board ID text",
+     "The \"MAIN BD ID / MEDIA BD ID\" lines the arcade board prints under the SEGA and WOW logos at start-up "
+     "and in the attract loop.",
+     {{"off", "Shown (as the arcade)"}, {"on", "Hidden"}}, "off"},
     {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
      "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
