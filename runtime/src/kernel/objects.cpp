@@ -1,6 +1,7 @@
 #include "platform.h"
 #include "objects.h"
 
+#include <thread>
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
@@ -407,21 +408,26 @@ KEXPORT(NtReleaseMutant) {
 // Waits
 // KeWaitForSingleObject(PVOID Object, KWAIT_REASON, KPROCESSOR_MODE, BOOLEAN Alertable, PLARGE_INTEGER Timeout)
 // The game freezes for 100-200 ms at a time at the game over screen: the home versions don't. The
-// waits named in loader_poll below take 1 ms instead of a whole screen refresh. HOTD3_FAST_POLL=0: off.
-static bool loader_poll(Cpu& c) {
+// waits named in loader_poll below don't wait for a screen refresh: the first two return at once, the
+// third lets any other ready game thread run first. HOTD3_FAST_POLL=0: off.
+// (Returns 0: not one of them, 1: return at once, 2: yield first.)
+static int loader_poll(Cpu& c) {
     static const bool on = !(std::getenv("HOTD3_FAST_POLL") && !std::strcmp(std::getenv("HOTD3_FAST_POLL"), "0"));
-    if (!on || rd<u32>(c.esp) != 0x00135C33u) return false;
+    if (!on || rd<u32>(c.esp) != 0x00135C33u) return 0;
     const u32 site = rd<u32>(c.esp + 24);  // (0x135C10 has no frame: the next return address is its caller's)
     // The game's streaming worker (thread proc 0x7AF10) waits three refreshes after every pass over its
     // job queue, and the main thread sits in a Sleep(1) loop at 0x7B000 until that queue drains: about
     // 150 ms per frame at the game over screen. Those three waits return to 0x7AF4A/0x7AF4F/0x7AF54.
-    return site == 0x0007AF4Au || site == 0x0007AF4Fu || site == 0x0007AF54u;
+    if (site == 0x0007AF4Au || site == 0x0007AF4Fu) return 1;
+    return site == 0x0007AF54u ? 2 : 0;
 }
 KEXPORT(KeWaitForSingleObject) {
-    if (loader_poll(c)) {
-        sched::gil_release();
-        platform::sleep_for(std::chrono::milliseconds(1));
-        sched::gil_acquire();
+    if (const int p = loader_poll(c)) {
+        if (p == 2) {
+            sched::gil_release();
+            std::this_thread::yield();
+            sched::gil_acquire();
+        }
         return STATUS_SUCCESS;
     }
     return wait_for_objects({a[0]}, false, read_timeout(a[4]));

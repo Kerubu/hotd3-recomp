@@ -238,7 +238,10 @@ WaitInfo take_max_wait() {
     return w;
 }
 
-static void note_owner() { g_owner_tagged.store(t_stats != nullptr, std::memory_order_relaxed); }
+static void note_owner() {
+    g_owner_tagged.store(t_stats != nullptr, std::memory_order_relaxed);
+    g_sample_request.store(false, std::memory_order_relaxed);  // (a sample asked of the last owner: not this one's)
+}
 
 // A return address: the instruction before it is a call (E8 rel32, or FF /2 with a ModRM of 2-7 bytes).
 static bool looks_like_return(uint32_t a) {
