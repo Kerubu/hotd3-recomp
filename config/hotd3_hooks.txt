@@ -7,3 +7,8 @@
 replace 0x000f9530  # byte-by-byte copy (dst, src, n): the loader's decompression; slow when recompiled
 replace 0x000f9560  # dword copy (dst, src, n bytes)
 replace 0x00104bf0  # wait for the next frame: not inside the main thread's file-load loop at 0xB0460
+0x000bcae0  # (load trace) ADXF: next read chunk
+0x000bf440  # (load trace) start a read
+0x000c75e0  # (load trace) ADX server
+0x0007a480  # (load trace) loader worker: one pass over its jobs
+0x00117d10  # (load trace) decompress

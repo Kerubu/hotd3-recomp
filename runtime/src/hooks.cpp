@@ -30,6 +30,8 @@
 #include <vector>
 
 #include "log.h"
+#include "kernel/ps.h"
+#include "kernel/kernel.h"
 #include "platform.h"
 #include "scheduler.h"
 #include "hotd3/helpers.h"
@@ -260,8 +262,28 @@ bool guest_replace(Cpu& c, uint32_t entry) {
     return false;
 }
 
+// Load trace (stutter log): while the game waits for its loads (main thread's Sleep(1) loop at
+// 0x7B000), which of the loading functions ran when, on which thread. Up to 120 lines a load.
+static void load_trace(Cpu& c, uint32_t entry) {
+    static const bool on = !(std::getenv("HOTD3_LOAD_TRACE") && !std::strcmp(std::getenv("HOTD3_LOAD_TRACE"), "0"));
+    if (!on) return;
+    const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
+    static int64_t episode_start = 0, last_seen = 0;
+    static int lines = 0;
+    const int64_t until = kernel::g_loading_until_ns.load(std::memory_order_relaxed);
+    if (now >= until) return;
+    if (now - last_seen > 100'000'000) { episode_start = now; lines = 0; }
+    last_seen = now;
+    if (++lines > 120) return;
+    std::fprintf(stderr, "[load] +%.1f ms %08x thread %08x ret %08x arg %08x\n", double(now - episode_start) / 1e6, entry,
+                       kernel::ps::current_kthread(), rd<uint32_t>(c.esp), rd<uint32_t>(c.esp + 4));
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x000bcae0: case 0x000bf440: case 0x000c75e0: case 0x0007a480: case 0x00117d10:
+            load_trace(c, entry);
+            return;
         case 0x000f9130: {
             // fn_000F9130(fov, aspect, near, far) builds the camera's projection matrix, which the
             // game also culls scenery against. In widescreen, widen its aspect to the displayed
