@@ -1520,7 +1520,10 @@ bool hud_enabled(const DrawState& d) {
         if (h == 0x05d1720c83028dc6ull || h == 0x2092f564a87194c8ull || h == 0x2d26fd6665364fd2ull ||
             h == 0x9ba77599b33c26ddull || h == 0xba8e75122d1e10a5ull)
             test_menu_epoch = g_epoch;
-        if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch) HUD_NO;
+        // (Not the PRESS START / FREE PLAY prompts low in the bottom band, on the w 0.1001 text layer: the
+        // screens before the SEGA logo also draw one of these textures, and the prompts stayed 4:3 there.)
+        const bool prompt = std::fabs(d.bw0 - 0.1001f) < 0.0008f && d.by0 >= 400.0f && d.by1 >= 425.0f && d.bx1 - d.bx0 <= 200.0f;
+        if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch && !prompt) HUD_NO;
     }
     // The route map between chapters (and after a game over) keeps everything where the game puts it: its
     // "SKIP WITH THE START BUTTON" is cut into tiles (not the cutscenes' w 0.1001 text), whose 8-line lower
