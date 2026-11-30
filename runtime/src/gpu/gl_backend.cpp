@@ -1,3 +1,4 @@
+#include "../scheduler.h"
 #include "gl_backend.h"
 #include "gpu/device.h"
 #include "gpu/gl_device.h"
@@ -1401,7 +1402,9 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
     // Text layer only: boss fights with letterbox bars count as cutscenes, and the right end of the
     // boss bar's frame (on the HUD layer) went off to the right on its own.
-    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2) return 1;
+    // (Also on the route map between chapters, which isn't a cutscene: there the lower slices of its letters
+    // went to the edge as score digits and the rest stayed -- the prompt came apart.)
+    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f) return 1;
     // The score (shown with the show-score option): a row of digits near the top corners, under
     // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
     const bool score_row = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && g_epoch > g_cutscene_epoch + 2;
@@ -1617,8 +1620,7 @@ bool hud_enabled(const DrawState& d) {
     // drawn in layers whose letters group differently from frame to frame (halves of it were left behind).
     // Only on its own layer (w 0.1001): the boss's health bar sits in the same place, and as the
     // letterbox bars slide away it used to lose its right end to the side.
-    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f &&
-                      g_epoch <= g_cutscene_epoch + 2;
+    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f;
     const int near = it == g_hud_prev_side.end() && !skip ? hud_near_side(box) : 99;
     int side = skip ? 1
                : it != g_hud_prev_side.end() ? it->second
@@ -3130,6 +3132,13 @@ void log_slow_frame() {
         d[i] = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
         prev[i] = ps[i]->t;
     }
+    static u64 last_io = 0;
+    const u64 io = sched::g_io_ns.load();
+    const double io_ms = double(io - last_io) / 1e6;
+    last_io = io;
+    u64 hold = 0;
+    int hold_prio = 0;
+    sched::take_max_hold(hold, hold_prio);
     // (Not the first frames, while everything starts up.)
     if (frames < 120 || ms < 50.0 || logged >= 300) return;
     ++logged;
@@ -3143,8 +3152,11 @@ void log_slow_frame() {
             r += b;
         }
     }
-    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s)%s\n", (unsigned long long)g_epoch, ms, d[0],
-                 r.empty() ? " nothing big" : r.c_str(), d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
+    // Outside the renderer: the game's file reads (host time), and the longest single hold of the guest lock
+    // (one guest thread running without a break: the game's own work, or a host call made under the lock).
+    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; longest guest run %.0f ms, priority %d)%s\n",
+                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, double(hold) / 1e6, hold_prio,
+                 d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
     if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
 }
 
