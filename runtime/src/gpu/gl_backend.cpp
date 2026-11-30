@@ -1497,6 +1497,16 @@ bool hud_enabled(const DrawState& d) {
                          (unsigned long long)g_epoch, bb.x0, bb.y0, bb.x1, bb.y1, g_draw_tris.size());
         }
     }
+    // The Test Menu (its own font, and the gun adjustment's targets) keeps everything where the game puts it:
+    // the gun adjustment's right-hand target sits in the bottom band and went out to the right edge.
+    {
+        static u64 test_menu_epoch = ~0ull;
+        const u64 h = g_draw_tex0_hash;
+        if (h == 0x05d1720c83028dc6ull || h == 0x2092f564a87194c8ull || h == 0x2d26fd6665364fd2ull ||
+            h == 0x9ba77599b33c26ddull || h == 0xba8e75122d1e10a5ull)
+            test_menu_epoch = g_epoch;
+        if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch) return false;
+    }
     if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) return false;
     // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about
     // 8e6 where the scene is at 1.67e7), in a column at each player's side: they move out with the
@@ -1852,8 +1862,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f) {
         g_cutscene_epoch = g_epoch;
         // (Zoomed cutscenes: the bar's height. Top bar: from the top edge; bottom bar: to the bottom edge.)
-        if (d.surf.width == 640 && d.surf.height == 480 && (d.by0 <= 2.0f || d.by1 >= 478.0f)) {
-            const float bh = d.by0 <= 2.0f ? std::max(0.0f, d.by1) : std::max(0.0f, 480.0f - d.by0);
+        if (d.surf.width == 640 && d.surf.height == 480 && (d.by0 <= 6.0f || d.by1 >= 474.0f)) {
+            const float bh = d.by0 <= 6.0f ? std::max(0.0f, d.by1) : std::max(0.0f, 480.0f - d.by0);
             if (g_bar_frame != g_epoch) { g_bar_frame = g_epoch; g_bar_h_frame = 0; }
             g_bar_h_frame = std::max(g_bar_h_frame, std::min(bh, 120.0f));
         }
@@ -2244,7 +2254,7 @@ bool hidden_board_id(const DrawState& d) {
 bool hidden_bar(const DrawState& d) {
     return cutscene_zoom_on() && d.surf.width == 640 && d.surf.height == 480 && (d.flat2d || d.full_screen_2d) && !d.textured() &&
            (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f &&
-           (d.by0 <= 2.0f || d.by1 >= 478.0f);
+           (d.by0 <= 6.0f || d.by1 >= 474.0f);
 }
 
 void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {

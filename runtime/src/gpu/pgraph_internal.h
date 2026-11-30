@@ -155,14 +155,15 @@ struct DrawState {
     void classify_wide(bool flat, float x0, float x1, float y0, float y1) {
         flat2d = flat;
         bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;  // (bounds kept for non-flat draws too)
-        // 2 px of slack: some layers are offset by a pixel (pixel-centre conventions).
-        const bool full_w = x0 <= 2.0f && x1 >= float(surf.width) - 2.0f;
-        const bool full_h = y0 <= 2.0f && y1 >= float(surf.height) - 2.0f;
+        // Slack: some layers are offset by a pixel (pixel-centre conventions), and at times the game shifts
+        // its whole 2D picture by a couple of pixels (seen: x 2..642): the letterbox bars then stayed 4:3.
+        const bool full_w = x0 <= 6.0f && x1 >= float(surf.width) - 6.0f && x1 - x0 >= float(surf.width) - 4.0f;
+        const bool full_h = y0 <= 6.0f && y1 >= float(surf.height) - 6.0f && y1 - y0 >= float(surf.height) - 4.0f;
         full_screen_2d = flat && full_w && (full_h || !textured());
         // Cutscene letterbox bars: untextured, edge to edge, at the top or bottom -- some scenes draw
         // them off the 2D layers (not flat), and they stopped short of the widescreen edges.
-        if (!flat && full_w && !textured() && (y0 <= 2.0f || y1 >= float(surf.height) - 2.0f) && y1 - y0 < 130.0f &&
-            x1 <= float(surf.width) + 2.0f && x0 >= -2.0f)
+        if (!flat && full_w && !textured() && (y0 <= 6.0f || y1 >= float(surf.height) - 6.0f) && y1 - y0 < 130.0f &&
+            x1 <= float(surf.width) + 6.0f && x0 >= -6.0f)
             full_screen_2d = true;
         // Cutscene fades: blended, edge to edge, between the letterbox bars (not the full height).
         if (flat && full_w && blend && y1 - y0 >= 300.0f) full_screen_2d = true;
