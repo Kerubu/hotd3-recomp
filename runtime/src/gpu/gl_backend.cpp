@@ -1553,14 +1553,34 @@ bool hud_enabled(const DrawState& d) {
     const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f &&
                       g_epoch <= g_cutscene_epoch + 2;
     const int near = it == g_hud_prev_side.end() && !skip ? hud_near_side(box) : 99;
-    const int side = skip ? 1
-                     : it != g_hud_prev_side.end() ? it->second
-                     : near != 99 ? near
-                     : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
+    int side = skip ? 1
+               : it != g_hud_prev_side.end() ? it->second
+               : near != 99 ? near
+               : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
+    // Along the bottom (HOLD YOUR FIRE, PRESS START / FREE PLAY in cutscenes): a piece that was at a side
+    // stays there through a few frames' decisions of "middle" (they blink and fade, and now and then
+    // a frame's grouping left them in the middle for a frame: they jumped in and back out).
+    if (box.y0 >= 380.0f && box.y1 >= 425.0f) {
+        struct Sticky { int side = 0; u64 seen = 0; u64 zero_since = ~0ull; };
+        static std::map<BoxKey, Sticky> sticky;
+        if (sticky.size() > 4096) sticky.clear();
+        Sticky& st = sticky[box_key(box)];
+        if (side) {
+            st.side = side; st.seen = g_epoch; st.zero_since = ~0ull;
+        } else if (st.side && g_epoch - st.seen <= 600) {
+            if (st.zero_since == ~0ull) st.zero_since = g_epoch;
+            if (g_epoch - st.zero_since < 6) side = st.side;
+            else st.side = 0;
+        }
+    }
     if (static const bool ts = std::getenv("HOTD3_TRACE_SUB") != nullptr; ts && box.y0 >= 360.0f && box.y1 <= 425.0f)
         std::fprintf(stderr, "[sub] frame %llu box %.0f,%.0f-%.0f,%.0f w %g side %d (skip %d prev %d near %d text %d)\n",
                      (unsigned long long)g_epoch, box.x0, box.y0, box.x1, box.y1, d.bw0, side, int(skip),
                      it != g_hud_prev_side.end() ? it->second : 99, near, int(text));
+    if (static const bool tb = std::getenv("HOTD3_TRACE_BOTTOM") != nullptr; tb && box.y0 >= 400.0f)
+        std::fprintf(stderr, "[bottom] frame %llu box %.0f,%.0f-%.0f,%.0f w %g side %d (prev %d near %d text %d) cut %llu\n",
+                     (unsigned long long)g_epoch, box.x0, box.y0, box.x1, box.y1, d.bw0, side,
+                     it != g_hud_prev_side.end() ? it->second : 99, near, int(text), (unsigned long long)g_cutscene_epoch);
     if (!side) return false;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;
@@ -2878,10 +2898,13 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         }
         // Size: the game's own (the gun marks were cut from a from_h-line picture), else 5% of the height.
         const int from_h = crosshair::source_height(p);
-        const float k = from_h > 0 ? float(h) / float(from_h) * size : float(h) * 0.05f * size / float(std::max(sw, sh));
+        float k = from_h > 0 ? float(h) / float(from_h) * size : float(h) * 0.05f * size / float(std::max(sw, sh));
+        const bool sharp = crosshair::sharp(p);
+        // (Same scale as the normal mark, so the reload mark is exactly its size; nearest filtering keeps it sharp.)
         const float qw = float(sw) * k, qh = float(sh) * k;
         const float w43 = float(h) * 4.0f / 3.0f, off = (float(w) - w43) / 2.0f;
-        const float cx = off + ax * w43 / 640.0f, cy = ay * float(h) / 480.0f;
+        float cx = off + ax * w43 / 640.0f, cy = ay * float(h) / 480.0f;
+        if (sharp) cx = std::round(cx - qw / 2) + qw / 2, cy = std::round(cy - qh / 2) + qh / 2;
         if (!any) {
             g_dev->set_target(target, dev::Tex{}, w, h);
             any = true;
@@ -2897,7 +2920,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         dc.prog = prog;
         dc.ubo0 = ubo;
         dc.tex[0] = tex[p];
-        dc.samp[0].min = dc.samp[0].mag = dev::kLinear;
+        dc.samp[0].min = dc.samp[0].mag = sharp ? dev::kNearest : dev::kLinear;
         dc.rs.blend = true;
         dc.rs.blend_src = dev::kOne;
         dc.rs.blend_dst = dev::kOneMinusSrcAlpha;

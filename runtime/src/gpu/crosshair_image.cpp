@@ -29,6 +29,7 @@ struct Source {
     Image fitted;
     int fitted_size = -1;
     int from_h = 0;  // gun marks: the picture height they were cut from
+    bool sharp = false;  // drawn with nearest filtering (the reload mark's picture: pixel art)
 };
 Source g_src[2];
 Source g_xsrc[2];  // the gun marks with an X in the ring (made from g_src)
@@ -126,7 +127,8 @@ void make_x(const Source& s, Source& x) {
     // Average the ring: from the centre outward along the 4 axes, skip the dot, find the ring.
     int inner = 0, thick = 0, n = 0;
     double cr = 0, cg = 0, cb = 0, cn = 0;
-    const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    // (Left and right only: above and below, the mark's tick and stem run on from the ring.)
+    const int dirs[2][2] = {{1, 0}, {-1, 0}};
     for (const auto& dv : dirs) {
         int r = 0;
         const int lim = std::min(w, h) / 2 - 1;
@@ -164,26 +166,27 @@ void make_x(const Source& s, Source& x) {
             const double ring = double(inner) / n + double(thick) / n;  // the gun mark's ring's outer edge
             const double k = pr > 2 ? ring / pr : double(w) / iw;
             if (iw > 0 && ih > 0) {
-                for (int py = 0; py < h; ++py)
-                    for (int px = 0; px < w; ++px) {
-                        // bilinear, alpha-weighted
-                        const double fx = (px + 0.5 - w / 2.0) / k + iw / 2.0 - 0.5, fy = (py + 0.5 - h / 2.0) / k + ih / 2.0 - 0.5;
-                        const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
-                        const double tx = fx - x0, ty = fy - y0;
-                        double acc[4] = {0, 0, 0, 0};
-                        for (int j = 0; j < 2; ++j)
-                            for (int i = 0; i < 2; ++i) {
-                                const int sx = std::clamp(x0 + i, 0, iw - 1), sy = std::clamp(y0 + j, 0, ih - 1);
-                                const stbi_uc* q = img + (size_t(sy) * size_t(iw) + size_t(sx)) * 4;
-                                const double wt = (i ? tx : 1 - tx) * (j ? ty : 1 - ty) * q[3] / 255.0;
-                                acc[0] += q[0] * wt; acc[1] += q[1] * wt; acc[2] += q[2] * wt; acc[3] += wt;
-                            }
-                        uint8_t* o = &x.rgba[(size_t(py) * size_t(w) + size_t(px)) * 4];
-                        o[3] = uint8_t(std::clamp(acc[3] * 255.0 + 0.5, 0.0, 255.0));
-                        for (int c = 0; c < 3; ++c)
-                            o[c] = acc[3] > 0 ? uint8_t(std::clamp(acc[c] / acc[3] * col[c] / 255.0 + 0.5, 0.0, 255.0)) : 0;
-                    }
+                // Kept at its own pixels (drawn with nearest filtering at a whole-number scale): the
+                // picture height it counts as cut from makes its ring the gun mark's ring on screen.
+                x.w = iw;
+                x.h = ih;
+                x.rgba.assign(size_t(iw) * size_t(ih) * 4, 0);
+                // (The picture is drawn the way player 2's mark points, feet at the top: player 1's mark
+                // is the same upside down.)
+                const bool flip = &x == &g_xsrc[0];
+                for (size_t t = 0; t < size_t(iw) * size_t(ih); ++t) {
+                    const size_t ty = t / size_t(iw), tx = t % size_t(iw);
+                    const stbi_uc* q = img + ((flip ? size_t(ih) - 1 - ty : ty) * size_t(iw) + tx) * 4;
+                    uint8_t* o = &x.rgba[t * 4];
+                    o[3] = q[3];
+                    for (int c = 0; c < 3; ++c) o[c] = uint8_t(q[c] * col[c] / 255);
+                }
+                // Drawn at the gun mark's own scale (both are the game's textures, cut from the same
+                // picture height): pixel for pixel the size the normal mark is drawn at.
+                (void)k;
+                x.from_h = s.from_h;
                 stbi_image_free(img);
+                x.sharp = true;
                 std::fprintf(stderr, "[crosshair] reload mark from a picture (%dx%d)\n", iw, ih);
                 return;
             }
@@ -225,6 +228,12 @@ Source& pick(int p) {
 uint64_t g_xsrc_version[2] = {0, 0};
 
 }  // namespace
+
+bool sharp(int player) {
+    if (player < 0 || player > 1) return false;
+    std::lock_guard lk(g_load_m);
+    return pick(player).sharp;
+}
 
 void set_reload(int player, bool empty) {
     if (player >= 0 && player <= 1) g_reload[player].store(empty, std::memory_order_relaxed);

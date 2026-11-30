@@ -28,6 +28,8 @@ const std::vector<uint8_t>* source_rgba(int player, int& w, int& h, uint64_t& ve
 // Reload mark (setting crosshair_reload): while a player's shotgun is empty their gun mark is drawn
 // with an X across the ring in place of the centre dot, as the home versions show it. Set each vblank.
 void set_reload(int player, bool empty);
+// Whether player p's image is drawn with nearest filtering (the reload mark's picture).
+bool sharp(int player);
 // Whether `path` is an image this can read, and its size (the launcher shows it).
 bool probe(const char* path, int& w, int& h);
 
