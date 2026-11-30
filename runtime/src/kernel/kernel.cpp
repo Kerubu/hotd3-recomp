@@ -147,6 +147,16 @@ void call(Cpu& c, uint32_t ordinal) {
     t_kcaller2 = (c.ebp >= 0x1000 && c.ebp < 0x08000000u - 0x20) ? rd<u32>(c.ebp + 4) : 0;
     // (XAPI's Sleep -> SleepEx: the game's call into Sleep sits 0x10 above SleepEx's frame)
     t_kcaller3 = (c.ebp >= 0x1000 && c.ebp < 0x08000000u - 0x20) ? rd<u32>(c.ebp + 0x10) : 0;
+    // (D3D's BlockUntilVerticalBlank has no frame: who called it is just above its 5 arguments,
+    // and the one before that wherever its caller kept it: take the next return-looking word)
+    if (t_kcaller == 0x00135C33u) {
+        t_kcaller2 = rd<u32>(c.esp + 24);
+        t_kcaller3 = 0;
+        for (u32 i = 7; i < 64; ++i) {
+            const u32 v = rd<u32>(c.esp + 4 * i);
+            if (v >= 0x00011008u && v < 0x0016D000u && rd<u8>(v - 5) == 0xE8) { t_kcaller3 = v; break; }
+        }
+    }
     const u32 ret = h(c, a);
     c.eax = ret;
     // Pop the return address, then stack arguments for callee-cleaned conventions.
