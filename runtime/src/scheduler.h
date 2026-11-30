@@ -17,6 +17,7 @@
 // only yields to an equal- or higher-priority waiter. Kernel waits/sleeps
 // release the lock while blocked. HOTD3_SCHED_FIFO=1 restores plain FIFO.
 #pragma once
+#include <string>
 #include <atomic>
 #include <cstdint>
 
@@ -56,6 +57,10 @@ extern std::atomic<uint64_t> g_io_ns;
 struct WaitInfo { uint64_t ns = 0; int kind = 0; int64_t timeout_ms = -1; bool timed_out = false; int priority = 0; };
 void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out);
 WaitInfo take_max_wait();
+// Stutter log: per guest thread, since the last call -- time running (holding the guest lock), time
+// blocked in waits and in sleeps (only the part since the last call), and how many of each.
+void set_thread_tag(uint32_t tag);
+std::string take_thread_report();
 // The calling thread's guest priority (stutter log).
 int guest_priority();
 // Total guest-lock time held by all threads since the last call (ns).

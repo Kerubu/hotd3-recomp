@@ -103,6 +103,7 @@ GuestThread* find_by_kthread(u32 kt) {
 void thread_main(GuestThread* t) {
     t_self = t;
     sched::set_priority_source(&t->priority);
+    sched::set_thread_tag(t->kthread);
     sched::gil_acquire();  // parks here while created suspended (acquire hook)
     _mm_setcsr(0x1F80);  // host MXCSR = guest reset value
 

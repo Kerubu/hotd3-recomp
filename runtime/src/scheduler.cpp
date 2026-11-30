@@ -177,8 +177,26 @@ void set_acquire_hook(void (*hook)()) { g_hook = hook; }
 
 // Hand the lock to the highest-priority waiter (FIFO among equals), or free it.
 // The longest guest wait or sleep since the last take_max_wait (stutter diagnostics).
+namespace {
+struct ThreadStats {
+    uint32_t tag = 0;
+    std::atomic<uint64_t> run_ns{0}, wait_ns{0}, sleep_ns{0};
+    std::atomic<uint32_t> waits{0}, sleeps{0}, timeouts{0};
+};
+std::mutex g_tstats_m;
+std::vector<ThreadStats*> g_tstats;  // (never freed: a few dozen threads at most)
+std::atomic<int64_t> g_tstats_since{0};  // steady_clock ns of the last report
+thread_local ThreadStats* t_stats = nullptr;
+int64_t steady_ns() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
+}  // namespace
 namespace { std::mutex g_wait_m; WaitInfo g_max_wait; }
 void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out) {
+    if (t_stats) {  // (only the part since the last report)
+        const int64_t now = steady_ns(), since = g_tstats_since.load(std::memory_order_relaxed);
+        const uint64_t part = uint64_t(std::max<int64_t>(0, now - std::max<int64_t>(now - int64_t(ns), since)));
+        if (kind < 0) { t_stats->sleep_ns += part; ++t_stats->sleeps; }
+        else { t_stats->wait_ns += part; ++t_stats->waits; if (timed_out) ++t_stats->timeouts; }
+    }
     std::lock_guard lk(g_wait_m);
     if (ns > g_max_wait.ns) g_max_wait = WaitInfo{ns, kind, timeout_ms, timed_out, my_priority()};
 }
@@ -190,6 +208,26 @@ WaitInfo take_max_wait() {
 }
 
 std::atomic<uint64_t> g_total_hold_ns{0};
+void set_thread_tag(uint32_t tag) {
+    std::lock_guard lk(g_tstats_m);
+    if (!t_stats) { t_stats = new ThreadStats; g_tstats.push_back(t_stats); }
+    t_stats->tag = tag;
+}
+std::string take_thread_report() {
+    std::lock_guard lk(g_tstats_m);
+    g_tstats_since.store(steady_ns());
+    std::string r;
+    for (ThreadStats* t : g_tstats) {
+        const uint64_t run = t->run_ns.exchange(0), wait = t->wait_ns.exchange(0), sl = t->sleep_ns.exchange(0);
+        const uint32_t nw = t->waits.exchange(0), ns = t->sleeps.exchange(0), nt = t->timeouts.exchange(0);
+        if (run < 2'000'000 && wait < 20'000'000 && sl < 20'000'000) continue;
+        char b[200];
+        std::snprintf(b, sizeof b, " | %08x ran %.0f, waited %.0f (%u, %u timed out), slept %.0f (%u)", t->tag, double(run) / 1e6,
+                      double(wait) / 1e6, nw, nt, double(sl) / 1e6, ns);
+        r += b;
+    }
+    return r;
+}
 uint64_t take_total_hold() { return g_total_hold_ns.exchange(0); }
 int guest_priority() { return my_priority(); }
 
@@ -206,6 +244,7 @@ void gil_release() {
         const uint64_t held = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - t_acquired).count());
         g_total_hold_ns.fetch_add(held, std::memory_order_relaxed);
+        if (t_stats) t_stats->run_ns.fetch_add(held, std::memory_order_relaxed);
         if (held > g_max_hold_ns.load(std::memory_order_relaxed)) {
             g_max_hold_ns.store(held, std::memory_order_relaxed);
             g_max_hold_prio.store(my_priority(), std::memory_order_relaxed);
