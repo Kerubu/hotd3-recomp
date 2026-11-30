@@ -110,8 +110,6 @@ void thread_main(GuestThread* t) {
     Cpu c{};
     c.fs_base = t->kpcr;
     c.esp = (t->stack_hi - 16) & ~15u;
-    sched::set_thread_esp(&c.esp);
-    struct EspGuard { ~EspGuard() { sched::set_thread_esp(nullptr); } } esp_guard;
     u32 status = 0;
     try {
         if (t->system_routine) {

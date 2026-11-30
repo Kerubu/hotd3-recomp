@@ -20,10 +20,19 @@
 #include <vector>
 
 #include "hotd3/recomp.h"
+#include "hotd3/memory.h"
 
 namespace hotd3 {
 
 std::atomic<bool> g_yield_request{false};
+// g_yield_request also asks the running guest thread for a sample of where it is (stutter report);
+// g_real_yield says a yield is really wanted.
+std::atomic<bool> g_real_yield{false};
+std::atomic<bool> g_sample_request{false};
+static void request_yield() {
+    g_real_yield.store(true, std::memory_order_relaxed);
+    g_yield_request.store(true, std::memory_order_relaxed);
+}
 
 namespace sched {
 std::atomic<bool> g_pause_request{false};
@@ -121,7 +130,7 @@ void priority_changed() {
     std::lock_guard lk(g_m);
     update_best();
     if (g_owned && g_best_waiting.load(std::memory_order_relaxed) > g_owner_priority)
-        g_yield_request.store(true, std::memory_order_relaxed);
+        request_yield();
 }
 
 static void note_owner();
@@ -144,7 +153,7 @@ static void acquire_raw(bool front = false) {
     update_best();
     // A higher-priority thread became ready: ask the running one to yield at its next
     // back-edge instead of waiting for the time slice to end.
-    if (g_owned && prio > g_owner_priority) g_yield_request.store(true, std::memory_order_relaxed);
+    if (g_owned && prio > g_owner_priority) request_yield();
 #ifdef _WIN32
     lk.unlock();
     // A handoff that comes within a few microseconds needs no OS wake-up at all.
@@ -190,16 +199,15 @@ struct ThreadStats {
     uint64_t top_ns = 0; uint32_t top_obj = 0, top_caller = 0, top_caller2 = 0; int top_kind = 0;
     struct Site { uint32_t obj, c1, c2, c3; int kind; uint64_t ns; uint32_t n; };
     std::vector<Site> sites;  // where the time went since the last report
-    const uint32_t* esp = nullptr;  // the guest thread's Cpu::esp (sampled while it holds the lock)
     struct Sample { uint32_t a[3]; uint32_t n; };
-    std::vector<Sample> samples;  // (under m)
+    std::vector<Sample> samples;  // where it was running (under m)
     uint32_t nsamples = 0;
 };
 std::mutex g_tstats_m;
 std::vector<ThreadStats*> g_tstats;  // (never freed: a few dozen threads at most)
 std::atomic<int64_t> g_tstats_since{0};  // steady_clock ns of the last report
 thread_local ThreadStats* t_stats = nullptr;
-std::atomic<ThreadStats*> g_owner_stats{nullptr};  // the thread holding the lock (sampling)
+std::atomic<bool> g_owner_tagged{false};  // the thread holding the lock is a guest thread
 int64_t steady_ns() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
 }  // namespace
 namespace { std::mutex g_wait_m; WaitInfo g_max_wait; }
@@ -230,56 +238,53 @@ WaitInfo take_max_wait() {
     return w;
 }
 
-static void note_owner() { g_owner_stats.store(t_stats, std::memory_order_relaxed); }
+static void note_owner() { g_owner_tagged.store(t_stats != nullptr, std::memory_order_relaxed); }
 
-// A return address: the instruction before it is a call (E8 rel32, FF /2 with a ModRM of 2-7 bytes).
+// A return address: the instruction before it is a call (E8 rel32, or FF /2 with a ModRM of 2-7 bytes).
 static bool looks_like_return(uint32_t a) {
-    if (a < 0x00011006u || a >= 0x0016D000u) return false;
+    if (a < 0x00011008u || a >= 0x0016D000u) return false;
     if (rd<uint8_t>(a - 5) == 0xE8) return true;
-    for (int k = 2; k <= 7; ++k)
+    for (uint32_t k = 2; k <= 7; ++k)
         if (rd<uint8_t>(a - k) == 0xFF && ((rd<uint8_t>(a - k + 1) >> 3) & 7) == 2) return true;
     return false;
 }
-static void start_sampler() {
+// Every half millisecond, the running guest thread notes where it is at its next loop back-edge
+// (on its own thread: nothing reads another thread's state). HOTD3_SAMPLE=0: off.
+void start_sampler() {
     static std::once_flag once;
     std::call_once(once, [] {
         if (std::getenv("HOTD3_SAMPLE") && !std::strcmp(std::getenv("HOTD3_SAMPLE"), "0")) return;
         std::thread([] {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::microseconds(500));
-                ThreadStats* t = g_owner_stats.load(std::memory_order_relaxed);
-                uint32_t esp;
-                {
-                    std::lock_guard l(t->m);
-                    if (!t->esp) continue;
-                    esp = *reinterpret_cast<const volatile uint32_t*>(t->esp);
-                }
-                if (esp < 0x1000u || esp > 0x0FFFF000u) continue;
-                uint32_t a[3] = {0, 0, 0};
-                int n = 0;
-                for (uint32_t i = 0; i < 256 && n < 3; ++i) {
-                    const uint32_t v = rd<uint32_t>(esp + 4 * i);
-                    if (looks_like_return(v)) a[n++] = v;
-                }
-                std::lock_guard l(t->m);
-                ++t->nsamples;
-                bool found = false;
-                for (auto& sm : t->samples)
-                    if (sm.a[0] == a[0] && sm.a[1] == a[1] && sm.a[2] == a[2]) { ++sm.n; found = true; break; }
-                if (!found && t->samples.size() < 256) t->samples.push_back({{a[0], a[1], a[2]}, 1});
+                if (!g_owner_tagged.load(std::memory_order_relaxed)) continue;
+                g_sample_request.store(true, std::memory_order_relaxed);
+                g_yield_request.store(true, std::memory_order_relaxed);
             }
         }).detach();
     });
 }
-void set_thread_esp(const uint32_t* esp) {
-    start_sampler();
-    if (t_stats) { std::lock_guard l(t_stats->m); t_stats->esp = esp; }
+void take_sample(uint32_t esp) {
+    ThreadStats* t = t_stats;
+    if (!t || esp < 0x1000u || esp > mem::kRamSize - 1024u) return;
+    uint32_t a[3] = {0, 0, 0};
+    int n = 0;
+    for (uint32_t i = 0; i < 256 && n < 3; ++i) {
+        const uint32_t v = rd<uint32_t>(esp + 4 * i);
+        if (looks_like_return(v)) a[n++] = v;
+    }
+    std::lock_guard l(t->m);
+    ++t->nsamples;
+    for (auto& sm : t->samples)
+        if (sm.a[0] == a[0] && sm.a[1] == a[1] && sm.a[2] == a[2]) { ++sm.n; return; }
+    if (t->samples.size() < 256) t->samples.push_back({{a[0], a[1], a[2]}, 1});
 }
 
 std::atomic<uint64_t> g_total_hold_ns{0};
 void set_thread_tag(uint32_t tag) {
     std::lock_guard lk(g_tstats_m);
     if (!t_stats) { t_stats = new ThreadStats; g_tstats.push_back(t_stats); }
+    start_sampler();
     t_stats->tag = tag;
 }
 std::string take_thread_report() {
@@ -348,7 +353,6 @@ void gil_release() {
             g_max_hold_ns.store(held, std::memory_order_relaxed);
             g_max_hold_prio.store(my_priority(), std::memory_order_relaxed);
         }
-        g_owner_stats.store(nullptr, std::memory_order_relaxed);
         std::lock_guard lk(g_m);
         if (g_trace) {
             HoldStat& h = g_hold[t_priority];
@@ -416,7 +420,7 @@ void start_preemption() {
                 if (g_best_waiting.load(std::memory_order_relaxed) == INT_MIN) continue;
                 const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
                 if (now - g_owner_since.load(std::memory_order_relaxed) >= slice_ns)
-                    g_yield_request.store(true, std::memory_order_relaxed);
+                    request_yield();
             }
         }).detach();
     });
@@ -464,7 +468,13 @@ void yield_point(Cpu& c) {
         sched::g_refused_irql.fetch_add(1, std::memory_order_relaxed);
         return;
     }
+    if (g_sample_request.exchange(false, std::memory_order_relaxed)) sched::take_sample(c.esp);
     g_yield_request.store(false, std::memory_order_relaxed);
+    if (!g_real_yield.exchange(false, std::memory_order_relaxed)) {
+        // (only a sample was asked for; a real request that came in meanwhile stays pending)
+        if (g_real_yield.load(std::memory_order_relaxed)) g_yield_request.store(true, std::memory_order_relaxed);
+        if (!sched::g_pause_request.load(std::memory_order_relaxed)) return;
+    }
     if (sched::g_pause_request.load(std::memory_order_relaxed)) {  // the pause menu: park (acquire hook)
         sched::gil_release();
         sched::gil_acquire();
