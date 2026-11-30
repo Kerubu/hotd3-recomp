@@ -6,3 +6,4 @@
 # "replace 0x...": the runtime does the whole function natively (hooks.cpp guest_replace).
 replace 0x000f9530  # byte-by-byte copy (dst, src, n): the loader's decompression; slow when recompiled
 replace 0x000f9560  # dword copy (dst, src, n bytes)
+replace 0x00104bf0  # wait for the next frame: not inside the main thread's file-load loop at 0xB0460

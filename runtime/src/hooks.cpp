@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <atomic>
 #include <cstdio>
 #include <cmath>
@@ -29,6 +30,8 @@
 #include <vector>
 
 #include "log.h"
+#include "platform.h"
+#include "scheduler.h"
 #include "hotd3/helpers.h"
 #include "hotd3/recomp.h"
 #include "hotd3/memory.h"
@@ -201,6 +204,23 @@ void per_vblank() {
 // and froze the game over screen. Same results as the game's code: registers, overlap and all.
 // HOTD3_NATIVE_COPY=0: off.
 bool guest_replace(Cpu& c, uint32_t entry) {
+    if (entry == 0x00104bf0) {
+        // fn_00104BF0(0) waits for the game's next frame. The main thread's load loop at 0xB0460
+        // (start a sound library file read, then: poll it, run the library's server, wait a frame,
+        // until it's read) shows nothing new meanwhile: each read step cost a whole frame and the game
+        // over screen froze 50 ms for one load. There the wait is 1 ms (the frame counter is reset
+        // as the game's own wait does). HOTD3_FAST_LOAD=0: off.
+        static const bool fast = !(std::getenv("HOTD3_FAST_LOAD") && !std::strcmp(std::getenv("HOTD3_FAST_LOAD"), "0"));
+        if (!fast || rd<uint32_t>(c.esp) != 0x000b047au || rd<uint32_t>(c.esp + 4) != 0) return false;
+        {
+            sched::Unlocked unlocked;
+            platform::sleep_for(std::chrono::milliseconds(1));
+        }
+        wr<uint32_t>(0x004B2F08u, 0);
+        c.eax = (c.eax & 0xFFFFFF00u) | 1u;
+        c.esp += 4;
+        return true;
+    }
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;
     const uint32_t dst = rd<uint32_t>(c.esp + 4), src = rd<uint32_t>(c.esp + 8), n = rd<uint32_t>(c.esp + 12);
