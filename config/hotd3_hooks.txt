@@ -12,3 +12,4 @@ replace 0x00104bf0  # wait for the next frame: not inside the main thread's file
 0x000c75e0  # (load trace) ADX server
 0x0007a480  # (load trace) loader worker: one pass over its jobs
 0x00117d10  # (load trace) decompress
+replace 0x00119070  # inflate (dst, dst size, src, src size): the loader's decompression, done natively (checked)

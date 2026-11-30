@@ -17,6 +17,7 @@
 //   - outputs (io/outputs.h): ammo, life, recoil pulse per shot, damage.
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
 #include <SDL3/SDL.h>
+#include <miniz.h>
 
 #include <algorithm>
 #include <chrono>
@@ -205,7 +206,55 @@ void per_vblank() {
 // which recompiled (a memory access and a loop check per byte) took tens of milliseconds a load
 // and froze the game over screen. Same results as the game's code: registers, overlap and all.
 // HOTD3_NATIVE_COPY=0: off.
+// fn_00119070(dst, dst_size, src, src_size): the loader's one-shot inflate (raw deflate, Mark Adler's
+// inflate.c: all state on its stack, output through a flush that fails past dst_size). Recompiled it
+// took 30-50 ms a load (the game over screen's remaining freeze); done natively here with miniz.
+// The first calls run both ways and compare (any difference: native off for the session, logged);
+// a stream miniz can't decode, or that doesn't fit, runs the game's code. HOTD3_NATIVE_INFLATE=0: off.
+static thread_local bool t_inflate_bypass = false;
+static bool native_inflate(Cpu& c) {
+    static const bool on = !(std::getenv("HOTD3_NATIVE_INFLATE") && !std::strcmp(std::getenv("HOTD3_NATIVE_INFLATE"), "0"));
+    static std::atomic<int> verified{0};
+    static std::atomic<bool> broken{false};
+    constexpr int kVerify = 24;
+    if (t_inflate_bypass || !on || broken.load()) return false;
+    const uint32_t dst = rd<uint32_t>(c.esp + 4), dst_size = rd<uint32_t>(c.esp + 8);
+    const uint32_t src = rd<uint32_t>(c.esp + 12), src_size = rd<uint32_t>(c.esp + 16);
+    if (uint64_t(dst) + dst_size > mem::kRamSize || uint64_t(src) + src_size > mem::kRamSize) return false;
+    std::vector<uint8_t> out(dst_size);
+    size_t n = dst_size ? tinfl_decompress_mem_to_mem(out.data(), dst_size, host_ptr(src), src_size, 0) : 0;
+    if (dst_size && n == TINFL_DECOMPRESS_MEM_TO_MEM_FAILED)  // (in case it has a zlib header after all)
+        n = tinfl_decompress_mem_to_mem(out.data(), dst_size, host_ptr(src), src_size, TINFL_FLAG_PARSE_ZLIB_HEADER);
+    const bool ok = dst_size && n != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED;
+    GuestFunc game = lookup_function(0x00119070);
+    auto run_game = [&] { t_inflate_bypass = true; game(c); t_inflate_bypass = false; };  // (does its own ret)
+    if (verified.load() < kVerify) {
+        std::vector<uint8_t> before(host_ptr(dst), host_ptr(dst) + dst_size);
+        run_game();
+        if (!ok) {  // (nothing to compare: the game's result stands)
+            static std::atomic<int> logged{0};
+            if (logged++ < 3) std::fprintf(stderr, "[inflate] miniz couldn't decode a stream the game's code returned %u for\n", c.eax);
+            return true;
+        }
+        const bool same = c.eax == 0 && std::memcmp(host_ptr(dst), out.data(), n) == 0 &&
+                          std::memcmp(host_ptr(dst) + n, before.data() + n, dst_size - n) == 0;
+        if (!same) {
+            broken = true;
+            std::fprintf(stderr, "[inflate] native result differs (game returned %u, %u of %u bytes): native inflate off\n", c.eax, unsigned(n), dst_size);
+        } else if (++verified == kVerify) {
+            std::fprintf(stderr, "[inflate] native inflate matched the game's %d times: native from now on\n", kVerify);
+        }
+        return true;
+    }
+    if (!ok) { run_game(); return true; }
+    std::memcpy(host_ptr(dst), out.data(), n);
+    c.eax = 0;
+    c.esp += 4;
+    return true;
+}
+
 bool guest_replace(Cpu& c, uint32_t entry) {
+    if (entry == 0x00119070) return native_inflate(c);
     if (entry == 0x00104bf0) {
         // fn_00104BF0(0) waits for the game's next frame. The main thread's load loop at 0xB0460
         // (start a sound library file read, then: poll it, run the library's server, wait a frame,
