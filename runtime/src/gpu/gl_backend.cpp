@@ -174,6 +174,12 @@ bool cutscene_zoom_on() {
     static const bool on = [] { const char* e = std::getenv("HOTD3_CUTSCENE_ZOOM"); return e && (!std::strcmp(e, "1") || !std::strcmp(e, "on")); }();
     return on && g_wide_k < 1.0;
 }
+// Cutscenes without borders (HOTD3_CUTSCENE_ZOOM=2): the letterbox bars aren't drawn and the picture isn't
+// zoomed -- the whole widened picture shows, including what the game draws behind the bars.
+bool cutscene_bars_hidden() {
+    static const bool on = [] { const char* e = std::getenv("HOTD3_CUTSCENE_ZOOM"); return e && !std::strcmp(e, "2"); }();
+    return (on && g_wide_k < 1.0) || cutscene_zoom_on();
+}
 u64 g_3d_epoch = ~0ull;  // last frame with a 3D draw (any target)
 std::atomic<bool> g_no_cull{false};   // F8 (developer)
 std::atomic<bool> g_no_atest{false};  // F7 (developer)
@@ -2252,9 +2258,30 @@ bool hidden_board_id(const DrawState& d) {
 
 // Zoomed cutscenes: the letterbox bars aren't drawn (the zoomed picture fills their place).
 bool hidden_bar(const DrawState& d) {
-    return cutscene_zoom_on() && d.surf.width == 640 && d.surf.height == 480 && (d.flat2d || d.full_screen_2d) && !d.textured() &&
+    return cutscene_bars_hidden() && d.surf.width == 640 && d.surf.height == 480 && (d.flat2d || d.full_screen_2d) && !d.textured() &&
            (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f &&
            (d.by0 <= 6.0f || d.by1 >= 474.0f);
+}
+
+// Subtitles off (HOTD3_SUBTITLES=0): the cutscenes' subtitle lines and their dark shadow box aren't drawn.
+// The lines are text-layer draws in the band above the bottom HUD (y about 360-412), the box is the w 0.5
+// layer; both only while a cutscene is up (letterbox bars or a movie this frame or the last two).
+bool hidden_subtitle(const DrawState& d) {
+    static const bool off = [] { const char* e = std::getenv("HOTD3_SUBTITLES"); return e && (!std::strcmp(e, "0") || !std::strcmp(e, "off")); }();
+    if (!off || !d.flat2d || d.surf.width != 640 || d.surf.height != 480 || g_cutscene_epoch == ~0ull || g_epoch > g_cutscene_epoch + 2) return false;
+    if (std::fabs(d.bw0 - 0.5f) < 1e-5f && d.by0 >= 300.0f) return true;  // the shadow box
+    // (Under 418: PRESS START / INSERT COIN, on the 0.1001 layer, sit just below at y 412-432.)
+    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 340.0f && d.by1 <= 418.0f &&
+           d.bx0 >= 24.0f && d.bx1 <= 616.0f;
+}
+
+void trace_subt(const DrawState& d) {
+    if (static const bool tt = std::getenv("HOTD3_TRACE_SUBT") != nullptr; tt && d.surf.width == 640 && d.by0 >= 330.0f && d.by1 <= 440.0f && d.bx1 > d.bx0) {
+    static std::set<std::tuple<u64, int, int>> seen;
+    if (seen.insert({g_epoch / 20, int(d.bx0), int(d.by0)}).second && seen.size() < 20000)
+        std::fprintf(stderr, "[subt] epoch %llu flat %d box %.0f,%.0f-%.0f,%.0f w %g tex %016llx cut %llu\n", (unsigned long long)g_epoch, int(d.flat2d),
+                     d.bx0, d.by0, d.bx1, d.by1, d.bw0, (unsigned long long)g_draw_tex0_hash, (unsigned long long)g_cutscene_epoch);
+    }
 }
 
 void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
@@ -2314,7 +2341,8 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     ps.emplace(g_prof_prog);
     g_trace_path = "cpu";
     setup_draw(d, program_for(d));  // culled on the CPU: no face culling here
-    if (hidden_board_id(d) || hidden_bar(d)) return;
+    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d)) return;
+    trace_subt(d);
 
     ps.emplace(g_prof_vbo);
     // Vertices: screen space -> clip space (keeping w for perspective-correct interpolation)
@@ -2652,7 +2680,8 @@ bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& 
     if (!cs) return true;
     std::optional<ProfScope> ps;
     setup_draw(d, prog);
-    if (hidden_bar(d)) return true;
+    trace_subt(d);
+    if (hidden_bar(d) || hidden_subtitle(d)) return true;
     ps.emplace(g_prof_vbo);
 
     // Face culling on the GPU (NV2A meaning; the device maps it to its own orientation).

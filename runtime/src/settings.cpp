@@ -36,10 +36,14 @@ const std::vector<Option> kOptions = {
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
      {{"auto", "Match display"}, {"0", "4:3 (original)"}, {"16:9", "16:9"}, {"16:10", "16:10"}, {"21:9", "21:9"}}, "0"},  // 4:3 until HOTD3's widescreen hooks exist (hooks.cpp)
     {"cutscene_zoom", "HOTD3_CUTSCENE_ZOOM", "Display", "Cutscenes in widescreen",
-     "Zoomed: in widescreen, the cutscenes fill the screen with no black bars (the camera zooms in, and back out "
-     "as the bars would slide away when play resumes); character profiles go to the screen's corners. "
-     "Letterboxed: as the arcade, with the black bars.",
-     {{"0", "Letterboxed (arcade)"}, {"1", "Zoomed to fill"}}, "0"},
+     "On, with borders: the widened view with the arcade's black bars at the top and bottom. "
+     "On, without borders: the same widened view with the bars taken away, so the picture behind them shows. "
+     "Zoomed to fill: the camera zooms in to fill the screen (and back out as the bars would slide away when "
+     "play resumes); character profiles go to the screen's corners.",
+     {{"0", "On, with borders"}, {"2", "On, without borders"}, {"1", "Zoomed to fill"}}, "0"},
+    {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
+     "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",
