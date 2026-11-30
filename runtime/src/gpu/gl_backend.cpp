@@ -3067,9 +3067,48 @@ void publish(const ColorSurface& cs) {
     f = DisplayFrame{sl.tex, w, h, cs.desc.width, cs.desc.height, slot, fence, cs.bytes(), 0};
 }
 
+// Stutter log (always on): a frame that took much longer than 1/60 s is written to the log with the
+// time each renderer activity took in it, so a player's log shows where hitches happen and why.
+// (Shader building shows as "program", new or changed textures as "tex-decode+upload"; a slow frame
+// with little renderer time was spent in the game code or waiting on the window.)
+void log_slow_frame() {
+    static auto last = std::chrono::steady_clock::now();
+    static std::array<std::chrono::nanoseconds, 10> prev{};
+    static int logged = 0;
+    static u64 frames = 0;
+    Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down};
+    const auto now = std::chrono::steady_clock::now();
+    const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+    last = now;
+    ++frames;
+    std::array<double, 10> d{};
+    for (size_t i = 0; i < 10; ++i) {
+        d[i] = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
+        prev[i] = ps[i]->t;
+    }
+    // (Not the first frames, while everything starts up.)
+    if (frames < 120 || ms < 50.0 || logged >= 300) return;
+    ++logged;
+    std::string r;
+    double gpu = 0;
+    for (size_t i = 1; i < 10; ++i) {  // (draw-submit includes the others)
+        gpu += d[i];
+        if (d[i] >= 2.0) {
+            char b[64];
+            std::snprintf(b, sizeof b, " %s %.0f ms", ps[i]->name, d[i]);
+            r += b;
+        }
+    }
+    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s)%s\n", (unsigned long long)g_epoch, ms, d[0],
+                 r.empty() ? " nothing big" : r.c_str(), d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
+    if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
+}
+
 void flush() {
     static const bool report = std::getenv("HOTD3_FPS") != nullptr;
     static int frames = 0;
+    log_slow_frame();
     if (report && ++frames % 300 == 0) {
         std::string r = "[gl] per 300 frames:";
         for (Prof* p : {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash, &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down}) {
