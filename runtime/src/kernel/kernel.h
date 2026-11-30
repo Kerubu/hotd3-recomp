@@ -45,7 +45,9 @@ struct Registrar {
 void init();
 uint32_t data_export_addr(uint32_t ordinal);  // 0 if `ordinal` is a function
 uint32_t data_export_addr(const char* name);
-void call(Cpu& c, uint32_t ordinal);          // return address already pushed
+void call(Cpu& c, uint32_t ordinal);
+// The guest return address of the kernel call this thread is in (stutter log).
+uint32_t current_caller();          // return address already pushed
 const char* name(uint32_t ordinal);
 
 // Guest RAM reserved for kernel-side data exports (top 1 MiB below GPU instance memory).

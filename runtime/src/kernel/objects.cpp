@@ -126,6 +126,15 @@ static void satisfy(u32 obj, u32 thread) {
     }
 }
 
+// Stutter log: who last signalled each object (guest thread and where from; 0 = the host).
+struct LastSignal { u32 thread = 0, caller = 0; };
+std::unordered_map<u32, LastSignal> g_last_signal;  // under g_kmutex
+static void note_signal(u32 obj) {
+    if (g_last_signal.size() > 65536) g_last_signal.clear();
+    const u32 t = ps::current_kthread();
+    g_last_signal[obj] = LastSignal{t, t ? current_caller() : 0};
+}
+
 u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<s64> timeout) {
     using namespace std::chrono;
     const u32 me = ps::current_kthread();
@@ -206,7 +215,18 @@ u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<
 #endif
     }
     }
+    const LastSignal sig = *result < objs.size() ? g_last_signal[objs[*result]] : LastSignal{};
     lk.unlock();
+    {
+        const u64 waited_ms = u64(duration_cast<milliseconds>(steady_clock::now() - wait_t0).count());
+        // Stutter log: a wait long enough to show (not a thread idling for seconds), and what ended it.
+        if (waited_ms >= 40 && waited_ms < 3000 && *result != STATUS_TIMEOUT) {
+            const u32 o = objs[*result < objs.size() ? *result : 0];
+            std::fprintf(stderr, "[wait] thread %08x (priority %d, from %08x) waited %llu ms on %08x (type %u), set by %s %08x (from %08x)\n",
+                         me, sched::guest_priority(), current_caller(), (unsigned long long)waited_ms, o, unsigned(rd<u8>(o)),
+                         sig.thread ? "thread" : "the host", sig.thread, sig.caller);
+        }
+    }
     sched::note_wait(u64(duration_cast<nanoseconds>(steady_clock::now() - wait_t0).count()), rd<u8>(objs[0]),
                      timeout ? s64(duration_cast<milliseconds>(*deadline - wait_t0).count()) : -1, *result == STATUS_TIMEOUT);
     sched::gil_acquire();
@@ -219,6 +239,7 @@ s32 set_event(u32 ev) {
         std::lock_guard lk(g_kmutex);
         prev = rd<s32>(ev + kHdrSignal);
         wr<s32>(ev + kHdrSignal, 1);
+        note_signal(ev);
         // Setting a notification event releases every thread waiting on it right
         // now, even if one of them (or anyone) resets it before the others run.
         // D3D's BlockUntilVerticalBlank resets the vblank event inline and waits;
@@ -241,6 +262,7 @@ void signal_object(u32 obj, s32 state) {
     {
         std::lock_guard lk(g_kmutex);
         wr<s32>(obj + kHdrSignal, state);
+        note_signal(obj);
     }
     notify_waiters();
 }

@@ -1,3 +1,5 @@
+#include <chrono>
+#include <cstdio>
 // Rtl*: critical sections, strings, memory and time helpers.
 #include <cstdio>
 #include <cstdlib>
@@ -35,7 +37,12 @@ KEXPORT(RtlEnterCriticalSection) {
     } else if (rd<u32>(cs + kCsOwner) == me) {
         wr<s32>(cs + kCsRecursion, rd<s32>(cs + kCsRecursion) + 1);
     } else {
+        const u32 owner = rd<u32>(cs + kCsOwner);
+        const auto t0 = std::chrono::steady_clock::now();
         wait_for_objects({cs}, false, std::nullopt);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        if (ms >= 40 && ms < 3000)  // stutter log
+            std::fprintf(stderr, "[wait] critical section %08x (entered from %08x) was held by thread %08x: %lld ms\n", cs, rd<u32>(c.esp), owner, (long long)ms);
         wr<u32>(cs + kCsOwner, me);
         wr<s32>(cs + kCsRecursion, 1);
     }

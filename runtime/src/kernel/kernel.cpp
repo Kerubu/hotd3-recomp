@@ -124,6 +124,9 @@ const char* name(uint32_t ordinal) {
     return e ? e->name : "?";
 }
 
+thread_local uint32_t t_kcaller = 0;
+uint32_t current_caller() { return t_kcaller; }
+
 void call(Cpu& c, uint32_t ordinal) {
     const auto* e = find_export(ordinal);
     Handler h = ordinal < 512 ? g_handlers[ordinal] : nullptr;
@@ -138,6 +141,7 @@ void call(Cpu& c, uint32_t ordinal) {
         for (int i = 0; i < e->nargs; ++i) std::fprintf(stderr, "%s%08x", i ? ", " : "", a[unsigned(i)]);
         std::fprintf(stderr, ") from %08x\n", rd<u32>(c.esp));
     }
+    t_kcaller = rd<u32>(c.esp);
     const u32 ret = h(c, a);
     c.eax = ret;
     // Pop the return address, then stack arguments for callee-cleaned conventions.

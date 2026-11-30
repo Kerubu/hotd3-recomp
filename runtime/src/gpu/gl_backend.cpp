@@ -1407,7 +1407,7 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f) return 1;
     // The score (shown with the show-score option): a row of digits near the top corners, under
     // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
-    const bool score_row = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && g_epoch > g_cutscene_epoch + 2;
+    const bool score_row = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && y1 - y0 >= 12.0f && g_epoch > g_cutscene_epoch + 2;
     if (score_row && x1 <= 200.0f) return -1;
     if (score_row && x0 >= 440.0f) return 1;
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
@@ -1456,7 +1456,7 @@ void close_hotd3_hud_frame() {
         // A score digit goes by its own place: with a boss on screen its row touches the end of the
         // boss bar's frame and was grouped with it (so it stayed in the middle).
         const TriBox& b = bx[i];
-        if (!zone && b.y0 >= 40.0f && b.y1 <= 72.0f && b.y1 - b.y0 <= 26.0f && b.x1 - b.x0 <= 24.0f && g_epoch > g_cutscene_epoch + 2)
+        if (!zone && b.y0 >= 40.0f && b.y1 <= 72.0f && b.y1 - b.y0 <= 26.0f && b.y1 - b.y0 >= 12.0f && b.x1 - b.x0 <= 24.0f && g_epoch > g_cutscene_epoch + 2)
             zone = b.x1 <= 200.0f ? -1 : b.x0 >= 440.0f ? 1 : 0;
         g_hud_prev_side[box_key(bx[i])] = zone;
         if (g_hud_prev_list.size() < 4000) g_hud_prev_list.push_back({bx[i], zone});
@@ -1515,6 +1515,18 @@ bool hud_enabled(const DrawState& d) {
             h == 0x9ba77599b33c26ddull || h == 0xba8e75122d1e10a5ull)
             test_menu_epoch = g_epoch;
         if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch) return false;
+    }
+    // The route map between chapters (and after a game over) keeps everything where the game puts it: its
+    // "SKIP WITH THE START BUTTON" is cut into tiles (not the cutscenes' w 0.1001 text), whose 8-line lower
+    // slices went to the right edge as score digits, and the START marker's burst at the bottom left was
+    // split off to the left edge as player 1's lives. Known by that prompt's first tile (it blinks: the map
+    // counts for 2 seconds after it was last drawn).
+    {
+        static u64 route_map_epoch = ~0ull;
+        if (d.flat2d && std::fabs(d.bw0 - 0.1001f) >= 0.0008f && std::fabs(d.bx0 - 352.0f) <= 1.0f && std::fabs(d.by0 - 32.0f) <= 1.0f &&
+            std::fabs(d.bx1 - 416.0f) <= 1.0f && std::fabs(d.by1 - 48.0f) <= 1.0f)
+            route_map_epoch = g_epoch;
+        if (route_map_epoch != ~0ull && route_map_epoch + 120 >= g_epoch) return false;
     }
     if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) return false;
     // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about
@@ -3149,6 +3161,7 @@ void log_slow_frame() {
     int hold_prio = 0;
     sched::take_max_hold(hold, hold_prio);
     const sched::WaitInfo wait = sched::take_max_wait();
+    const double total_run_ms = double(sched::take_total_hold()) / 1e6;
     // (Not the first frames, while everything starts up.)
     if (frames < 120 || ms < 50.0 || logged >= 300) return;
     ++logged;
@@ -3168,8 +3181,8 @@ void log_slow_frame() {
     std::snprintf(wb, sizeof wb, "; longest guest %s %.0f ms (%s %d, timeout %lld ms%s, priority %d)", wait.kind < 0 ? "sleep" : "wait",
                   double(wait.ns) / 1e6, wait.kind < 0 ? "sleep" : "object type", wait.kind, (long long)wait.timeout_ms,
                   wait.timed_out ? ", timed out" : "", wait.priority);
-    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; longest guest run %.0f ms, priority %d%s)%s\n",
-                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, double(hold) / 1e6, hold_prio, wb,
+    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; guest ran %.0f ms in all, longest run %.0f ms, priority %d%s)%s\n",
+                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, total_run_ms, double(hold) / 1e6, hold_prio, wb,
                  d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
     if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
 }

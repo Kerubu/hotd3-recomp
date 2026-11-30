@@ -56,6 +56,10 @@ extern std::atomic<uint64_t> g_io_ns;
 struct WaitInfo { uint64_t ns = 0; int kind = 0; int64_t timeout_ms = -1; bool timed_out = false; int priority = 0; };
 void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out);
 WaitInfo take_max_wait();
+// The calling thread's guest priority (stutter log).
+int guest_priority();
+// Total guest-lock time held by all threads since the last call (ns).
+uint64_t take_total_hold();
 // The pause menu: while set, a running guest thread gives up the lock at its next loop back-edge
 // (yield_point), and the acquire hook parks it (kernel::ps::pause_threads).
 extern std::atomic<bool> g_pause_request;

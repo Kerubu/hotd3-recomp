@@ -189,6 +189,10 @@ WaitInfo take_max_wait() {
     return w;
 }
 
+std::atomic<uint64_t> g_total_hold_ns{0};
+uint64_t take_total_hold() { return g_total_hold_ns.exchange(0); }
+int guest_priority() { return my_priority(); }
+
 void take_max_hold(uint64_t& ns, int& priority) {
     ns = g_max_hold_ns.exchange(0);
     priority = g_max_hold_prio.load();
@@ -201,6 +205,7 @@ void gil_release() {
     {
         const uint64_t held = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - t_acquired).count());
+        g_total_hold_ns.fetch_add(held, std::memory_order_relaxed);
         if (held > g_max_hold_ns.load(std::memory_order_relaxed)) {
             g_max_hold_ns.store(held, std::memory_order_relaxed);
             g_max_hold_prio.store(my_priority(), std::memory_order_relaxed);
