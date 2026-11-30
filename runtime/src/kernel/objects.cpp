@@ -176,6 +176,7 @@ u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<
         ~Unblock() { for (u32 o : objs) if (--g_blocked[o] <= 0) g_blocked.erase(o); }
     };
 
+    const auto wait_t0 = steady_clock::now();
     sched::gil_release();
     std::optional<u32> result;
     {
@@ -206,6 +207,8 @@ u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<
     }
     }
     lk.unlock();
+    sched::note_wait(u64(duration_cast<nanoseconds>(steady_clock::now() - wait_t0).count()), rd<u8>(objs[0]),
+                     timeout ? s64(duration_cast<milliseconds>(*deadline - wait_t0).count()) : -1, *result == STATUS_TIMEOUT);
     sched::gil_acquire();
     return *result;
 }

@@ -282,7 +282,10 @@ KEXPORT(KeDelayExecutionThread) {
         return STATUS_SUCCESS;
     }
     sched::Unlocked unlocked;
+    const auto t0 = std::chrono::steady_clock::now();
     platform::sleep_for(std::chrono::nanoseconds(rel * 100));
+    sched::note_wait(u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), -1,
+                     rel / 10000, true);
     return STATUS_SUCCESS;
 }
 

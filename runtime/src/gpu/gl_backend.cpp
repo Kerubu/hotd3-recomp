@@ -3144,6 +3144,7 @@ void log_slow_frame() {
     u64 hold = 0;
     int hold_prio = 0;
     sched::take_max_hold(hold, hold_prio);
+    const sched::WaitInfo wait = sched::take_max_wait();
     // (Not the first frames, while everything starts up.)
     if (frames < 120 || ms < 50.0 || logged >= 300) return;
     ++logged;
@@ -3159,8 +3160,12 @@ void log_slow_frame() {
     }
     // Outside the renderer: the game's file reads (host time), and the longest single hold of the guest lock
     // (one guest thread running without a break: the game's own work, or a host call made under the lock).
-    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; longest guest run %.0f ms, priority %d)%s\n",
-                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, double(hold) / 1e6, hold_prio,
+    char wb[160];
+    std::snprintf(wb, sizeof wb, "; longest guest %s %.0f ms (%s %d, timeout %lld ms%s, priority %d)", wait.kind < 0 ? "sleep" : "wait",
+                  double(wait.ns) / 1e6, wait.kind < 0 ? "sleep" : "object type", wait.kind, (long long)wait.timeout_ms,
+                  wait.timed_out ? ", timed out" : "", wait.priority);
+    std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; longest guest run %.0f ms, priority %d%s)%s\n",
+                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, double(hold) / 1e6, hold_prio, wb,
                  d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
     if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
 }

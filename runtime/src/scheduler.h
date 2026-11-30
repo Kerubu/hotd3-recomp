@@ -51,6 +51,11 @@ void take_handoff_stats(double& avg_us, double& max_us, unsigned long long& coun
 // the holder's priority; and cumulative host file-read time.
 void take_max_hold(uint64_t& ns, int& priority);
 extern std::atomic<uint64_t> g_io_ns;
+// The longest single guest wait (on a kernel object) or sleep: kind is the object's type byte, or -1
+// for a sleep; timeout_ms -1 for none.
+struct WaitInfo { uint64_t ns = 0; int kind = 0; int64_t timeout_ms = -1; bool timed_out = false; int priority = 0; };
+void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out);
+WaitInfo take_max_wait();
 // The pause menu: while set, a running guest thread gives up the lock at its next loop back-edge
 // (yield_point), and the acquire hook parks it (kernel::ps::pause_threads).
 extern std::atomic<bool> g_pause_request;

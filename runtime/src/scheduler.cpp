@@ -176,6 +176,19 @@ void yield_preempted() {
 void set_acquire_hook(void (*hook)()) { g_hook = hook; }
 
 // Hand the lock to the highest-priority waiter (FIFO among equals), or free it.
+// The longest guest wait or sleep since the last take_max_wait (stutter diagnostics).
+namespace { std::mutex g_wait_m; WaitInfo g_max_wait; }
+void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out) {
+    std::lock_guard lk(g_wait_m);
+    if (ns > g_max_wait.ns) g_max_wait = WaitInfo{ns, kind, timeout_ms, timed_out, my_priority()};
+}
+WaitInfo take_max_wait() {
+    std::lock_guard lk(g_wait_m);
+    const WaitInfo w = g_max_wait;
+    g_max_wait = WaitInfo{};
+    return w;
+}
+
 void take_max_hold(uint64_t& ns, int& priority) {
     ns = g_max_hold_ns.exchange(0);
     priority = g_max_hold_prio.load();
