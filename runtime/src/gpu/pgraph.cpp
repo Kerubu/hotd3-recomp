@@ -1244,6 +1244,15 @@ DrawState make_draw_state() {
         d.poly_offset_scale = kf(0x384);
         d.poly_offset_bias = kf(0x388);
     }
+    d.w_buffer = (k(0x290) & 0x10000) != 0 && d.surf.zeta_fmt != 0 && !std::getenv("HOTD3_NO_WBUFFER");
+    if (static const bool tz = std::getenv("HOTD3_TRACE_ZFMT") != nullptr; tz) {
+        static std::set<std::pair<u32, u32>> seen;
+        static int n = 0;
+        if (n < 400 && (k(0x290) & 0x10000) && ++n % 20 == 0)
+            std::fprintf(stderr, "[zfmt] wbuf draw zclip %g..%g depth_test %d write %d func %x\n", kf(0x394), kf(0x398), int(d.depth_test), int(d.depth_write), k(0x354));
+        if (seen.insert({k(0x290), d.surf.zeta_fmt}).second)
+            std::fprintf(stderr, "[zfmt] control0 %08x zeta_fmt %u\n", k(0x290), d.surf.zeta_fmt);
+    }
     return d;
 }
 

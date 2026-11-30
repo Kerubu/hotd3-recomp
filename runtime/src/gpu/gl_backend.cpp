@@ -718,6 +718,7 @@ const char* const kDrawBlock = R"(layout(std140, binding = 0) uniform Draw {
     float uWideShift;       // 1: HUD pieces move out (per-vertex side in hudSide[])
     int uHudBase;           // hudSide index = vertex index - uHudBase
     float uPointScale;      // render scale for point sizes a vertex program writes (oPts)
+    float uDepthSlope;      // w-buffered draws: polygon offset's slope factor (uClipX.z: 1/depth max, .w: offset)
 };
 )";
 const char* const kVsCommon = R"(layout(std430, binding = 3) readonly buffer HudSides { float hudSide[]; };
@@ -835,7 +836,8 @@ ShaderKey make_key(const DrawState& d) {
                                      (argb(d.tex[i].border)[0] > 0.5f ? 0x400000u : 0u) |
                                      (argb(d.tex[i].border)[3] > 0.5f ? 0x800000u : 0u)
                                : 0u));
-    k.words.push_back(d.comb.stages | (d.comb.mux_msb ? 0x100u : 0u) | (d.alpha_test ? 0x1000u | (d.alpha_func << 16) : 0u));
+    k.words.push_back(d.comb.stages | (d.comb.mux_msb ? 0x100u : 0u) | (d.alpha_test ? 0x1000u | (d.alpha_func << 16) : 0u) |
+                      (d.w_buffer ? 0x40000000u : 0u));
     for (u32 s = 0; s < d.comb.stages; ++s) {
         k.words.push_back(d.comb.st[s].ci);
         k.words.push_back(d.comb.st[s].ai);
@@ -1027,7 +1029,16 @@ void main() {
         s += "    { float a = floor(clamp(outc.a, 0.0, 1.0) * 255.0 + 0.5) / 255.0; if (!(" +
              std::string(ops[d.alpha_func & 7]) + ")) discard; }\n";
     }
-    s += "    fragColor = clamp(outc, 0.0, 1.0);\n}\n";
+    s += "    fragColor = clamp(outc, 0.0, 1.0);\n";
+    // W-buffer: the depth is the pixel's w (1 / gl_FragCoord.w: clip w is the NV2A's w), in depth
+    // buffer units, with the polygon offset added here (the GPU's depth bias doesn't apply to it).
+    if (key.words[4] & 0x40000000u)
+        s += R"(    { float wz = 1.0 / gl_FragCoord.w;
+      float sl = max(abs(dFdx(wz)), abs(dFdy(wz)));
+      wz = wz > 0.0 ? wz + uClipX.w + uDepthSlope * sl : 1e30;
+      gl_FragDepth = clamp(floor(wz) * uClipX.z, 0.0, 1.0); }
+)";
+    s += "}\n";
     return s;
 }
 
@@ -1054,7 +1065,7 @@ struct DrawUbo {
     float wide_shift;
     int32_t hud_base;
     float point_scale;
-    float pad;
+    float depth_slope;
 };
 static_assert(sizeof(DrawUbo) == 528, "std140 layout of Draw");
 DrawUbo g_draw_ubo;  // filled by setup_draw; hud_base completed by the draw
@@ -1151,7 +1162,7 @@ bool hud_texture(u64 content) {
 // in a single zone, so text crossing a zone border stays whole. Elements are grouped at
 // the end of each frame and the result is used for the next (HUD and text are static);
 // a piece not seen in the last frame uses its own zone test meanwhile.
-struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; };
+struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; };  // text: on the text layer (w 0.1001)
 int zone_side(float x0, float y0, float x1, float y1);
 // Centred HUD areas (box, last frame seen): see close_hud_frame.
 std::vector<std::pair<TriBox, u64>> g_hud_center;
@@ -1352,7 +1363,7 @@ RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started fallin
 
 // The HUD zone a 2D element (its bounds, 640x480) lies in: -1 left, 1 right, 0 none. strict: a single
 // draw not grouped yet (perhaps one letter of a centred text): only well away from the middle.
-int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
+int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool text_layer = true) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
     // (The shells are 3D models, moved by hud_enabled; flat pieces in their columns are other
     // things: ranking rows, attract-screen picture tiles, subtitles' ends.)
@@ -1363,7 +1374,9 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false) {
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
-    if (!strict && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2) return 1;
+    // Text layer only: boss fights with letterbox bars count as cutscenes, and the right end of the
+    // boss bar's frame (on the HUD layer) went off to the right on its own.
+    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f && g_epoch <= g_cutscene_epoch + 2) return 1;
     // The score (shown with the show-score option): a row of digits near the top corners, under
     // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
     const bool score_row = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && g_epoch > g_cutscene_epoch + 2;
@@ -1403,12 +1416,13 @@ void close_hotd3_hud_frame() {
         TriBox& e = el[size_t(find(int(i)))];
         e.x0 = std::min(e.x0, bx[i].x0); e.y0 = std::min(e.y0, bx[i].y0);
         e.x1 = std::max(e.x1, bx[i].x1); e.y1 = std::max(e.y1, bx[i].y1);
+        e.text = e.text || bx[i].text;
     }
     if (g_hud_prev_side.size() > 50000) g_hud_prev_side.clear();
     g_hud_prev_list.clear();
     for (size_t i = 0; i < n; ++i) {
         const TriBox& e = el[size_t(find(int(i)))];
-        int zone = hud_zone(e.x0, e.y0, e.x1, e.y1);
+        int zone = hud_zone(e.x0, e.y0, e.x1, e.y1, false, e.text);
         // A score digit goes by its own place: with a boss on screen its row touches the end of the
         // boss bar's frame and was grouped with it (so it stayed in the middle).
         const TriBox& b = bx[i];
@@ -1517,7 +1531,8 @@ bool hud_enabled(const DrawState& d) {
         close_hotd3_hud_frame();
         g_hud_frame = g_epoch;
     }
-    const TriBox box{d.bx0, d.by0, d.bx1, d.by1};
+    TriBox box{d.bx0, d.by0, d.bx1, d.by1};
+    box.text = std::fabs(d.bw0 - 0.1001f) < 0.0008f;
     if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
     const auto it = g_hud_prev_side.find(box_key(box));
     // Not seen last frame (a new prompt): only the unambiguous places.
@@ -1892,7 +1907,10 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     rs.depth_test = d.depth_test && !g_no_depth;  // F6 (developer): every draw passes
     rs.depth_func = u8(d.depth_func & 7);
     rs.depth_write = d.depth_write;
-    if (d.poly_offset) {
+    u.clip_x[2] = d.w_buffer ? 1.0f / (d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f) : 0.0f;
+    u.clip_x[3] = d.w_buffer && d.poly_offset ? d.poly_offset_bias : 0.0f;
+    u.depth_slope = d.w_buffer && d.poly_offset ? d.poly_offset_scale : 0.0f;
+    if (d.poly_offset && !d.w_buffer) {
         // NV2A bias is in units of the surface's depth format; the GPU buffer is always 24-bit.
         rs.poly_offset = true;
         rs.poly_offset_scale = d.poly_offset_scale;
@@ -2127,6 +2145,12 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
         }
         if (g_wide_k < 1.0) d.classify_wide(flat, x0, x1, y0, y1);
         if (small) d.set_overlay2d(flat, x0, x1, y0, y1);
+    }
+    if (static const bool tz = std::getenv("HOTD3_TRACE_ZW") != nullptr; tz && !tris.empty()) {
+        static int n = 0;
+        float w0 = 1e30f, w1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+        for (const Vertex& v : tris) { w0 = std::min(w0, v.w); w1 = std::max(w1, v.w); z0 = std::min(z0, v.z); z1 = std::max(z1, v.z); }
+        if (n++ % 50 == 0 && n < 20000) std::fprintf(stderr, "[zw] w %g..%g z %g..%g\n", w0, w1, z0, z1);
     }
     if (d.samples_own_target()) d.own_target_bounds(tris.data(), tris.size());
     g_draw_tris.clear();

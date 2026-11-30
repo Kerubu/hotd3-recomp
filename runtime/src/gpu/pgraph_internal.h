@@ -171,6 +171,10 @@ struct DrawState {
     // Polygon offset (depth bias): enabled for this primitive type, slope scale, bias in depth-buffer units.
     bool poly_offset = false;
     float poly_offset_scale = 0, poly_offset_bias = 0;
+    // W-buffering (SET_CONTROL0 bit 16): the depth buffer holds each pixel's w (perspective-correct),
+    // not z/w. HOTD3's 3D scenes use it; their z/w sits within a hair of the far end, so as z/w
+    // overlapping surfaces (decals, elevator buttons, zombies' layers) fought and flickered.
+    bool w_buffer = false;
     // Draws that sample their own colour target (the sewer water's refraction): the part of
     // the target they can read, in guest pixels, so only that is copied first (a full copy
     // per draw is costly at high resolutions). fb_bounds false: unknown, copy it all.
