@@ -214,6 +214,9 @@ bool guest_replace(Cpu& c, uint32_t entry) {
         // as the game's own wait does). HOTD3_FAST_LOAD=0: off.
         static const bool fast = !(std::getenv("HOTD3_FAST_LOAD") && !std::strcmp(std::getenv("HOTD3_FAST_LOAD"), "0"));
         if (!fast || rd<uint32_t>(c.esp) != 0x000b047au || rd<uint32_t>(c.esp + 4) != 0) return false;
+        // (the game is waiting for a load: the sound library's servers run every 1 ms, objects.cpp)
+        kernel::g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000,
+                                         std::memory_order_relaxed);
         {
             sched::Unlocked unlocked;
             platform::sleep_for(std::chrono::milliseconds(1));
@@ -271,7 +274,7 @@ static void load_trace(Cpu& c, uint32_t entry) {
     static int64_t episode_start = 0, last_seen = 0;
     static int lines = 0;
     const int64_t until = kernel::g_loading_until_ns.load(std::memory_order_relaxed);
-    if (now >= until) return;
+    if (now >= until || entry == 0x0007a480) return;
     if (now - last_seen > 100'000'000) { episode_start = now; lines = 0; }
     last_seen = now;
     if (++lines > 120) return;

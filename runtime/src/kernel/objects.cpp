@@ -424,9 +424,7 @@ static int loader_poll(Cpu& c) {
     // screen froze 50 ms and more for it. While the game waits for its loads, they run every 1 ms.
     // HOTD3_FAST_ADX=0: off.
     static const bool fast_adx = !(std::getenv("HOTD3_FAST_ADX") && !std::strcmp(std::getenv("HOTD3_FAST_ADX"), "0"));
-    if (fast_adx && (site == 0x000BE805u || site == 0x000BEC35u) &&
-        std::chrono::steady_clock::now().time_since_epoch().count() < g_loading_until_ns.load(std::memory_order_relaxed))
-        return 3;
+    if (fast_adx && (site == 0x000BE805u || site == 0x000BEC35u)) return 3;
     return site == 0x0007AF54u ? 2 : 0;
 }
 KEXPORT(KeWaitForSingleObject) {
@@ -436,9 +434,19 @@ KEXPORT(KeWaitForSingleObject) {
             std::this_thread::yield();
             sched::gil_acquire();
         } else if (p == 3) {
-            sched::gil_release();
-            platform::sleep_for(std::chrono::milliseconds(1));
-            sched::gil_acquire();
+            // (in 1 ms slices: a load that starts while this thread waits wakes it within 1 ms, not
+            // at the next refresh)
+            auto loading = [] { return std::chrono::steady_clock::now().time_since_epoch().count() < g_loading_until_ns.load(std::memory_order_relaxed); };
+            for (;;) {
+                if (loading()) {
+                    sched::gil_release();
+                    platform::sleep_for(std::chrono::milliseconds(1));
+                    sched::gil_acquire();
+                    return STATUS_SUCCESS;
+                }
+                const u32 st = wait_for_objects({a[0]}, false, s64(-10000));
+                if (st != STATUS_TIMEOUT) return st;
+            }
         }
         return STATUS_SUCCESS;
     }
