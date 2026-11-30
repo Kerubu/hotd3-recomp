@@ -141,9 +141,57 @@ void make_x(const Source& s, Source& x) {
         if (r > r0 && r < lim) { inner += r0; thick += r - r0; ++n; }
     }
     if (!n || !cn) return;
+    const uint8_t col[3] = {uint8_t(cr / cn), uint8_t(cg / cn), uint8_t(cb / cn)};
+    // A picture of the reload mark (white, as the home versions keep it: tinted in the player's
+    // colour), if one is set or sits in work/hdd: scaled to the gun mark's size.
+    {
+        const char* e = std::getenv("HOTD3_CROSSHAIR_RELOAD_IMAGE");
+        const std::string path = e && *e ? e : "work/hdd/crosshair_reload.png";
+        int iw = 0, ih = 0, in = 0;
+        if (stbi_uc* img = stbi_load(path.c_str(), &iw, &ih, &in, 4)) {
+            // The picture's ring, measured the same way (going right from the centre: the X's crossing,
+            // a gap, the ring): scaled so its ring is the gun mark's ring, centred on it.
+            int pr = 0;
+            {
+                auto pa = [&](int px, int py) { return img[(size_t(py) * size_t(iw) + size_t(px)) * 4 + 3]; };
+                const int pcx = iw / 2, pcy = ih / 2, lim = iw - pcx - 1;
+                int r = 0;
+                while (r < lim && pa(pcx + r, pcy) >= 128) ++r;
+                while (r < lim && pa(pcx + r, pcy) < 128) ++r;
+                while (r < lim && pa(pcx + r, pcy) >= 128) ++r;
+                pr = r;
+            }
+            const double ring = double(inner) / n + double(thick) / n;  // the gun mark's ring's outer edge
+            const double k = pr > 2 ? ring / pr : double(w) / iw;
+            if (iw > 0 && ih > 0) {
+                for (int py = 0; py < h; ++py)
+                    for (int px = 0; px < w; ++px) {
+                        // bilinear, alpha-weighted
+                        const double fx = (px + 0.5 - w / 2.0) / k + iw / 2.0 - 0.5, fy = (py + 0.5 - h / 2.0) / k + ih / 2.0 - 0.5;
+                        const int x0 = int(std::floor(fx)), y0 = int(std::floor(fy));
+                        const double tx = fx - x0, ty = fy - y0;
+                        double acc[4] = {0, 0, 0, 0};
+                        for (int j = 0; j < 2; ++j)
+                            for (int i = 0; i < 2; ++i) {
+                                const int sx = std::clamp(x0 + i, 0, iw - 1), sy = std::clamp(y0 + j, 0, ih - 1);
+                                const stbi_uc* q = img + (size_t(sy) * size_t(iw) + size_t(sx)) * 4;
+                                const double wt = (i ? tx : 1 - tx) * (j ? ty : 1 - ty) * q[3] / 255.0;
+                                acc[0] += q[0] * wt; acc[1] += q[1] * wt; acc[2] += q[2] * wt; acc[3] += wt;
+                            }
+                        uint8_t* o = &x.rgba[(size_t(py) * size_t(w) + size_t(px)) * 4];
+                        o[3] = uint8_t(std::clamp(acc[3] * 255.0 + 0.5, 0.0, 255.0));
+                        for (int c = 0; c < 3; ++c)
+                            o[c] = acc[3] > 0 ? uint8_t(std::clamp(acc[c] / acc[3] * col[c] / 255.0 + 0.5, 0.0, 255.0)) : 0;
+                    }
+                stbi_image_free(img);
+                std::fprintf(stderr, "[crosshair] reload mark from a picture (%dx%d)\n", iw, ih);
+                return;
+            }
+            stbi_image_free(img);
+        }
+    }
     inner /= n;
     thick = std::max(2, thick / n);
-    const uint8_t col[3] = {uint8_t(cr / cn), uint8_t(cg / cn), uint8_t(cb / cn)};
     // Take out the dot: everything well inside the ring.
     const double hole = inner - thick * 0.25;
     for (int py = 0; py < h; ++py)
