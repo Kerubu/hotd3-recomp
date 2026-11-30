@@ -1514,15 +1514,16 @@ bool hud_enabled(const DrawState& d) {
     }
     // The Test Menu (its own font, and the gun adjustment's targets) keeps everything where the game puts it:
     // the gun adjustment's right-hand target sits in the bottom band and went out to the right edge.
+    // (Neither of the next two holds the PRESS START / FREE PLAY prompts low in the bottom band, on the
+    // w 0.1001 text layer: the screens before the SEGA logo draw one of the Test Menu's textures, and the
+    // rankings come straight after the route map, so the prompts stayed 4:3 there for a while.)
+    const bool prompt = std::fabs(d.bw0 - 0.1001f) < 0.0008f && d.by0 >= 400.0f && d.by1 >= 425.0f && d.bx1 - d.bx0 <= 200.0f;
     {
         static u64 test_menu_epoch = ~0ull;
         const u64 h = g_draw_tex0_hash;
         if (h == 0x05d1720c83028dc6ull || h == 0x2092f564a87194c8ull || h == 0x2d26fd6665364fd2ull ||
             h == 0x9ba77599b33c26ddull || h == 0xba8e75122d1e10a5ull)
             test_menu_epoch = g_epoch;
-        // (Not the PRESS START / FREE PLAY prompts low in the bottom band, on the w 0.1001 text layer: the
-        // screens before the SEGA logo also draw one of these textures, and the prompts stayed 4:3 there.)
-        const bool prompt = std::fabs(d.bw0 - 0.1001f) < 0.0008f && d.by0 >= 400.0f && d.by1 >= 425.0f && d.bx1 - d.bx0 <= 200.0f;
         if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch && !prompt) HUD_NO;
     }
     // The route map between chapters (and after a game over) keeps everything where the game puts it: its
@@ -1535,7 +1536,7 @@ bool hud_enabled(const DrawState& d) {
         if (d.flat2d && std::fabs(d.bw0 - 0.1001f) >= 0.0008f && std::fabs(d.bx0 - 352.0f) <= 1.0f && std::fabs(d.by0 - 32.0f) <= 1.0f &&
             std::fabs(d.bx1 - 416.0f) <= 1.0f && std::fabs(d.by1 - 48.0f) <= 1.0f)
             route_map_epoch = g_epoch;
-        if (route_map_epoch != ~0ull && route_map_epoch + 120 >= g_epoch) HUD_NO;
+        if (route_map_epoch != ~0ull && route_map_epoch + 120 >= g_epoch && !prompt) HUD_NO;
     }
     if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) HUD_NO;
     // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about

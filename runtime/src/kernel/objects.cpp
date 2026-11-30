@@ -406,16 +406,16 @@ KEXPORT(NtReleaseMutant) {
 
 // Waits
 // KeWaitForSingleObject(PVOID Object, KWAIT_REASON, KPROCESSOR_MODE, BOOLEAN Alertable, PLARGE_INTEGER Timeout)
-// The game's loader polls (has a worker thread exited, has a load request finished) once per screen
-// refresh, through D3D's BlockUntilVerticalBlank (0x135C10, which waits here from 0x135C33): about a
-// dozen polls in a row at the game over screen, the game frozen for 200 ms meanwhile. The home versions
-// don't pause there. At those four loops only, the poll waits 1 ms instead of a whole refresh (each loop
-// gives up after 3000 polls: 3 s or more). HOTD3_FAST_POLL=0: off.
+// The game freezes for 100-200 ms at a time at the game over screen: the home versions don't. The
+// waits named in loader_poll below take 1 ms instead of a whole screen refresh. HOTD3_FAST_POLL=0: off.
 static bool loader_poll(Cpu& c) {
     static const bool on = !(std::getenv("HOTD3_FAST_POLL") && !std::strcmp(std::getenv("HOTD3_FAST_POLL"), "0"));
     if (!on || rd<u32>(c.esp) != 0x00135C33u) return false;
     const u32 site = rd<u32>(c.esp + 24);  // (0x135C10 has no frame: the next return address is its caller's)
-    return site == 0x000C8362u || site == 0x000C881Du || site == 0x000C895Fu || site == 0x000C8E11u;
+    // The game's streaming worker (thread proc 0x7AF10) waits three refreshes after every pass over its
+    // job queue, and the main thread sits in a Sleep(1) loop at 0x7B000 until that queue drains: about
+    // 150 ms per frame at the game over screen. Those three waits return to 0x7AF4A/0x7AF4F/0x7AF54.
+    return site == 0x0007AF4Au || site == 0x0007AF4Fu || site == 0x0007AF54u;
 }
 KEXPORT(KeWaitForSingleObject) {
     if (loader_poll(c)) {
