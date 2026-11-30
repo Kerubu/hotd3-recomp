@@ -72,16 +72,32 @@ namespace { std::atomic<bool> g_person[2]{false, false}; }
 bool person_playing(int p) { return g_person[p & 1] && player_in_game(p); }
 void track_people() {
     static bool was[2] = {false, false};
-    static Uint64 out_since[2] = {0, 0};
+    static Uint64 out_since[2] = {0, 0}, in_since[2] = {0, 0}, went_out[2] = {0, 0};
+    static bool was_person[2] = {false, false};
     const Uint64 now = SDL_GetTicksNS();
     for (int p = 0; p < 2; ++p) {
         const bool in = player_in_game(p);
         if (in && !was[p]) {
             const Uint64 st = io::input::last_start_ns(p);
-            g_person[p] = st && st >= out_since[p] && now - st < 120'000'000'000ull;
+            // Out of the game only for a moment (the game clears the lives while it sets up the next
+            // game, after the start press): the same person, and their start press still counts.
+            const bool blip = went_out[p] && now - went_out[p] < 3'000'000'000ull;
+            g_person[p] = (st && (st >= out_since[p] || blip) && now - st < 120'000'000'000ull) || (blip && was_person[p]);
+            in_since[p] = now;
+        }
+        if (in) {
+            // Reloading during the game: only a person does that (the attract demo presses nothing).
+            const Uint64 rl = io::input::last_reload_ns(p);
+            if (!g_person[p] && rl && rl >= in_since[p]) g_person[p] = true;
+            was_person[p] = g_person[p];
         }
         if (!in) {
-            if (was[p]) out_since[p] = now;
+            if (was[p]) {
+                went_out[p] = now;
+                // A real stay out of the game (continue screen, game over) starts the wait for a new start press.
+                out_since[p] = now;
+            }
+            if (went_out[p] && now - went_out[p] >= 3'000'000'000ull) was_person[p] = false;
             g_person[p] = false;
         }
         was[p] = in;
