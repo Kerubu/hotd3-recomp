@@ -1475,7 +1475,10 @@ bool hotd3_shell(const DrawState& d) {
            d.bx1 - d.bx0 <= 100.0f && d.by1 - d.by0 <= 100.0f;
 }
 
+int g_hud_reason = 0;  // F9 capture: the source line of hud_enabled's "no" for the last draw
+#define HUD_NO do { g_hud_reason = __LINE__; return false; } while (0)
 bool hud_enabled(const DrawState& d) {
+    g_hud_reason = 0;
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
         static std::map<u64, int> seen;
@@ -1517,7 +1520,7 @@ bool hud_enabled(const DrawState& d) {
         if (h == 0x05d1720c83028dc6ull || h == 0x2092f564a87194c8ull || h == 0x2d26fd6665364fd2ull ||
             h == 0x9ba77599b33c26ddull || h == 0xba8e75122d1e10a5ull)
             test_menu_epoch = g_epoch;
-        if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch) return false;
+        if (test_menu_epoch != ~0ull && test_menu_epoch + 2 >= g_epoch) HUD_NO;
     }
     // The route map between chapters (and after a game over) keeps everything where the game puts it: its
     // "SKIP WITH THE START BUTTON" is cut into tiles (not the cutscenes' w 0.1001 text), whose 8-line lower
@@ -1529,9 +1532,9 @@ bool hud_enabled(const DrawState& d) {
         if (d.flat2d && std::fabs(d.bw0 - 0.1001f) >= 0.0008f && std::fabs(d.bx0 - 352.0f) <= 1.0f && std::fabs(d.by0 - 32.0f) <= 1.0f &&
             std::fabs(d.bx1 - 416.0f) <= 1.0f && std::fabs(d.by1 - 48.0f) <= 1.0f)
             route_map_epoch = g_epoch;
-        if (route_map_epoch != ~0ull && route_map_epoch + 120 >= g_epoch) return false;
+        if (route_map_epoch != ~0ull && route_map_epoch + 120 >= g_epoch) HUD_NO;
     }
-    if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) return false;
+    if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) HUD_NO;
     // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about
     // 8e6 where the scene is at 1.67e7), in a column at each player's side: they move out with the
     // rest of that player's HUD.
@@ -1555,11 +1558,11 @@ bool hud_enabled(const DrawState& d) {
             if (it != shell_mesh.end() && it->second.epoch == g_epoch && d.mesh_lo <= it->second.hi && d.mesh_hi >= it->second.lo)
                 side = it->second.side;
         }
-        if (!side) return false;
+        if (!side) HUD_NO;
         g_hud_sides.assign(g_draw_vertices, float(side));
         return true;
     }
-    if (g_draw_tris.empty()) return false;
+    if (g_draw_tris.empty()) HUD_NO;
     // Cutscene character profiles (name, line and description, at one side): the whole profile moves
     // to the edge on its side, decided by where all of last frame's profile pieces lay together (one
     // piece at a time, the pieces near the middle went the wrong way or stayed: split apart).
@@ -1598,7 +1601,7 @@ bool hud_enabled(const DrawState& d) {
         const TriBox& u = g_profile_prev.x1 > g_profile_prev.x0 ? g_profile_prev : g_profile_cur;
         // (On the HUD layer, only what reaches toward a side, as the profiles do: not the captions typed out
         // across the picture at the start of the prologue.)
-        if (!hotd3_profile_layer_w(d.bw0) && !(u.x0 < 80.0f || u.x1 > 560.0f)) return false;
+        if (!hotd3_profile_layer_w(d.bw0) && !(u.x0 < 80.0f || u.x1 > 560.0f)) HUD_NO;
         g_hud_sides.assign(g_draw_vertices, u.x0 + u.x1 < 640.0f ? -1.0f : 1.0f);
         const float bar = g_bar_h.load(std::memory_order_relaxed);
         // (Up into the top bar's room; a profile in the lower half goes down only as far as the subtitles allow.)
@@ -1670,7 +1673,7 @@ bool hud_enabled(const DrawState& d) {
         std::fprintf(stderr, "[bottom] frame %llu box %.0f,%.0f-%.0f,%.0f w %g side %d (prev %d near %d text %d) cut %llu\n",
                      (unsigned long long)g_epoch, box.x0, box.y0, box.x1, box.y1, d.bw0, side,
                      it != g_hud_prev_side.end() ? it->second : 99, near, int(text), (unsigned long long)g_cutscene_epoch);
-    if (!side) return false;
+    if (!side) HUD_NO;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;
 }
@@ -2131,7 +2134,7 @@ void trace_draw() {
                  d.dfactor, d.equation, int(d.alpha_test), d.alpha_func, d.alpha_ref, int(d.depth_test), d.depth_func,
                  int(d.depth_write), int(d.stencil_test), d.color_mask_bits, d.comb.stages, int(d.cull), d.cull_face, int(d.front_ccw), d.bx0,
                  d.by0, d.bx1, d.by1);
-    std::fprintf(log, " flat%d full%d w%.4f verts%zu hudwhy%d", int(d.flat2d), int(d.full_screen_2d), d.bw0, g_draw_vertices, g_trace_hud_why);
+    std::fprintf(log, " flat%d full%d w%.4f verts%zu hudwhy%d line%d tex%016llx", int(d.flat2d), int(d.full_screen_2d), d.bw0, g_draw_vertices, g_trace_hud_why, g_trace_hud_why == 4 ? g_hud_reason : 0, (unsigned long long)g_draw_tex0_hash);
     for (int i = 0; i < d.tex_used && i < 4; ++i)
         if (d.tex[i].enabled)
             std::fprintf(log, " t%d[%08x fmt%02x %ux%u mode%u]", i, d.tex[i].base, d.tex[i].fmt, d.tex[i].w, d.tex[i].h,

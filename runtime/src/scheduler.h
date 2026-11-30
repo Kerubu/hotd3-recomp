@@ -55,7 +55,7 @@ extern std::atomic<uint64_t> g_io_ns;
 // The longest single guest wait (on a kernel object) or sleep: kind is the object's type byte, or -1
 // for a sleep; timeout_ms -1 for none.
 struct WaitInfo { uint64_t ns = 0; int kind = 0; int64_t timeout_ms = -1; bool timed_out = false; int priority = 0; };
-void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out);
+void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out, uint32_t obj = 0, uint32_t caller = 0, uint32_t caller2 = 0);
 WaitInfo take_max_wait();
 // Stutter log: per guest thread, since the last call -- time running (holding the guest lock), time
 // blocked in waits and in sleeps (only the part since the last call), and how many of each.

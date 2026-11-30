@@ -286,7 +286,7 @@ KEXPORT(KeDelayExecutionThread) {
     const auto t0 = std::chrono::steady_clock::now();
     platform::sleep_for(std::chrono::nanoseconds(rel * 100));
     sched::note_wait(u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), -1,
-                     rel / 10000, true);
+                     rel / 10000, true, 0, current_caller(), current_caller2());
     return STATUS_SUCCESS;
 }
 
