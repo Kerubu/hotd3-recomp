@@ -1761,6 +1761,18 @@ bool try_draw_ff_gpu() {
             }
         }
     }
+    // 4:3: only the shells are measured (the crosshair shows while a player's shells are on screen).
+    else if (!glb::widescreen() && hi - lo < 2048 && d.surf.width == 640 && d.surf.height == 480 && shellish(fetch_array_vertex(lo))) {
+        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+        for (u32 i = lo; i <= hi; ++i) {
+            const Vertex vx = fetch_array_vertex(i);
+            d.bw0 = i == lo ? vx.w : std::min(d.bw0, vx.w); d.bw1 = i == lo ? vx.w : std::max(d.bw1, vx.w);
+            d.bz0 = i == lo ? vx.z : std::min(d.bz0, vx.z); d.bz1 = i == lo ? vx.z : std::max(d.bz1, vx.z);
+            x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
+            y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
+        }
+        if (x0 <= x1) { d.bx0 = x0; d.bx1 = x1; d.by0 = y0; d.by1 = y1; }
+    }
     // Other small 3D draws: a later pass of a shell (vertices the CPU can't evaluate) goes by its mesh.
     if (glb::widescreen() && !hud_vertices && hi - lo < 2048) hud_vertices = size_t(hi - lo + 1);
     glb::set_hud_triangles(hud_bounds, hud_corners, hud_vertices);

@@ -1840,7 +1840,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     u.wide = full_read ? -1.0f : g_cur_wide;
     // The shotgun shells (small 3D models in front of everything at each player's side): the
     // crosshair shows while a player's are on screen (when that player can shoot).
+    if (static const bool ts = std::getenv("HOTD3_TRACE_SHELLS") != nullptr; ts && !d.flat2d && d.surf.width == 640 && d.bx1 <= 165.0f && d.bx1 > d.bx0 && d.by0 >= 150.0f && d.bx1 - d.bx0 <= 100.0f && g_epoch % 60 == 0)
+        std::fprintf(stderr, "[shellc] epoch %llu box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g ls %g shell %d\n", (unsigned long long)g_epoch, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.bz0, d.bz1, g_layer_scale, int(hotd3_shell(d)));
     if (!d.flat2d && d.surf.width == 640 && d.surf.height == 480 && hotd3_shell(d) && d.by0 >= 150.0f) {
+        if (static const bool ts = std::getenv("HOTD3_TRACE_SHELLS") != nullptr; ts && g_epoch % 60 == 0)
+            std::fprintf(stderr, "[shells] epoch %llu box %.0f,%.0f-%.0f,%.0f w %g z %g..%g\n", (unsigned long long)g_epoch, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bz0, d.bz1);
         if (d.bx1 <= 165.0f) g_shells_epoch[0] = g_epoch;
         else if (d.bx0 >= 475.0f) g_shells_epoch[1] = g_epoch;
     }
