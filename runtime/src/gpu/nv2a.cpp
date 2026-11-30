@@ -243,6 +243,7 @@ void note_frame() {
 
 // ------------------------------------------------------------------ methods
 // HOTD3_FLIP_STALL=0: old behaviour (never stall on a full flip queue).
+std::atomic<u64> g_flip_stall_ns_frame{0};  // stutter log: GPU time waiting at FLIP_STALL
 const bool g_flip_stall = !(std::getenv("HOTD3_FLIP_STALL") && !std::strcmp(std::getenv("HOTD3_FLIP_STALL"), "0"));
 void kelvin_method(u32 method, u32 data) {
     g.kelvin[method / 4] = data;
@@ -265,7 +266,9 @@ void kelvin_method(u32 method, u32 data) {
         case 0x0130: {  // FLIP_STALL
             std::unique_lock lk(g.m);
             if (g.flip_modulo && g_flip_stall) {
+                const auto fs0 = Clock::now();
                 const bool ok = g.cv.wait_for(lk, std::chrono::milliseconds(100), [] { return g.flip_read != g.flip_write; });
+                g_flip_stall_ns_frame += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - fs0).count());
                 if (!ok) {
                     static int n = 0;
                     if (n++ < 3) std::fprintf(stderr, "[nv2a] FLIP_STALL timed out (read %u write %u modulo %u)\n", g.flip_read, g.flip_write, g.flip_modulo);
@@ -404,6 +407,7 @@ void run_pusher(u32 base) {
 std::atomic<u64> g_gpu_busy_ns{0};  // time the pusher spent processing (HOTD3_FPS)
 std::atomic<u64> g_gpu_busy_total_ns{0};  // same, never reset (HOTD3_TRACE_HITCH)
 std::atomic<bool> g_pusher_busy{false};
+std::atomic<u64> g_gpu_busy_ns_frame{0};  // stutter log
 u64 g_vb_missed_busy = 0, g_vb_missed_idle = 0;  // vblanks without a new frame, by GPU thread state
 
 
@@ -437,6 +441,7 @@ void gpu_thread() {
         const u64 busy_ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t0).count());
         g_gpu_busy_ns += busy_ns;
         g_gpu_busy_total_ns += busy_ns;
+        g_gpu_busy_ns_frame += busy_ns;
     }
 }
 
@@ -1629,6 +1634,13 @@ bool crosshair_wanted(int p) {
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     const bool choice = menus && pgraph::glb::choice_screen();
     return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
+}
+
+// Stutter log: since the last call, the GPU thread's time processing the game's commands (including
+// FLIP_STALL waits) and its time waiting at FLIP_STALL for the vblank handler.
+void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns) {
+    busy_ns = g_gpu_busy_ns_frame.exchange(0);
+    flip_stall_ns = g_flip_stall_ns_frame.exchange(0);
 }
 
 }  // namespace hotd3::gpu

@@ -40,6 +40,8 @@ std::map<u32, Clock::time_point> g_irq_raised;
 u64 g_lat_n = 0, g_lat_over1 = 0, g_lat_over4 = 0;
 double g_lat_max_ms = 0, g_lat_sum_ms = 0;
 const bool g_lat_trace = std::getenv("HOTD3_TRACE_SCHED") != nullptr;
+std::atomic<u64> g_irq_lat_max_ns{0};  // stutter log: longest interrupt delivery since the last take
+u32 g_irq_lat_max_vector_isr = 0;
 std::map<u32, Clock::time_point> g_timers;  // KTIMER -> due
 std::map<u32, u32> g_interrupts;            // vector -> KINTERRUPT
 const Clock::time_point g_boot = Clock::now();
@@ -104,6 +106,18 @@ void worker() {
                 sched::gil_release();
                 lk.lock();
                 continue;
+            }
+            if (irq) {  // stutter log: how long the interrupt waited to be delivered
+                std::lock_guard l2(g_m);
+                auto r = g_irq_raised.find(irq);
+                if (r != g_irq_raised.end()) {
+                    const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - r->second).count());
+                    if (ns > g_irq_lat_max_ns.load(std::memory_order_relaxed)) {
+                        g_irq_lat_max_ns.store(ns, std::memory_order_relaxed);
+                        g_irq_lat_max_vector_isr = rd<u32>(irq);
+                    }
+                    if (!g_lat_trace) g_irq_raised.erase(r);
+                }
             }
             if (g_lat_trace && irq) {
                 std::lock_guard l2(g_m);
@@ -172,6 +186,12 @@ void start_worker() {
     std::call_once(once, [] { std::thread(worker).detach(); });
 }
 
+void take_irq_latency(u64& max_ns, u32& isr) {
+    std::lock_guard lk(g_m);
+    max_ns = g_irq_lat_max_ns.exchange(0);
+    isr = g_irq_lat_max_vector_isr;
+}
+
 void raise_interrupt(u32 vector) {
     std::lock_guard lk(g_m);
     auto it = g_interrupts.find(vector);
@@ -180,7 +200,7 @@ void raise_interrupt(u32 vector) {
     // delivery per interrupt object is enough (the ISR reads the cause registers).
     if (std::find(g_irqs.begin(), g_irqs.end(), it->second) != g_irqs.end()) return;
     g_irqs.push_back(it->second);
-    if (g_lat_trace) g_irq_raised[it->second] = Clock::now();
+    g_irq_raised[it->second] = Clock::now();
     g_cv.notify_all();
 }
 

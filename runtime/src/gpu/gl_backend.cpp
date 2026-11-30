@@ -28,6 +28,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+namespace hotd3::gpu { void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
+namespace hotd3::kernel::ke { void take_irq_latency(uint64_t& max_ns, uint32_t& isr); }
 namespace hotd3::gpu::pgraph::glb {
 
 using namespace detail;
@@ -162,6 +164,7 @@ std::mutex g_display_m;  // guards g_published, read fences
 std::map<u32, DisplayFrame> g_published;
 
 u64 g_epoch = 0;
+int g_trace_hud_why = 0;  // F9 capture: why a draw's HUD move was off (0 on, 1 narrow target, 2 stretched, 3 size, 4 HUD rules)
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
@@ -1904,6 +1907,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          d.bw0 / g_layer_scale, d.bx0, d.by0, d.bx1, d.by1);
     }
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
+    g_trace_hud_why = !(g_cur_wide < 1.0f) ? 1 : stretch ? 2 : !(d.surf.width == 640 && d.surf.height == 480) ? 3 : hud ? 0 : 4;  // (F9 capture)
     // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
     if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.bx1 - d.bx0 < 700.0f && d.by1 - d.by0 < 120.0f && (d.by0 < 4.0f || d.by1 > 476.0f)) {
         static std::map<std::tuple<int, int, int, int, bool, bool, int>, int> seen;
@@ -2127,6 +2131,7 @@ void trace_draw() {
                  d.dfactor, d.equation, int(d.alpha_test), d.alpha_func, d.alpha_ref, int(d.depth_test), d.depth_func,
                  int(d.depth_write), int(d.stencil_test), d.color_mask_bits, d.comb.stages, int(d.cull), d.cull_face, int(d.front_ccw), d.bx0,
                  d.by0, d.bx1, d.by1);
+    std::fprintf(log, " flat%d full%d w%.4f verts%zu hudwhy%d", int(d.flat2d), int(d.full_screen_2d), d.bw0, g_draw_vertices, g_trace_hud_why);
     for (int i = 0; i < d.tex_used && i < 4; ++i)
         if (d.tex[i].enabled)
             std::fprintf(log, " t%d[%08x fmt%02x %ux%u mode%u]", i, d.tex[i].base, d.tex[i].fmt, d.tex[i].w, d.tex[i].h,
@@ -3162,6 +3167,10 @@ void log_slow_frame() {
     sched::take_max_hold(hold, hold_prio);
     const sched::WaitInfo wait = sched::take_max_wait();
     const double total_run_ms = double(sched::take_total_hold()) / 1e6;
+    u64 gpu_busy = 0, flip_stall = 0, irq_lat = 0;
+    u32 irq_isr = 0;
+    take_gpu_frame_stats(gpu_busy, flip_stall);
+    kernel::ke::take_irq_latency(irq_lat, irq_isr);
     // (Not the first frames, while everything starts up.)
     if (frames < 120 || ms < 50.0 || logged >= 300) return;
     ++logged;
@@ -3181,8 +3190,12 @@ void log_slow_frame() {
     std::snprintf(wb, sizeof wb, "; longest guest %s %.0f ms (%s %d, timeout %lld ms%s, priority %d)", wait.kind < 0 ? "sleep" : "wait",
                   double(wait.ns) / 1e6, wait.kind < 0 ? "sleep" : "object type", wait.kind, (long long)wait.timeout_ms,
                   wait.timed_out ? ", timed out" : "", wait.priority);
+    char gb[160];
+    std::snprintf(gb, sizeof gb, "; GPU thread busy %.0f ms, %.0f ms of it waiting at FLIP_STALL; slowest interrupt %.0f ms (ISR %08x)",
+                  double(gpu_busy) / 1e6, double(flip_stall) / 1e6, double(irq_lat) / 1e6, irq_isr);
+    std::string wbs = std::string(wb) + gb;
     std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; guest ran %.0f ms in all, longest run %.0f ms, priority %d%s)%s\n",
-                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, total_run_ms, double(hold) / 1e6, hold_prio, wb,
+                 (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, total_run_ms, double(hold) / 1e6, hold_prio, wbs.c_str(),
                  d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
     if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
 }
