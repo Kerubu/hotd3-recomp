@@ -1509,7 +1509,13 @@ bool hud_enabled(const DrawState& d) {
     // to the edge on its side, decided by where all of last frame's profile pieces lay together (one
     // piece at a time, the pieces near the middle went the wrong way or stayed: split apart).
     // (Only in cutscenes: the tutorial's text boxes use the same layer and stay where they are.)
-    if (hotd3_profile_layer_w(d.bw0) && g_epoch <= g_cutscene_epoch + 30) {
+    // (Not the subtitles' dark box, on the same layer along the bottom, under the centred line: it was
+    // sent to the side with a profile's pieces and stuck out past its text.)
+    // Off for now: the profiles stay where the game puts them (they're to go to the corners with a
+    // zoomed-in cutscene option, HOTD3_CUTSCENE_ZOOM, not done yet). The subtitles' box is on the same
+    // layer and was dragged along to a side.
+    static const bool move_profiles = std::getenv("HOTD3_CUTSCENE_ZOOM") != nullptr;
+    if (move_profiles && hotd3_profile_layer_w(d.bw0) && g_epoch <= g_cutscene_epoch + 30 && d.by0 < 360.0f) {
         if (g_profile_frame != g_epoch) {
             g_profile_prev = g_profile_cur;
             g_profile_cur = TriBox{1e30f, 1e30f, -1e30f, -1e30f};
@@ -2633,7 +2639,7 @@ std::string vp_vertex_source(const u32 (*code)[4], u32 start, u32 cmp_mask, cons
 float hm(float a, float b) { return (a == 0.0 || b == 0.0) ? 0.0 : a * b; }
 vec4 hm4(vec4 a, vec4 b) { return vec4(hm(a.x, b.x), hm(a.y, b.y), hm(a.z, b.z), hm(a.w, b.w)); }
 vec4 C(int i) { return (i >= 0 && i < 192) ? c[i] : vec4(0.0); }
-const float INF = uintBitsToFloat(0x7F800000u);
+#define INF uintBitsToFloat(0x7F800000u)
 void main() {
 )";
     for (int a = 0; a < 16; ++a) {

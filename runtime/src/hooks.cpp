@@ -32,6 +32,7 @@
 #include "hotd3/recomp.h"
 #include "hotd3/memory.h"
 #include "gpu/gl_backend.h"
+#include "gpu/crosshair_image.h"
 #include "io/input.h"
 #include "io/outputs.h"
 
@@ -117,6 +118,9 @@ void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
     cheats();
     track_people();
+    // Empty shotgun: the reload mark (an X in the gun mark's ring).
+    for (int p = 0; p < 2; ++p)
+        gpu::crosshair::set_reload(p, player_in_game(p) && rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride) == 0);
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).
     struct Poke { uint32_t addr; uint8_t val; unsigned long from; bool keep; };

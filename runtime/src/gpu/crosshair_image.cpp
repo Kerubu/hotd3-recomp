@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
+#include <cmath>
 #include <mutex>
 #include <string>
 
@@ -29,6 +31,8 @@ struct Source {
     int from_h = 0;  // gun marks: the picture height they were cut from
 };
 Source g_src[2];
+Source g_xsrc[2];  // the gun marks with an X in the ring (made from g_src)
+std::atomic<bool> g_reload[2]{false, false};
 uint64_t g_version = 0;
 std::mutex g_load_m;  // the window thread and the GPU thread both ask
 uint64_t g_src_version[2] = {0, 0};
@@ -110,7 +114,73 @@ void fit(Source& s, int size) {
     s.fitted_size = size;
 }
 
+// The reload mark: the gun mark with its centre dot taken out and an X drawn across the inside of the
+// ring, in the ring's colour and about its thickness. Found by measuring the picture: going right from
+// the centre, the dot, a gap, then the ring.
+void make_x(const Source& s, Source& x) {
+    x = s;
+    x.fitted_size = -1;
+    if (s.rgba.empty()) return;
+    const int w = s.w, h = s.h, cx = w / 2, cy = h / 2;
+    auto a = [&](int px, int py) { return s.rgba[(size_t(py) * size_t(w) + size_t(px)) * 4 + 3]; };
+    // Average the ring: from the centre outward along the 4 axes, skip the dot, find the ring.
+    int inner = 0, thick = 0, n = 0;
+    double cr = 0, cg = 0, cb = 0, cn = 0;
+    const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const auto& dv : dirs) {
+        int r = 0;
+        const int lim = std::min(w, h) / 2 - 1;
+        while (r < lim && a(cx + dv[0] * r, cy + dv[1] * r) >= 128) ++r;   // the dot
+        while (r < lim && a(cx + dv[0] * r, cy + dv[1] * r) < 128) ++r;    // the gap
+        const int r0 = r;
+        while (r < lim && a(cx + dv[0] * r, cy + dv[1] * r) >= 128) {      // the ring
+            const uint8_t* q = &s.rgba[(size_t(cy + dv[1] * r) * size_t(w) + size_t(cx + dv[0] * r)) * 4];
+            cr += q[0]; cg += q[1]; cb += q[2]; cn += 1;
+            ++r;
+        }
+        if (r > r0 && r < lim) { inner += r0; thick += r - r0; ++n; }
+    }
+    if (!n || !cn) return;
+    inner /= n;
+    thick = std::max(2, thick / n);
+    const uint8_t col[3] = {uint8_t(cr / cn), uint8_t(cg / cn), uint8_t(cb / cn)};
+    // Take out the dot: everything well inside the ring.
+    const double hole = inner - thick * 0.25;
+    for (int py = 0; py < h; ++py)
+        for (int px = 0; px < w; ++px)
+            if (std::hypot(px - cx, py - cy) < hole) x.rgba[(size_t(py) * size_t(w) + size_t(px)) * 4 + 3] = 0;
+    // The X: two diagonals reaching into the ring, anti-aliased by distance to the line.
+    const double reach = inner + thick * 0.5, half = thick * 0.5;
+    for (int py = 0; py < h; ++py)
+        for (int px = 0; px < w; ++px) {
+            const double dx = px + 0.5 - (cx + 0.5), dy = py + 0.5 - (cy + 0.5);
+            if (std::hypot(dx, dy) > reach) continue;
+            const double d = std::min(std::fabs(dx - dy), std::fabs(dx + dy)) / std::sqrt(2.0);
+            const double cov = std::clamp(half + 0.5 - d, 0.0, 1.0);
+            if (cov <= 0) continue;
+            uint8_t* q = &x.rgba[(size_t(py) * size_t(w) + size_t(px)) * 4];
+            const uint8_t na = uint8_t(cov * 255.0 + 0.5);
+            if (na > q[3]) { q[0] = col[0]; q[1] = col[1]; q[2] = col[2]; q[3] = na; }
+        }
+}
+
+// The source to draw for a player: the reload mark while their gun is empty (gun marks only).
+Source& pick(int p) {
+    Source& s = g_src[p];
+    if (!s.tried) { load(p, s); g_src_version[p] = ++g_version; }
+    static const bool on = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_RELOAD"); return !e || std::strcmp(e, "off") != 0; }();
+    if (!on || !s.from_h || !g_reload[p].load(std::memory_order_relaxed)) return s;
+    Source& x = g_xsrc[p];
+    if (!x.tried) { make_x(s, x); x.tried = true; }
+    return x.rgba.empty() ? s : x;
+}
+uint64_t g_xsrc_version[2] = {0, 0};
+
 }  // namespace
+
+void set_reload(int player, bool empty) {
+    if (player >= 0 && player <= 1) g_reload[player].store(empty, std::memory_order_relaxed);
+}
 
 bool probe(const char* path, int& w, int& h) {
     int n = 0;
@@ -119,21 +189,21 @@ bool probe(const char* path, int& w, int& h) {
 
 int source_height(int player) {
     if (player < 0 || player > 1) return 0;
-    Source& s = g_src[player];
-    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
+    std::lock_guard lk(g_load_m);
+    Source& s = pick(player);
     return s.rgba.empty() ? 0 : s.from_h;
 }
 int source_size(int player) {
     if (player < 0 || player > 1) return 0;
-    Source& s = g_src[player];
-    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
+    std::lock_guard lk(g_load_m);
+    Source& s = pick(player);
     return s.rgba.empty() ? 0 : std::max(s.w, s.h);
 }
 
 const Image* get(int player, int size) {
     if (player < 0 || player > 1 || size < 1) return nullptr;
-    Source& s = g_src[player];
-    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
+    std::lock_guard lk(g_load_m);
+    Source& s = pick(player);
     if (s.rgba.empty()) return nullptr;
     if (s.fitted_size != size) fit(s, size);
     return &s.fitted;
@@ -141,12 +211,13 @@ const Image* get(int player, int size) {
 
 const std::vector<uint8_t>* source_rgba(int player, int& w, int& h, uint64_t& version) {
     if (player < 0 || player > 1) return nullptr;
-    Source& s = g_src[player];
-    { std::lock_guard lk(g_load_m); if (!s.tried) { load(player, s); g_src_version[player] = ++g_version; } }
+    std::lock_guard lk(g_load_m);
+    Source& s = pick(player);
     if (s.rgba.empty()) return nullptr;
     w = s.w;
     h = s.h;
-    version = g_src_version[player];
+    if (&s == &g_xsrc[player] && !g_xsrc_version[player]) g_xsrc_version[player] = ++g_version;
+    version = &s == &g_xsrc[player] ? g_xsrc_version[player] : g_src_version[player];
     return &s.rgba;
 }
 
