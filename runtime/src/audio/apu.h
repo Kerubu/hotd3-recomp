@@ -22,5 +22,8 @@ void shutdown();
 void set_paused(bool paused);
 // Output volume (1 = 100%), live.
 void set_volume(float v);
+// Music (the game's stereo music voice) and sound (everything else) levels, under the volume above, live.
+void set_music_volume(float v);
+void set_sfx_volume(float v);
 
 }  // namespace hotd3::audio::apu

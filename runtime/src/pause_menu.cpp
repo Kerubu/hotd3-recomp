@@ -38,7 +38,7 @@ Uint64 g_last_ns = 0;
 float g_content_h[2] = {0, 0};  // each page's height as last laid out (the panel fits it)
 
 // The live settings (key, as in settings.cpp).
-const char* const kOptionKeys[] = {"volume", "fullscreen", "vsync", "crosshair", "crosshair_size", "wide_aim", "wide_hud"};
+const char* const kOptionKeys[] = {"volume", "music_volume", "sfx_volume", "fullscreen", "vsync", "crosshair", "crosshair_size", "wide_aim", "wide_hud"};
 
 void destroy() {
     if (g_ctx) {
@@ -109,6 +109,8 @@ void back() {
 
 void apply(const char* key, const std::string& v) {
     if (!std::strcmp(key, "volume")) audio::apu::set_volume(float(std::atof(v.c_str())));
+    else if (!std::strcmp(key, "music_volume")) audio::apu::set_music_volume(float(std::atof(v.c_str())));
+    else if (!std::strcmp(key, "sfx_volume")) audio::apu::set_sfx_volume(float(std::atof(v.c_str())));
     else if (!std::strcmp(key, "fullscreen")) {
         if ((v == "1") != gpu::fullscreen_on()) gpu::toggle_fullscreen();
     } else if (!std::strcmp(key, "vsync")) gpu::set_vsync(v != "0");

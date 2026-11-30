@@ -636,6 +636,7 @@ float g_fx_gain = 0.7071f;  // HOTD3_FX_GAIN
 struct LoudStat { double energy = 0; uint32_t vbin = 0, fmt = 0; uint8_t bins[8] = {}; uint16_t vol[8] = {}; };
 std::map<uint64_t, LoudStat> g_loud;
 float g_3d_gain = 0.25f;  // HOTD3_3D_GAIN (see downmix)
+extern float g_music_volume, g_sfx_volume;
 bool g_fx_dup = false;     // HOTD3_FX_DUP=1: old behaviour (FX sends of dry voices too)
 
 void process_voice(uint16_t v, float (*mix)[kFrame]) {
@@ -746,12 +747,19 @@ void process_voice(uint16_t v, float (*mix)[kFrame]) {
             continue;
         }
         const float hr = float(1 << ((is3d && b < 4) ? g_hrtf_headroom : g_submix_headroom[bin[b]]));
-        const float g = ea * att / hr;
+        const float g = ea * att / hr * ((fmt & FMT_MULTIPASS) ? 1.0f : (fmt & FMT_STEREO) ? g_music_volume : g_sfx_volume);
+        // (Music: HOTD3 plays its tracks through its one stereo voice, a looping buffer it keeps refilling;
+        // every sound effect and voice is mono. Submix voices: their sources had their level already.)
         if (g_trace && !dry && bin[b] >= kFirstFxBin) {
             static std::set<uint64_t> seen;
             if (seen.insert((uint64_t(vbin) << 32) | (fmt & 0x3FF) | (uint64_t(vol[b]) << 10) | (uint64_t(b) << 22)).second)
                 std::fprintf(stderr, "[apu] voice %u: FX-only send (ba %06x vbin %08x fmt %08x slot %d bin %d vol %03x)\n",
                              v, vget(v, V_BA) & 0xFFFFFF, vbin, fmt, b, bin[b], vol[b]);
+        }
+        if (static const bool tv = std::getenv("HOTD3_TRACE_VOLGAIN") != nullptr; tv) {
+            static std::set<uint32_t> seen;
+            if (seen.insert(vget(v, V_BA) & 0xFFFFFF).second && seen.size() < 200)
+                std::fprintf(stderr, "[volgain] ba %06x fmt %08x g %g\n", vget(v, V_BA) & 0xFFFFFF, fmt, g);
         }
         float* dst = mix[bin[b]];
         for (int i = 0; i < kFrame; ++i) dst[i] += g * smp[i][b % ch];
@@ -1053,6 +1061,8 @@ SDL_AudioStream* g_stream = nullptr;
 FILE* g_wav = nullptr;
 uint32_t g_wav_bytes = 0;
 float g_volume = 1.0f;
+float g_music_volume = 1.0f;  // HOTD3_MUSIC_VOLUME: the stereo voice (the music tracks)
+float g_sfx_volume = 1.0f;    // HOTD3_SFX_VOLUME: every other voice (guns, voices, effects)
 
 void wav_header() {
     if (!g_wav) return;
@@ -1267,10 +1277,14 @@ void set_paused(bool paused) {
     if (paused && g_stream) SDL_ClearAudioStream(g_stream);  // silence now, not after the queued 50 ms
 }
 void set_volume(float v) { g_volume = v; }
+void set_music_volume(float v) { g_music_volume = v; }
+void set_sfx_volume(float v) { g_sfx_volume = v; }
 
 void init(bool play) {
     g_trace = std::getenv("HOTD3_TRACE_APU") != nullptr;
     if (const char* s = std::getenv("HOTD3_VOLUME")) g_volume = std::strtof(s, nullptr);
+    if (const char* s = std::getenv("HOTD3_MUSIC_VOLUME")) g_music_volume = std::strtof(s, nullptr);
+    if (const char* s = std::getenv("HOTD3_SFX_VOLUME")) g_sfx_volume = std::strtof(s, nullptr);
     if (const char* s = std::getenv("HOTD3_APU_MUTE"))
         for (char* e; *s; s = *e ? e + 1 : e) {
             const long v = std::strtol(s, &e, 0);
