@@ -60,6 +60,9 @@ WaitInfo take_max_wait();
 // Stutter log: per guest thread, since the last call -- time running (holding the guest lock), time
 // blocked in waits and in sleeps (only the part since the last call), and how many of each.
 void set_thread_tag(uint32_t tag);
+// Where this thread's guest stack pointer lives (its Cpu's esp): the stutter report samples where
+// the thread is running.
+void set_thread_esp(const uint32_t* esp);
 std::string take_thread_report();
 // The calling thread's guest priority (stutter log).
 int guest_priority();

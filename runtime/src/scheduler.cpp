@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
@@ -123,6 +124,7 @@ void priority_changed() {
         g_yield_request.store(true, std::memory_order_relaxed);
 }
 
+static void note_owner();
 static void acquire_raw(bool front = false) {
     const int prio = my_priority();
     std::unique_lock lk(g_m);
@@ -131,6 +133,7 @@ static void acquire_raw(bool front = false) {
         g_owner_priority = prio;
         t_acquired = std::chrono::steady_clock::now();
         g_owner_since.store(t_acquired.time_since_epoch().count(), std::memory_order_relaxed);
+        note_owner();
         return;
     }
     // NT ready-queue placement: a thread preempted by a higher-priority one goes
@@ -159,6 +162,7 @@ static void acquire_raw(bool front = false) {
         if (ns > g_handoff_ns_max.load(std::memory_order_relaxed)) g_handoff_ns_max.store(ns, std::memory_order_relaxed);
     }
     t_acquired = std::chrono::steady_clock::now();
+    note_owner();
 }
 
 void gil_acquire() {
@@ -186,11 +190,16 @@ struct ThreadStats {
     uint64_t top_ns = 0; uint32_t top_obj = 0, top_caller = 0, top_caller2 = 0; int top_kind = 0;
     struct Site { uint32_t obj, c1, c2, c3; int kind; uint64_t ns; uint32_t n; };
     std::vector<Site> sites;  // where the time went since the last report
+    const uint32_t* esp = nullptr;  // the guest thread's Cpu::esp (sampled while it holds the lock)
+    struct Sample { uint32_t a[3]; uint32_t n; };
+    std::vector<Sample> samples;  // (under m)
+    uint32_t nsamples = 0;
 };
 std::mutex g_tstats_m;
 std::vector<ThreadStats*> g_tstats;  // (never freed: a few dozen threads at most)
 std::atomic<int64_t> g_tstats_since{0};  // steady_clock ns of the last report
 thread_local ThreadStats* t_stats = nullptr;
+std::atomic<ThreadStats*> g_owner_stats{nullptr};  // the thread holding the lock (sampling)
 int64_t steady_ns() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
 }  // namespace
 namespace { std::mutex g_wait_m; WaitInfo g_max_wait; }
@@ -221,6 +230,52 @@ WaitInfo take_max_wait() {
     return w;
 }
 
+static void note_owner() { g_owner_stats.store(t_stats, std::memory_order_relaxed); }
+
+// A return address: the instruction before it is a call (E8 rel32, FF /2 with a ModRM of 2-7 bytes).
+static bool looks_like_return(uint32_t a) {
+    if (a < 0x00011006u || a >= 0x0016D000u) return false;
+    if (rd<uint8_t>(a - 5) == 0xE8) return true;
+    for (int k = 2; k <= 7; ++k)
+        if (rd<uint8_t>(a - k) == 0xFF && ((rd<uint8_t>(a - k + 1) >> 3) & 7) == 2) return true;
+    return false;
+}
+static void start_sampler() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        if (std::getenv("HOTD3_SAMPLE") && !std::strcmp(std::getenv("HOTD3_SAMPLE"), "0")) return;
+        std::thread([] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+                ThreadStats* t = g_owner_stats.load(std::memory_order_relaxed);
+                uint32_t esp;
+                {
+                    std::lock_guard l(t->m);
+                    if (!t->esp) continue;
+                    esp = *reinterpret_cast<const volatile uint32_t*>(t->esp);
+                }
+                if (esp < 0x1000u || esp > 0x0FFFF000u) continue;
+                uint32_t a[3] = {0, 0, 0};
+                int n = 0;
+                for (uint32_t i = 0; i < 256 && n < 3; ++i) {
+                    const uint32_t v = rd<uint32_t>(esp + 4 * i);
+                    if (looks_like_return(v)) a[n++] = v;
+                }
+                std::lock_guard l(t->m);
+                ++t->nsamples;
+                bool found = false;
+                for (auto& sm : t->samples)
+                    if (sm.a[0] == a[0] && sm.a[1] == a[1] && sm.a[2] == a[2]) { ++sm.n; found = true; break; }
+                if (!found && t->samples.size() < 256) t->samples.push_back({{a[0], a[1], a[2]}, 1});
+            }
+        }).detach();
+    });
+}
+void set_thread_esp(const uint32_t* esp) {
+    start_sampler();
+    if (t_stats) { std::lock_guard l(t_stats->m); t_stats->esp = esp; }
+}
+
 std::atomic<uint64_t> g_total_hold_ns{0};
 void set_thread_tag(uint32_t tag) {
     std::lock_guard lk(g_tstats_m);
@@ -234,7 +289,7 @@ std::string take_thread_report() {
     for (ThreadStats* t : g_tstats) {
         const uint64_t run = t->run_ns.exchange(0), wait = t->wait_ns.exchange(0), sl = t->sleep_ns.exchange(0);
         const uint32_t nw = t->waits.exchange(0), ns = t->sleeps.exchange(0), nt = t->timeouts.exchange(0);
-        if (run < 2'000'000 && wait < 20'000'000 && sl < 20'000'000) { std::lock_guard l(t->m); t->top_ns = 0; t->sites.clear(); continue; }
+        if (run < 2'000'000 && wait < 20'000'000 && sl < 20'000'000) { std::lock_guard l(t->m); t->top_ns = 0; t->sites.clear(); t->samples.clear(); t->nsamples = 0; continue; }
         uint64_t tn; uint32_t to, tc, tc2; int tk;
         std::string where;
         {
@@ -249,6 +304,20 @@ std::string take_thread_report() {
                 where += w;
             }
             t->sites.clear();
+            if (run >= 5'000'000 && t->nsamples) {
+                std::sort(t->samples.begin(), t->samples.end(), [](const auto& a, const auto& b) { return a.n > b.n; });
+                char w[64];
+                std::snprintf(w, sizeof w, "; running (%u samples):", t->nsamples);
+                where += w;
+                for (size_t i = 0; i < t->samples.size() && i < 4; ++i) {
+                    const auto& sm = t->samples[i];
+                    char x[96];
+                    std::snprintf(x, sizeof x, " %u%% in %08x<%08x<%08x", sm.n * 100 / t->nsamples, sm.a[0], sm.a[1], sm.a[2]);
+                    where += x;
+                }
+            }
+            t->samples.clear();
+            t->nsamples = 0;
         }
         char b[1024];
         std::snprintf(b, sizeof b, " | %08x ran %.0f, waited %.0f (%u, %u timed out), slept %.0f (%u); longest %.0f %s %08x type %d from %08x < %08x", t->tag, double(run) / 1e6,
@@ -279,6 +348,7 @@ void gil_release() {
             g_max_hold_ns.store(held, std::memory_order_relaxed);
             g_max_hold_prio.store(my_priority(), std::memory_order_relaxed);
         }
+        g_owner_stats.store(nullptr, std::memory_order_relaxed);
         std::lock_guard lk(g_m);
         if (g_trace) {
             HoldStat& h = g_hold[t_priority];
