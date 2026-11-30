@@ -118,9 +118,31 @@ void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
     cheats();
     track_people();
-    // Empty shotgun: the reload mark (an X in the gun mark's ring).
-    for (int p = 0; p < 2; ++p)
-        gpu::crosshair::set_reload(p, player_in_game(p) && rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride) == 0);
+    if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
+        static int last[2] = {-1, -1};
+        for (int p = 0; p < 2; ++p) {
+            const int a = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
+            if (a != last[p]) std::fprintf(stderr, "[ammo] vblank %lu p%d %d\n", g_vblanks.load(), p + 1, a), last[p] = a;
+        }
+    }
+    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it -- from
+    // the reload press (with shells to load) until the shotgun is full again and can fire (at least
+    // a moment, in case the shells go in at once).
+    {
+        static Uint64 seen[2] = {0, 0}, since[2] = {0, 0};
+        static bool reloading[2] = {false, false};
+        const Uint64 now = SDL_GetTicksNS();
+        for (int p = 0; p < 2; ++p) {
+            const uint8_t ammo = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
+            const Uint64 r = io::input::last_reload_ns(p);
+            if (r != seen[p]) {
+                seen[p] = r;
+                if (player_in_game(p) && ammo < kShells) reloading[p] = true, since[p] = now;
+            }
+            if (reloading[p] && ((ammo >= kShells && now - since[p] > 250'000'000ull) || !player_in_game(p))) reloading[p] = false;
+            gpu::crosshair::set_reload(p, reloading[p]);
+        }
+    }
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).
     struct Poke { uint32_t addr; uint8_t val; unsigned long from; bool keep; };

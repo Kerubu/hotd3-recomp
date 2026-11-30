@@ -79,8 +79,8 @@ const std::vector<Option> kOptions = {
      "first time. Simple: a plain cross. A custom image below replaces either.",
      {{"gunmark", "Gun marks"}, {"simple", "Simple cross"}}, "gunmark"},
     {"crosshair_reload", "HOTD3_CROSSHAIR_RELOAD", "Display", "Reload mark",
-     "With the game's gun marks: while your shotgun is empty, the mark shows an X across its ring in "
-     "place of the centre dot (as in the home versions), until you reload.",
+     "With the game's gun marks: while you reload, the mark shows an X across its ring in "
+     "place of the centre dot (as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "

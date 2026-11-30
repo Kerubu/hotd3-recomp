@@ -1557,6 +1557,10 @@ bool hud_enabled(const DrawState& d) {
                      : it != g_hud_prev_side.end() ? it->second
                      : near != 99 ? near
                      : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
+    if (static const bool ts = std::getenv("HOTD3_TRACE_SUB") != nullptr; ts && box.y0 >= 360.0f && box.y1 <= 425.0f)
+        std::fprintf(stderr, "[sub] frame %llu box %.0f,%.0f-%.0f,%.0f w %g side %d (skip %d prev %d near %d text %d)\n",
+                     (unsigned long long)g_epoch, box.x0, box.y0, box.x1, box.y1, d.bw0, side, int(skip),
+                     it != g_hud_prev_side.end() ? it->second : 99, near, int(text));
     if (!side) return false;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;

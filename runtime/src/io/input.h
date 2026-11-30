@@ -44,6 +44,8 @@ double take_loop_gap_ms();
 bool crosshair(int p, float& x, float& y);
 // When player p's start button was last pressed or held (SDL_GetTicksNS clock; 0 never).
 Uint64 last_start_ns(int p);
+// When player p last pressed reload (SDL ns; 0: never).
+Uint64 last_reload_ns(int p);
 
 // Devices for the launcher.
 struct Device {
