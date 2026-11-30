@@ -621,6 +621,10 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
         c.changed_epoch = g_epoch;
         if (c.streak >= 4 && t.w >= 512 && t.h >= 384) c.movie = true;
     }
+    // A new full-screen picture the CPU writes straight into memory (linear 32-bit, 640x480): the game
+    // only does that for movie frames (Sofdec), so it is a movie from its first frame. (Waiting for it
+    // to change a few times left the start of each movie unzoomed for a quarter of a second.)
+    if (!c.tex && t.linear && t.fmt == 0x12 && t.w == 640 && t.h == 480) c.movie = true;
     c.hash = h;
     ProfScope prof_up(g_prof_tex_upload);
     if (t.volume) {  // slices side by side (the shader filters between them)
