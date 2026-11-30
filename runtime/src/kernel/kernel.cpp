@@ -124,9 +124,10 @@ const char* name(uint32_t ordinal) {
     return e ? e->name : "?";
 }
 
-thread_local uint32_t t_kcaller = 0, t_kcaller2 = 0;
+thread_local uint32_t t_kcaller = 0, t_kcaller2 = 0, t_kcaller3 = 0;
 uint32_t current_caller() { return t_kcaller; }
 uint32_t current_caller2() { return t_kcaller2; }
+uint32_t current_caller3() { return t_kcaller3; }
 
 void call(Cpu& c, uint32_t ordinal) {
     const auto* e = find_export(ordinal);
@@ -143,7 +144,9 @@ void call(Cpu& c, uint32_t ordinal) {
         std::fprintf(stderr, ") from %08x\n", rd<u32>(c.esp));
     }
     t_kcaller = rd<u32>(c.esp);
-    t_kcaller2 = (c.ebp >= 0x1000 && c.ebp < 0x08000000u - 8) ? rd<u32>(c.ebp + 4) : 0;
+    t_kcaller2 = (c.ebp >= 0x1000 && c.ebp < 0x08000000u - 0x20) ? rd<u32>(c.ebp + 4) : 0;
+    // (XAPI's Sleep -> SleepEx: the game's call into Sleep sits 0x10 above SleepEx's frame)
+    t_kcaller3 = (c.ebp >= 0x1000 && c.ebp < 0x08000000u - 0x20) ? rd<u32>(c.ebp + 0x10) : 0;
     const u32 ret = h(c, a);
     c.eax = ret;
     // Pop the return address, then stack arguments for callee-cleaned conventions.

@@ -231,7 +231,7 @@ u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<
     }
     sched::note_wait(u64(duration_cast<nanoseconds>(steady_clock::now() - wait_t0).count()), rd<u8>(objs[0]),
                      timeout ? s64(duration_cast<milliseconds>(*deadline - wait_t0).count()) : -1, *result == STATUS_TIMEOUT,
-                     objs[0], current_caller(), current_caller2());
+                     objs[0], current_caller(), current_caller2(), current_caller3());
     sched::gil_acquire();
     return *result;
 }

@@ -48,7 +48,8 @@ uint32_t data_export_addr(const char* name);
 void call(Cpu& c, uint32_t ordinal);
 // The guest return address of the kernel call this thread is in (stutter log).
 uint32_t current_caller();
-uint32_t current_caller2();  // (the caller's caller, through the guest frame pointer: a guess)          // return address already pushed
+uint32_t current_caller2();
+uint32_t current_caller3();  // (the caller's caller, through the guest frame pointer: a guess)          // return address already pushed
 const char* name(uint32_t ordinal);
 
 // Guest RAM reserved for kernel-side data exports (top 1 MiB below GPU instance memory).

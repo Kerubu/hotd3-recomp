@@ -184,6 +184,8 @@ struct ThreadStats {
     std::atomic<uint32_t> waits{0}, sleeps{0}, timeouts{0};
     std::mutex m;  // the longest single wait/sleep since the last report, and where
     uint64_t top_ns = 0; uint32_t top_obj = 0, top_caller = 0, top_caller2 = 0; int top_kind = 0;
+    struct Site { uint32_t obj, c1, c2, c3; int kind; uint64_t ns; uint32_t n; };
+    std::vector<Site> sites;  // where the time went since the last report
 };
 std::mutex g_tstats_m;
 std::vector<ThreadStats*> g_tstats;  // (never freed: a few dozen threads at most)
@@ -192,13 +194,19 @@ thread_local ThreadStats* t_stats = nullptr;
 int64_t steady_ns() { return std::chrono::steady_clock::now().time_since_epoch().count(); }
 }  // namespace
 namespace { std::mutex g_wait_m; WaitInfo g_max_wait; }
-void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out, uint32_t obj, uint32_t caller, uint32_t caller2) {
+void note_wait(uint64_t ns, int kind, int64_t timeout_ms, bool timed_out, uint32_t obj, uint32_t caller, uint32_t caller2, uint32_t caller3) {
     if (t_stats) {  // (only the part since the last report)
         const int64_t now = steady_ns(), since = g_tstats_since.load(std::memory_order_relaxed);
         const uint64_t part = uint64_t(std::max<int64_t>(0, now - std::max<int64_t>(now - int64_t(ns), since)));
         if (kind < 0) { t_stats->sleep_ns += part; ++t_stats->sleeps; }
         else { t_stats->wait_ns += part; ++t_stats->waits; if (timed_out) ++t_stats->timeouts; }
         std::lock_guard l(t_stats->m);
+        {
+            bool found = false;
+            for (auto& st : t_stats->sites)
+                if (st.c1 == caller && st.c2 == caller2 && st.c3 == caller3 && st.obj == obj) { st.ns += part; ++st.n; found = true; break; }
+            if (!found && t_stats->sites.size() < 64) t_stats->sites.push_back({obj, caller, caller2, caller3, kind, part, 1});
+        }
         if (part > t_stats->top_ns) {
             t_stats->top_ns = part; t_stats->top_obj = obj; t_stats->top_caller = caller; t_stats->top_caller2 = caller2; t_stats->top_kind = kind;
         }
@@ -226,13 +234,27 @@ std::string take_thread_report() {
     for (ThreadStats* t : g_tstats) {
         const uint64_t run = t->run_ns.exchange(0), wait = t->wait_ns.exchange(0), sl = t->sleep_ns.exchange(0);
         const uint32_t nw = t->waits.exchange(0), ns = t->sleeps.exchange(0), nt = t->timeouts.exchange(0);
-        if (run < 2'000'000 && wait < 20'000'000 && sl < 20'000'000) { std::lock_guard l(t->m); t->top_ns = 0; continue; }
+        if (run < 2'000'000 && wait < 20'000'000 && sl < 20'000'000) { std::lock_guard l(t->m); t->top_ns = 0; t->sites.clear(); continue; }
         uint64_t tn; uint32_t to, tc, tc2; int tk;
-        { std::lock_guard l(t->m); tn = t->top_ns; to = t->top_obj; tc = t->top_caller; tc2 = t->top_caller2; tk = t->top_kind; t->top_ns = 0; }
-        char b[320];
+        std::string where;
+        {
+            std::lock_guard l(t->m);
+            tn = t->top_ns; to = t->top_obj; tc = t->top_caller; tc2 = t->top_caller2; tk = t->top_kind; t->top_ns = 0;
+            std::sort(t->sites.begin(), t->sites.end(), [](const auto& a, const auto& b) { return a.ns > b.ns; });
+            for (size_t i = 0; i < t->sites.size() && i < 3; ++i) {
+                const auto& st = t->sites[i];
+                char w[160];
+                std::snprintf(w, sizeof w, "; %.0f ms in %u %s %08x at %08x<%08x<%08x", double(st.ns) / 1e6, st.n, st.kind < 0 ? "sleeps" : "waits on", st.obj,
+                              st.c1, st.c2, st.c3);
+                where += w;
+            }
+            t->sites.clear();
+        }
+        char b[1024];
         std::snprintf(b, sizeof b, " | %08x ran %.0f, waited %.0f (%u, %u timed out), slept %.0f (%u); longest %.0f %s %08x type %d from %08x < %08x", t->tag, double(run) / 1e6,
                       double(wait) / 1e6, nw, nt, double(sl) / 1e6, ns, double(tn) / 1e6, tk < 0 ? "sleep" : "on", to, tk, tc, tc2);
         r += b;
+        r += where;
     }
     return r;
 }
