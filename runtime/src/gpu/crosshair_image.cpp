@@ -30,6 +30,7 @@ struct Source {
     int fitted_size = -1;
     int from_h = 0;  // gun marks: the picture height they were cut from
     bool sharp = false;  // drawn with nearest filtering (the reload mark's picture: pixel art)
+    float ox = 0, oy = 0;  // drawn moved by this many of its own pixels (the reload picture: onto the gun mark's ring)
 };
 Source g_src[2];
 Source g_xsrc[2];  // the gun marks with an X in the ring (made from g_src)
@@ -115,6 +116,29 @@ void fit(Source& s, int size) {
     s.fitted_size = size;
 }
 
+// Where a mark's ring is centred, from the picture's centre, in its pixels (x right, y down). Left and
+// right: the ring's outer edges along the middle row. Up and down: the outer edge on the side without
+// the stem (the longer run along the middle column is the stem), less the ring's radius.
+bool ring_offset(const std::vector<uint8_t>& rgba, int w, int h, float& dx, float& dy) {
+    if (w < 8 || h < 8) return false;
+    auto a = [&](int px, int py) { return rgba[(size_t(py) * size_t(w) + size_t(px)) * 4 + 3] >= 128; };
+    const int cy = h / 2, cx = w / 2;
+    int l = 0, r = w - 1, t = 0, b = h - 1;
+    while (l < w && !a(l, cy)) ++l;
+    while (r >= 0 && !a(r, cy)) --r;
+    while (t < h && !a(cx, t)) ++t;
+    while (b >= 0 && !a(cx, b)) --b;
+    if (l >= r || t >= b) return false;
+    int tl = t, bl = b;  // the outermost runs along the middle column
+    while (tl < h && a(cx, tl)) ++tl;
+    while (bl >= 0 && a(cx, bl)) --bl;
+    const float radius = float(r + 1 - l) / 2.0f;
+    dx = float(l + r + 1) / 2.0f - float(w) / 2.0f;
+    const float ring_cy = (tl - t) > (b - bl) ? float(b + 1) - radius : float(t) + radius;
+    dy = ring_cy - float(h) / 2.0f;
+    return std::fabs(dx) < float(w) / 8 && std::fabs(dy) < float(h) / 8;
+}
+
 // The reload mark: the gun mark with its centre dot taken out and an X drawn across the inside of the
 // ring, in the ring's colour and about its thickness. Found by measuring the picture: going right from
 // the centre, the dot, a gap, then the ring.
@@ -198,7 +222,15 @@ void make_x(const Source& s, Source& x) {
                 // picture height): pixel for pixel the size the normal mark is drawn at.
                 x.from_h = s.from_h;
                 x.sharp = true;
-                std::fprintf(stderr, "[crosshair] reload mark from a picture (%dx%d, x%d)\n", iw / m, ih / m, m);
+                // Its ring put on the gun mark's ring (the game's marks aren't centred in their pictures:
+                // player 1's ring sits a pixel or two above the middle, player 2's below), so it doesn't
+                // jump when the mark changes.
+                float gx = 0, gy = 0, px = 0, py = 0;
+                if (ring_offset(s.rgba, s.w, s.h, gx, gy) && ring_offset(x.rgba, x.w, x.h, px, py)) {
+                    x.ox = gx - px;
+                    x.oy = gy - py;
+                }
+                std::fprintf(stderr, "[crosshair] reload mark from a picture (%dx%d, x%d, moved %.1f,%.1f)\n", iw / m, ih / m, m, x.ox, x.oy);
                 return;
             }
             stbi_image_free(img);
@@ -255,6 +287,14 @@ bool probe(const char* path, int& w, int& h) {
     return path && *path && stbi_info(path, &w, &h, &n) && w > 0 && h > 0;
 }
 
+void offset(int player, float& ox, float& oy) {
+    ox = oy = 0;
+    if (player < 0 || player > 1) return;
+    std::lock_guard lk(g_load_m);
+    const Source& s = pick(player);
+    ox = s.ox;
+    oy = s.oy;
+}
 int source_height(int player) {
     if (player < 0 || player > 1) return 0;
     std::lock_guard lk(g_load_m);

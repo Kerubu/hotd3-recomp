@@ -3048,6 +3048,10 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         const float qw = float(sw) * k, qh = float(sh) * k;
         const float w43 = float(h) * 4.0f / 3.0f, off = (float(w) - w43) / 2.0f;
         float cx = off + ax * w43 / 640.0f, cy = ay * float(h) / 480.0f;
+        float ox = 0, oy = 0;
+        crosshair::offset(p, ox, oy);
+        cx += ox * k;
+        cy += oy * k;
         if (sharp) cx = std::round(cx - qw / 2) + qw / 2, cy = std::round(cy - qh / 2) + qh / 2;
         if (!any) {
             g_dev->set_target(target, dev::Tex{}, w, h);
