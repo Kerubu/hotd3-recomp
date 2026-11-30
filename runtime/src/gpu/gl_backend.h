@@ -29,6 +29,9 @@ bool shared();
 bool widescreen();
 // The 4:3 picture's share of the displayed width (1: widescreen off).
 double widescreen_factor();
+// Zoomed cutscenes (HOTD3_CUTSCENE_ZOOM=1): how much the 3D picture is to be magnified now (1: not), set
+// from the letterbox bars' height so the picture between them fills the screen.
+double cutscene_zoom();
 // Widescreen: the game's own projection is widened (hooks.cpp: its culling then covers the side
 // areas), so its 3D draws are already narrowed and the renderer leaves them as they are.
 bool game_widens();

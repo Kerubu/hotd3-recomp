@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -213,6 +214,17 @@ void guest_hook(Cpu& c, uint32_t entry) {
             if (k < 1.0 && gpu::pgraph::glb::game_widens()) {
                 const uint32_t arg = c.esp + 8;  // [esp] return address, +4 fov, +8 aspect
                 wr<float>(arg, float(double(rd<float>(arg)) / k));
+                // Zoomed cutscenes: a narrower field of view (the fov is an angle in 65536ths of a turn), so
+                // the picture between the letterbox bars fills the screen; 1 outside cutscenes.
+                const double z = gpu::pgraph::glb::cutscene_zoom();
+                if (z > 1.0001) {
+                    const int32_t fov = int32_t(rd<uint32_t>(c.esp + 4));
+                    if (fov > 0 && fov < 32768) {
+                        const double a = double(fov) * (2.0 * 3.14159265358979 / 65536.0);
+                        const double na = 2.0 * std::atan(std::tan(a / 2.0) / z);
+                        wr<uint32_t>(c.esp + 4, uint32_t(int32_t(std::lround(na * 65536.0 / (2.0 * 3.14159265358979)))));
+                    }
+                }
             }
             break;
         }

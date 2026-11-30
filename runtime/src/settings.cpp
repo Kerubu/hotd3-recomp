@@ -35,6 +35,11 @@ const std::vector<Option> kOptions = {
      "Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display "
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
      {{"auto", "Match display"}, {"0", "4:3 (original)"}, {"16:9", "16:9"}, {"16:10", "16:10"}, {"21:9", "21:9"}}, "0"},  // 4:3 until HOTD3's widescreen hooks exist (hooks.cpp)
+    {"cutscene_zoom", "HOTD3_CUTSCENE_ZOOM", "Display", "Cutscenes in widescreen",
+     "Zoomed: in widescreen, the cutscenes fill the screen with no black bars (the camera zooms in, and back out "
+     "as the bars would slide away when play resumes); character profiles go to the screen's corners. "
+     "Letterboxed: as the arcade, with the black bars.",
+     {{"0", "Letterboxed (arcade)"}, {"1", "Zoomed to fill"}}, "0"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",

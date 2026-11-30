@@ -164,6 +164,16 @@ u64 g_epoch = 0;
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
+// Zoomed cutscenes (HOTD3_CUTSCENE_ZOOM=1, widescreen): the letterbox bars' height (640x480 units) as
+// last measured, and the zoom that fills the screen's height with the picture between them.
+float g_bar_h_frame = 0;      // the tallest bar drawn this frame
+u64 g_bar_frame = ~0ull;      // its frame
+std::atomic<float> g_bar_h{0};
+std::atomic<float> g_cut_zoom{1.0f};
+bool cutscene_zoom_on() {
+    static const bool on = [] { const char* e = std::getenv("HOTD3_CUTSCENE_ZOOM"); return e && (!std::strcmp(e, "1") || !std::strcmp(e, "on")); }();
+    return on && g_wide_k < 1.0;
+}
 u64 g_3d_epoch = ~0ull;  // last frame with a 3D draw (any target)
 std::atomic<bool> g_no_cull{false};   // F8 (developer)
 std::atomic<bool> g_no_atest{false};  // F7 (developer)
@@ -719,6 +729,7 @@ const char* const kDrawBlock = R"(layout(std140, binding = 0) uniform Draw {
     int uHudBase;           // hudSide index = vertex index - uHudBase
     float uPointScale;      // render scale for point sizes a vertex program writes (oPts)
     float uDepthSlope;      // w-buffered draws: polygon offset's slope factor (uClipX.z: 1/depth max, .w: offset)
+    float uShiftY;          // zoomed cutscenes: a character profile moved up or down into a corner (clip space, times w)
 };
 )";
 const char* const kVsCommon = R"(layout(std430, binding = 3) readonly buffer HudSides { float hudSide[]; };
@@ -736,6 +747,7 @@ layout(location = 10) out float vClip;  // 1: keep inside the 4:3 part (hudSide 
 vec4 widen(vec4 c) {
     vFull = uWide < 0.0 ? 1.0 : 0.0;
     vClip = 0.0;
+    c.y += uShiftY * c.w;
     if (uWide > 0.0 && uWide < 1.0) {
         // 3: a 3D draw the game's widened projection narrowed already (4: and a HUD piece).
         if (uWideShift > 2.5) {
@@ -1066,8 +1078,9 @@ struct DrawUbo {
     int32_t hud_base;
     float point_scale;
     float depth_slope;
+    float shift_y, pad_y[3];
 };
-static_assert(sizeof(DrawUbo) == 528, "std140 layout of Draw");
+static_assert(sizeof(DrawUbo) == 544, "std140 layout of Draw");
 DrawUbo g_draw_ubo;  // filled by setup_draw; hud_base completed by the draw
 
 struct GpuVertex {
@@ -1332,6 +1345,7 @@ u64 g_draw_tex0_hash = 0;  // content hash of stage 0's texture for the draw bei
 // gl_VertexID - uHudBase.
 std::vector<float> g_hud_sides;
 TriBox g_profile_prev{0, 0, 0, 0}, g_profile_cur{1e30f, 1e30f, -1e30f, -1e30f};
+float g_profile_shift_y = 0;  // this draw's vertical move (zoomed cutscenes: profiles to the corners)
 u64 g_profile_frame = ~0ull;
 std::vector<TriBox> g_draw_tris;    // this draw's triangles (640x480 bounds)
 std::vector<u32> g_draw_corners;    // their corner vertices (3 each)
@@ -1514,16 +1528,34 @@ bool hud_enabled(const DrawState& d) {
     // Off for now: the profiles stay where the game puts them (they're to go to the corners with a
     // zoomed-in cutscene option, HOTD3_CUTSCENE_ZOOM, not done yet). The subtitles' box is on the same
     // layer and was dragged along to a side.
-    static const bool move_profiles = std::getenv("HOTD3_CUTSCENE_ZOOM") != nullptr;
-    if (move_profiles && hotd3_profile_layer_w(d.bw0) && g_epoch <= g_cutscene_epoch + 30 && d.by0 < 360.0f) {
+    // With zoomed cutscenes on, the profiles go to the screen's corners: out to the edge on their side, and
+    // up (or down) by the letterbox bar's height, into the room the bars left.
+    // (The prologue draws its profiles on the HUD layer: those count while no gameplay HUD is up -- not in
+    // boss fights, which have letterbox bars too.)
+    const bool gameplay_hud = g_score_seen_epoch != ~0ull && g_score_seen_epoch + 30 >= g_epoch;
+    if (cutscene_zoom_on() && (hotd3_profile_layer_w(d.bw0) || (hotd3_hud_layer_w(d.bw0) && !gameplay_hud)) &&
+        g_epoch <= g_cutscene_epoch + 30 && d.by0 < 360.0f && d.by1 <= 372.0f) {
         if (g_profile_frame != g_epoch) {
             g_profile_prev = g_profile_cur;
             g_profile_cur = TriBox{1e30f, 1e30f, -1e30f, -1e30f};
             g_profile_frame = g_epoch;
         }
         g_profile_cur.x0 = std::min(g_profile_cur.x0, d.bx0); g_profile_cur.x1 = std::max(g_profile_cur.x1, d.bx1);
+        g_profile_cur.y0 = std::min(g_profile_cur.y0, d.by0); g_profile_cur.y1 = std::max(g_profile_cur.y1, d.by1);
         const TriBox& u = g_profile_prev.x1 > g_profile_prev.x0 ? g_profile_prev : g_profile_cur;
+        // (On the HUD layer, only what reaches toward a side, as the profiles do: not the captions typed out
+        // across the picture at the start of the prologue.)
+        if (!hotd3_profile_layer_w(d.bw0) && !(u.x0 < 80.0f || u.x1 > 560.0f)) return false;
         g_hud_sides.assign(g_draw_vertices, u.x0 + u.x1 < 640.0f ? -1.0f : 1.0f);
+        const float bar = g_bar_h.load(std::memory_order_relaxed);
+        // (Up into the top bar's room; a profile in the lower half goes down only as far as the subtitles allow.)
+        // (At the top right, no higher than under "SKIP WITH THE START BUTTON", which ends at y 54.)
+        const float dy = u.y0 + u.y1 >= 480.0f ? std::clamp(372.0f - u.y1, 0.0f, bar)
+                         : u.x0 + u.x1 >= 640.0f ? -std::clamp(u.y0 - 60.0f, 0.0f, bar) : -bar;
+        g_profile_shift_y = 2.0f * dy / 480.0f;
+        if (static const bool tp = std::getenv("HOTD3_TRACE_PROFILE") != nullptr; tp)
+            std::fprintf(stderr, "[profile] frame %llu box %.0f,%.0f-%.0f,%.0f group %.0f,%.0f-%.0f,%.0f bar %g shift %g\n", (unsigned long long)g_epoch,
+                         d.bx0, d.by0, d.bx1, d.by1, u.x0, u.y0, u.x1, u.y1, bar, g_profile_shift_y);
         return true;
     }
     // HOTD3's HUD sits in fixed places: each player's shotgun shells in a column at the side
@@ -1794,11 +1826,25 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         else if (d.bx0 >= 475.0f) g_shells_epoch[1] = g_epoch;
     }
     // Cutscene letterbox bars and movie frames: not a screen to shoot at (the crosshair stays hidden).
-    if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f)
+    if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f) {
         g_cutscene_epoch = g_epoch;
+        // (Zoomed cutscenes: the bar's height. Top bar: from the top edge; bottom bar: to the bottom edge.)
+        if (d.surf.width == 640 && d.surf.height == 480 && (d.by0 <= 2.0f || d.by1 >= 478.0f)) {
+            const float bh = d.by0 <= 2.0f ? std::max(0.0f, d.by1) : std::max(0.0f, 480.0f - d.by0);
+            if (g_bar_frame != g_epoch) { g_bar_frame = g_epoch; g_bar_h_frame = 0; }
+            g_bar_h_frame = std::max(g_bar_h_frame, std::min(bh, 120.0f));
+        }
+    }
     // (Movie frames drawn 4:3 or smaller -- the chapter title cards -- count too: big, moving pictures.)
     if (d.textured() && g_draw_tex0_moving && (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
         g_cutscene_epoch = g_epoch;
+    g_profile_shift_y = 0.0f;
+    if (static const bool tw = std::getenv("HOTD3_TRACE_CUTW") != nullptr; tw && g_epoch <= g_cutscene_epoch + 2 && d.surf.width == 640 && d.bx1 > d.bx0) {
+        static std::map<std::pair<int, int>, int> seen;
+        if (seen[{int(d.bw0 * 1000), int(d.by0) / 40}]++ < 2)
+            std::fprintf(stderr, "[cutw] frame %llu flat %d w %g (/scale %g) box %.0f,%.0f-%.0f,%.0f\n", (unsigned long long)g_epoch, d.flat2d, d.bw0,
+                         d.bw0 / g_layer_scale, d.bx0, d.by0, d.bx1, d.by1);
+    }
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
     // HOTD3_TRACE_BARS=1 (testing): wide, short 2D draws (letterbox bars, banners).
     if (static const bool tb = std::getenv("HOTD3_TRACE_BARS") != nullptr; tb && d.surf.width == 640 && d.bx1 - d.bx0 >= 560.0f && d.bx1 - d.bx0 < 700.0f && d.by1 - d.by0 < 120.0f && (d.by0 < 4.0f || d.by1 > 476.0f)) {
@@ -1902,6 +1948,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         rs.sh = g_cur_gh;
     }
     u.wide_shift = fmv_zoom ? 2.0f : hud ? 1.0f : 0.0f;
+    u.shift_y = hud ? g_profile_shift_y : 0.0f;
     // The game's widened projection (hooks.cpp) narrowed its 3D draws already; 2D layers (the
     // game's own screen coordinates) still take the renderer's narrowing.
     if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f)
@@ -2161,6 +2208,13 @@ bool hidden_board_id(const DrawState& d) {
            d.by0 >= 365.0f && d.by1 <= 405.0f && d.by1 - d.by0 <= 20.0f;
 }
 
+// Zoomed cutscenes: the letterbox bars aren't drawn (the zoomed picture fills their place).
+bool hidden_bar(const DrawState& d) {
+    return cutscene_zoom_on() && d.surf.width == 640 && d.surf.height == 480 && (d.flat2d || d.full_screen_2d) && !d.textured() &&
+           (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f &&
+           (d.by0 <= 2.0f || d.by1 >= 478.0f);
+}
+
 void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     if (tris.empty() || skip_stale_map(d_in, tris)) return;
     DrawState d = d_in;
@@ -2218,7 +2272,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     ps.emplace(g_prof_prog);
     g_trace_path = "cpu";
     setup_draw(d, program_for(d));  // culled on the CPU: no face culling here
-    if (hidden_board_id(d)) return;
+    if (hidden_board_id(d) || hidden_bar(d)) return;
 
     ps.emplace(g_prof_vbo);
     // Vertices: screen space -> clip space (keeping w for perspective-correct interpolation)
@@ -2556,6 +2610,7 @@ bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& 
     if (!cs) return true;
     std::optional<ProfScope> ps;
     setup_draw(d, prog);
+    if (hidden_bar(d)) return true;
     ps.emplace(g_prof_vbo);
 
     // Face culling on the GPU (NV2A meaning; the device maps it to its own orientation).
@@ -3020,6 +3075,14 @@ void flush() {
             else start_readback(cs);
         }
     g_dev->flush();  // end of the guest frame: submit it
+    // Zoomed cutscenes: the frame's letterbox bars set the next frames' zoom (no bars: none). The picture
+    // between the bars (480 - 2 bars high) is scaled to the screen's height; as the game slides the bars
+    // away at a cutscene's end, the zoom eases back out with them.
+    if (cutscene_zoom_on()) {
+        const float b = g_bar_frame == g_epoch ? g_bar_h_frame : 0.0f;
+        g_bar_h.store(b, std::memory_order_relaxed);
+        g_cut_zoom.store(b > 0.5f ? std::min(480.0f / (480.0f - 2.0f * b), 1.6f) : 1.0f, std::memory_order_relaxed);
+    }
     ++g_epoch;
     g_epoch_now.store(g_epoch, std::memory_order_relaxed);
 }
@@ -3060,6 +3123,7 @@ void configure() {
 }
 bool shared() { return g_shared; }
 bool widescreen() { return g_wide_k < 1.0; }
+double cutscene_zoom() { return cutscene_zoom_on() ? double(g_cut_zoom.load(std::memory_order_relaxed)) : 1.0; }
 double widescreen_factor() { return g_wide_k; }
 bool game_widens() {
     static const bool on = !(std::getenv("HOTD3_WIDE_CULL") && std::getenv("HOTD3_WIDE_CULL")[0] == '0');
