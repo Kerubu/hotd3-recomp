@@ -1625,6 +1625,11 @@ bool hud_enabled(const DrawState& d) {
     int side = skip ? 1
                : it != g_hud_prev_side.end() ? it->second
                : near != 99 ? near
+               // A new text piece low in the bottom band (PRESS START / FREE PLAY / INSERT COIN under each
+               // player's side, with separate coin chutes): goes by its own place at once -- it used to show a
+               // frame in the 4:3 spot first, then jump out. (Subtitles end above this band.)
+               : text && box.y0 >= 400.0f && box.y1 >= 425.0f && box.x1 - box.x0 <= 200.0f
+                   ? ((box.x0 + box.x1) / 2 < 290.0f ? -1 : (box.x0 + box.x1) / 2 > 350.0f ? 1 : 0)
                : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
     // Along the bottom (HOLD YOUR FIRE, PRESS START / FREE PLAY in cutscenes): a piece that was at a side
     // stays there through a few frames' decisions of "middle" (they blink and fade, and now and then
