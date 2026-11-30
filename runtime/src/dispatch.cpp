@@ -1,6 +1,7 @@
 #include <time.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -12,11 +13,28 @@
 
 namespace hotd3 {
 
-GuestFunc lookup_function(uint32_t addr) {
+static GuestFunc lookup_slow(uint32_t addr) {
     const FuncEntry* end = hotd3_func_table + hotd3_func_table_size;
     const FuncEntry* it = std::lower_bound(hotd3_func_table, end, addr,
                                            [](const FuncEntry& e, uint32_t a) { return e.addr < a; });
     return (it != end && it->addr == addr) ? it->fn : nullptr;
+}
+
+// Indirect calls (virtual functions, destructor loops over big arrays) look up the same few targets
+// over and over: a small direct-mapped cache in front of the binary search.
+GuestFunc lookup_function(uint32_t addr) {
+    struct Slot { std::atomic<uint64_t> v{0}; };  // addr << 32 | index+1 into the table
+    static Slot cache[4096];
+    Slot& s = cache[(addr ^ (addr >> 12)) & 4095];
+    const uint64_t v = s.v.load(std::memory_order_relaxed);
+    if (v && uint32_t(v >> 32) == addr) return hotd3_func_table[uint32_t(v) - 1].fn;
+    GuestFunc fn = lookup_slow(addr);
+    if (fn) {
+        const FuncEntry* end = hotd3_func_table + hotd3_func_table_size;
+        const FuncEntry* it = std::lower_bound(hotd3_func_table, end, addr, [](const FuncEntry& e, uint32_t a) { return e.addr < a; });
+        s.v.store(uint64_t(addr) << 32 | uint64_t(it - hotd3_func_table + 1), std::memory_order_relaxed);
+    }
+    return fn;
 }
 
 static void dump_regs(const Cpu& c) {

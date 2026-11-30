@@ -248,7 +248,7 @@ static bool looks_like_return(uint32_t a) {
         if (rd<uint8_t>(a - k) == 0xFF && ((rd<uint8_t>(a - k + 1) >> 3) & 7) == 2) return true;
     return false;
 }
-// Every half millisecond, the running guest thread notes where it is at its next loop back-edge
+// Every millisecond or so, the running guest thread notes where it is at its next loop back-edge
 // (on its own thread: nothing reads another thread's state). HOTD3_SAMPLE=0: off.
 void start_sampler() {
     static std::once_flag once;
@@ -256,7 +256,7 @@ void start_sampler() {
         if (std::getenv("HOTD3_SAMPLE") && !std::strcmp(std::getenv("HOTD3_SAMPLE"), "0")) return;
         std::thread([] {
             for (;;) {
-                std::this_thread::sleep_for(std::chrono::microseconds(500));
+                platform::sleep_for(std::chrono::milliseconds(1));  // (sleep_for below 1 ms spins on MinGW)
                 if (!g_owner_tagged.load(std::memory_order_relaxed)) continue;
                 g_sample_request.store(true, std::memory_order_relaxed);
                 g_yield_request.store(true, std::memory_order_relaxed);
@@ -269,7 +269,7 @@ void take_sample(uint32_t esp) {
     if (!t || esp < 0x1000u || esp > mem::kRamSize - 1024u) return;
     uint32_t a[3] = {0, 0, 0};
     int n = 0;
-    for (uint32_t i = 0; i < 256 && n < 3; ++i) {
+    for (uint32_t i = 0; i < 96 && n < 3; ++i) {
         const uint32_t v = rd<uint32_t>(esp + 4 * i);
         if (looks_like_return(v)) a[n++] = v;
     }

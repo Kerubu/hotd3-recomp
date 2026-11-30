@@ -80,6 +80,9 @@ void call_indirect(Cpu& c, uint32_t target, uint32_t ret_addr);
 struct GuestLongjmp { uint32_t target; };
 // Called at the start of functions listed in config/hotd3_hooks.txt (runtime/src/hooks.cpp).
 void guest_hook(Cpu& c, uint32_t entry);
+// Functions listed as "replace 0x..." in config/hotd3_hooks.txt: true when the runtime did the
+// whole function natively (including its ret), false to run the game's code.
+bool guest_replace(Cpu& c, uint32_t entry);
 // Once per guest vblank (video timing thread): cabinet settings applied to game state.
 void per_vblank();
 void request_scene_skip();  // testing: end the current section (see hooks.cpp)

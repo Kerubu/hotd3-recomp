@@ -9,6 +9,7 @@ namespace hotd3 {
 
 // Function entries whose generated code first calls hotd3::guest_hook(c, entry) (--hooks-file).
 extern std::set<uint32_t> g_hook_entries;
+extern std::set<uint32_t> g_replace_entries;
 // setjmp / longjmp (--setjmp, --longjmp-jump): calls to a setjmp function catch a
 // hotd3::GuestLongjmp for their return address; the longjmp's final `jmp [buf.eip]`
 // instruction throws one, unwinding the host stack to the setjmp caller (the guest registers

@@ -3,3 +3,6 @@
 # Regenerate with --hooks-file config/hotd3_hooks.txt after editing.
 # (addresses are specific to the HOTD3 executable, see game.h kXbeSha1)
 0x000f9130  # camera projection (fov, aspect, near, far): widescreen culling
+# "replace 0x...": the runtime does the whole function natively (hooks.cpp guest_replace).
+replace 0x000f9530  # byte-by-byte copy (dst, src, n): the loader's decompression; slow when recompiled
+replace 0x000f9560  # dword copy (dst, src, n bytes)

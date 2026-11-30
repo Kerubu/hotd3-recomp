@@ -196,6 +196,50 @@ void per_vblank() {
         }
 }
 
+// The game's own copy loops, done natively: the loader decompresses with them, a byte at a time,
+// which recompiled (a memory access and a loop check per byte) took tens of milliseconds a load
+// and froze the game over screen. Same results as the game's code: registers, overlap and all.
+// HOTD3_NATIVE_COPY=0: off.
+bool guest_replace(Cpu& c, uint32_t entry) {
+    static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
+    if (!on) return false;
+    const uint32_t dst = rd<uint32_t>(c.esp + 4), src = rd<uint32_t>(c.esp + 8), n = rd<uint32_t>(c.esp + 12);
+    switch (entry) {
+        case 0x000f9530: {  // copy n bytes forward, one at a time; returns n
+            if (n == 0) { c.eax = 0; c.ecx = 0; c.cf = false; c.zf = true; c.esp += 4; return true; }
+            if (uint64_t(dst) + n > mem::kRamSize || uint64_t(src) + n > mem::kRamSize) return false;
+            uint8_t* d = host_ptr(dst);
+            const uint8_t* sp = host_ptr(src);
+            if (dst > src && dst < src + n) {  // overlapping forwards: repeats the pattern, as the byte loop does
+                for (uint32_t i = 0; i < n; ++i) d[i] = sp[i];
+            } else {
+                std::memmove(d, sp, n);
+            }
+            c.eax = n; c.ecx = n;
+            c.edx = (c.edx & 0xFFFFFF00u) | rd<uint8_t>(dst + n - 1);
+            c.cf = false; c.zf = false;
+            c.esp += 4;
+            return true;
+        }
+        case 0x000f9560: {  // copy n/4 dwords forward; returns dst + 4 * (n/4)
+            const uint32_t k = n >> 2;
+            c.edx = k; c.eax = dst;
+            if (k == 0) { c.cf = false; c.zf = true; c.esp += 4; return true; }
+            if (uint64_t(dst) + 4ull * k > mem::kRamSize || uint64_t(src) + 4ull * k > mem::kRamSize) return false;
+            if (dst > src && dst < src + 4 * k) {
+                for (uint32_t i = 0; i < k; ++i) wr<uint32_t>(dst + 4 * i, rd<uint32_t>(src + 4 * i));
+            } else {
+                std::memmove(host_ptr(dst), host_ptr(src), size_t(k) * 4);
+            }
+            c.ecx = src - dst; c.eax = dst + 4 * k; c.edx = 0;
+            c.cf = false; c.zf = true;
+            c.esp += 4;
+            return true;
+        }
+    }
+    return false;
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
         case 0x000f9130: {

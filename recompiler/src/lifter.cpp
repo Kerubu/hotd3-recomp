@@ -17,6 +17,7 @@ namespace hotd3 {
 
 std::set<uint32_t> g_setjmp_funcs, g_longjmp_jumps;
 std::set<uint32_t> g_hook_entries;  // functions that call hotd3::guest_hook(c, entry) first
+std::set<uint32_t> g_replace_entries;  // functions that first offer themselves to hotd3::guest_replace (true: done, returned)
 
 std::string fn_name(uint32_t va) {
     char b[32];
@@ -129,6 +130,7 @@ public:
 
         std::string s = "void " + fn_name(f_.entry) + "(hotd3::Cpu& c) {\n";
         if (g_hook_entries.count(f_.entry)) s += "    hotd3::guest_hook(c, " + hex(f_.entry) + ");\n";
+        if (g_replace_entries.count(f_.entry)) s += "    if (hotd3::guest_replace(c, " + hex(f_.entry) + ")) return;\n";
         if (f_.insns.empty() || f_.insns.begin()->first != f_.entry) {
             labels_.insert(f_.entry);
             s += "    goto " + label(f_.entry) + ";\n";
