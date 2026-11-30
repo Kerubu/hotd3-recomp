@@ -1,4 +1,5 @@
 #include "../scheduler.h"
+#include "../log.h"
 #include "gl_backend.h"
 #include "gpu/device.h"
 #include "gpu/gl_device.h"
@@ -1825,6 +1826,19 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         }
     }
 
+    // Stutter log: the route map's P marker and the end of its route line, each frame they move
+    // (after a game over the P should glide; this tells a game-side step back from a display one).
+    if (d.flat2d && (g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull || g_draw_tex0_hash == 0x522dbf49fe609fb6ull)) {
+        static int lines = 0;
+        static float last[2][2] = {{-1, -1}, {-1, -1}};
+        const int k = g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull ? 0 : 1;
+        if ((d.bx0 != last[k][0] || d.by0 != last[k][1]) && lines < 3000) {
+            ++lines;
+            last[k][0] = d.bx0; last[k][1] = d.by0;
+            std::fprintf(stderr, "[mapP] %s epoch %llu t %.1f ms box %.2f,%.2f-%.2f,%.2f\n", k ? "line" : "P   ",
+                         (unsigned long long)g_epoch, log::uptime() * 1000.0, d.bx0, d.by0, d.bx1, d.by1);
+        }
+    }
     ps.emplace(g_prof_state);
     // Uniforms (uploaded by the draw, once it knows uHudBase)
     DrawUbo& u = g_draw_ubo;
