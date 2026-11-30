@@ -38,9 +38,10 @@ const std::vector<Option> kOptions = {
     {"cutscene_zoom", "HOTD3_CUTSCENE_ZOOM", "Display", "Cutscenes in widescreen",
      "On, with borders: the widened view with the arcade's black bars at the top and bottom. "
      "On, without borders: the same widened view with the bars taken away, so the picture behind them shows. "
-     "Zoomed to fill: the camera zooms in to fill the screen (and back out as the bars would slide away when "
-     "play resumes); character profiles go to the screen's corners.",
-     {{"0", "On, with borders"}, {"2", "On, without borders"}, {"1", "Zoomed to fill"}}, "0"},
+     "Zoomed to fill (Experimental): the camera zooms in to fill the screen (and back out as the bars would "
+     "slide away when play resumes); character profiles go to the screen's corners. This feature is unlikely "
+     "to be improved on in later builds.",
+     {{"0", "On, with borders"}, {"2", "On, without borders"}, {"1", "Zoomed to fill (Experimental)"}}, "0"},
     {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
      "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
