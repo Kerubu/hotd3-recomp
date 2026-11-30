@@ -836,6 +836,11 @@ float g_reverb_wet = 1.0f;
 // Stereo downmix of the DSOUND speaker mixbins: 0/1 front L/R, 2 centre, 3 LFE,
 // 4/5 back L/R, 6-9 the 3D (crosstalk) front/back L/R. Effect sends (I3DL2
 // reverb, FX) are processed by the GP DSP on hardware and are dropped here.
+// The positioned sounds' compressor (see downmix): above the threshold (an envelope in full-scale units)
+// the level rises only 1/ratio as fast. Attack ~2 ms, release ~250 ms (per sample at 48 kHz).
+float g_env3d_max = 0, g_envdry_max = 0;  // (HOTD3_TRACE_LOUD)
+float kComp3dThreshold = 0.22f, kComp3dRatio = 4.0f;
+constexpr float kComp3dAttack = 0.01f, kComp3dRelease = 0.0001f;
 void downmix(const float (*mix)[kFrame], float* out /* kFrame*2 */) {
     constexpr float k = 0.7071f;
     for (int i = 0; i < kFrame; ++i) {
@@ -845,8 +850,27 @@ void downmix(const float (*mix)[kFrame], float* out /* kFrame*2 */) {
         // none was applied). They came out 12-14 dB above the music and guns -- the chapter title
         // cards' whoosh, the bosses. g_3d_gain = 1/4 (as an HRTF headroom of 2) puts the chapter card
         // whoosh at the level of a gunshot; the launcher's "Positioned sounds" setting adjusts it.
-        out[2 * i] = mix[0][i] + c + mix[4][i] * k + (mix[6][i] + mix[8][i] * k) * g_3d_gain;
-        out[2 * i + 1] = mix[1][i] + c + mix[5][i] * k + (mix[7][i] + mix[9][i] * k) * g_3d_gain;
+        // The loudest positioned sounds (the first boss's entrance boom, groans and footsteps, which the
+        // game plays right at the listener) still came out well above everything else: the 3D sounds
+        // go through a compressor of their own, which leaves quieter ones (enemies, footsteps further
+        // off) as they were and holds the peaks down toward a gunshot's level.
+        float l3 = (mix[6][i] + mix[8][i] * k) * g_3d_gain, r3 = (mix[7][i] + mix[9][i] * k) * g_3d_gain;
+        {
+            static float env = 0;
+            const float a = std::max(std::fabs(l3), std::fabs(r3));
+            env = a > env ? env + (a - env) * kComp3dAttack : env + (a - env) * kComp3dRelease;
+            g_env3d_max = std::max(g_env3d_max, env);
+            static float envd = 0;
+            const float ad = std::max(std::fabs(mix[0][i] + c + mix[4][i] * k), std::fabs(mix[1][i] + c + mix[5][i] * k));
+            envd = ad > envd ? envd + (ad - envd) * kComp3dAttack : envd + (ad - envd) * kComp3dRelease;
+            g_envdry_max = std::max(g_envdry_max, envd);
+            if (env > kComp3dThreshold) {
+                const float g = std::pow(kComp3dThreshold / env, 1.0f - 1.0f / kComp3dRatio);
+                l3 *= g; r3 *= g;
+            }
+        }
+        out[2 * i] = mix[0][i] + c + mix[4][i] * k + l3;
+        out[2 * i + 1] = mix[1][i] + c + mix[5][i] * k + r3;
         // FX sends (mixbin 12 on): on hardware HOTD3's DSP effects program mixes these back into
         // the speakers. The gun shots and the shotgun pump are sent only there (mixbin 12), so
         // without this they were silent. Pass them through dry, centred.
@@ -970,7 +994,8 @@ bool run_frame(float* out) {
         double total = 0;
         for (auto& [k, ls] : g_loud) { top.push_back({ls.energy, k}); total += ls.energy; }
         std::sort(top.rbegin(), top.rend());
-        std::fprintf(stderr, "[loud] t %.1f total rms %.3f:", log::uptime(), std::sqrt(total / (1500.0 * kFrame)));
+        std::fprintf(stderr, "[loud] t %.1f env3d %.3f envdry %.3f total rms %.3f:", log::uptime(), g_env3d_max, g_envdry_max, std::sqrt(total / (1500.0 * kFrame)));
+        g_env3d_max = g_envdry_max = 0;
         for (size_t i = 0; i < top.size() && i < 4; ++i) {
             const LoudStat& ls = g_loud[top[i].second];
             std::fprintf(stderr, " | ba %06llx%s rms %.3f fmt %08x bins %d,%d,%d,%d,%d,%d,%d,%d vol %x,%x,%x,%x,%x,%x,%x,%x",
@@ -1295,6 +1320,8 @@ void init(bool play) {
     if (const char* s = std::getenv("HOTD3_FX_GAIN")) g_fx_gain = float(std::atof(s));
     if (const char* s = std::getenv("HOTD3_FX_DUP")) g_fx_dup = std::atoi(s) != 0;
     if (const char* s = std::getenv("HOTD3_3D_GAIN")) g_3d_gain = float(std::atof(s));
+    if (const char* s = std::getenv("HOTD3_3D_COMP")) kComp3dThreshold = float(std::atof(s));  // (testing: threshold; 9 = off)
+    if (const char* s = std::getenv("HOTD3_3D_RATIO")) kComp3dRatio = float(std::atof(s));
     g_trace_loud = std::getenv("HOTD3_TRACE_LOUD") != nullptr;
     if (const char* s = std::getenv("HOTD3_APU_SOLO")) {  // mute every voice except these
         bool keep[kMaxVoices] = {};
