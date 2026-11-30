@@ -282,9 +282,16 @@ KEXPORT(KeDelayExecutionThread) {
         sched::yield_to_equals();
         return STATUS_SUCCESS;
     }
+    // The arcade library's media thread (acThread_Update, 0x11C990) services the game's file reads
+    // between Sleep(10)s, so every read step of a load waited up to 10 ms, and the game over screen
+    // (which waits for its loads) froze for 50 ms and more. It polls 1 ms apart here instead.
+    // HOTD3_FAST_MEDIA=0: off.
+    static const bool fast_media = !(std::getenv("HOTD3_FAST_MEDIA") && !std::strcmp(std::getenv("HOTD3_FAST_MEDIA"), "0"));
+    s64 wait = rel;
+    if (fast_media && current_caller3() == 0x0011C9ABu && wait > 10000) wait = 10000;
     sched::Unlocked unlocked;
     const auto t0 = std::chrono::steady_clock::now();
-    platform::sleep_for(std::chrono::nanoseconds(rel * 100));
+    platform::sleep_for(std::chrono::nanoseconds(wait * 100));
     sched::note_wait(u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()), -1,
                      rel / 10000, true, 0, current_caller(), current_caller2(), current_caller3());
     return STATUS_SUCCESS;
