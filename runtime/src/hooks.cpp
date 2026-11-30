@@ -134,7 +134,7 @@ void per_vblank() {
     }
     // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it -- from
     // the reload press (with shells to load) until the shotgun is full again and can fire (at least
-    // a moment, in case the shells go in at once).
+    // a moment, in case the shells go in at once, or the gun was already full).
     {
         static Uint64 seen[2] = {0, 0}, since[2] = {0, 0};
         static bool reloading[2] = {false, false};
@@ -144,7 +144,7 @@ void per_vblank() {
             const Uint64 r = io::input::last_reload_ns(p);
             if (r != seen[p]) {
                 seen[p] = r;
-                if (player_in_game(p) && ammo < kShells) reloading[p] = true, since[p] = now;
+                if (player_in_game(p)) reloading[p] = true, since[p] = now;  // (full too: the mark shows for the reload)
             }
             if (reloading[p] && ((ammo >= kShells && now - since[p] > 250'000'000ull) || !player_in_game(p))) reloading[p] = false;
             gpu::crosshair::set_reload(p, reloading[p]);

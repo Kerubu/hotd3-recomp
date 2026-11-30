@@ -168,6 +168,19 @@ void make_x(const Source& s, Source& x) {
             if (iw > 0 && ih > 0) {
                 // Kept at its own pixels (drawn with nearest filtering at a whole-number scale): the
                 // picture height it counts as cut from makes its ring the gun mark's ring on screen.
+                // Enlarged a whole number of times (nearest: the picture's pixels stay square) so its ring
+                // matches the gun mark's: a small picture next to a mark cut at a high resolution came out
+                // a fraction of the mark's size (48x48 against a 261x261 mark).
+                const int m = std::clamp(int(std::lround(k)), 1, 16);
+                std::vector<uint8_t> big(size_t(iw * m) * size_t(ih * m) * 4);
+                for (int by = 0; by < ih * m; ++by)
+                    for (int bx = 0; bx < iw * m; ++bx)
+                        std::memcpy(&big[(size_t(by) * size_t(iw * m) + size_t(bx)) * 4], img + (size_t(by / m) * size_t(iw) + size_t(bx / m)) * 4, 4);
+                stbi_image_free(img);
+                img = nullptr;
+                iw *= m;
+                ih *= m;
+                const uint8_t* src = big.data();
                 x.w = iw;
                 x.h = ih;
                 x.rgba.assign(size_t(iw) * size_t(ih) * 4, 0);
@@ -176,18 +189,16 @@ void make_x(const Source& s, Source& x) {
                 const bool flip = &x == &g_xsrc[0];
                 for (size_t t = 0; t < size_t(iw) * size_t(ih); ++t) {
                     const size_t ty = t / size_t(iw), tx = t % size_t(iw);
-                    const stbi_uc* q = img + ((flip ? size_t(ih) - 1 - ty : ty) * size_t(iw) + tx) * 4;
+                    const uint8_t* q = src + ((flip ? size_t(ih) - 1 - ty : ty) * size_t(iw) + tx) * 4;
                     uint8_t* o = &x.rgba[t * 4];
                     o[3] = q[3];
                     for (int c = 0; c < 3; ++c) o[c] = uint8_t(q[c] * col[c] / 255);
                 }
                 // Drawn at the gun mark's own scale (both are the game's textures, cut from the same
                 // picture height): pixel for pixel the size the normal mark is drawn at.
-                (void)k;
                 x.from_h = s.from_h;
-                stbi_image_free(img);
                 x.sharp = true;
-                std::fprintf(stderr, "[crosshair] reload mark from a picture (%dx%d)\n", iw, ih);
+                std::fprintf(stderr, "[crosshair] reload mark from a picture (%dx%d, x%d)\n", iw / m, ih / m, m);
                 return;
             }
             stbi_image_free(img);
