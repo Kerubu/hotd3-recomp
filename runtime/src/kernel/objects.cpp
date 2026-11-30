@@ -2,6 +2,8 @@
 #include "objects.h"
 
 #include <chrono>
+#include <cstring>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 #include <map>
@@ -404,7 +406,26 @@ KEXPORT(NtReleaseMutant) {
 
 // Waits
 // KeWaitForSingleObject(PVOID Object, KWAIT_REASON, KPROCESSOR_MODE, BOOLEAN Alertable, PLARGE_INTEGER Timeout)
-KEXPORT(KeWaitForSingleObject) { return wait_for_objects({a[0]}, false, read_timeout(a[4])); }
+// The game's loader polls (has a worker thread exited, has a load request finished) once per screen
+// refresh, through D3D's BlockUntilVerticalBlank (0x135C10, which waits here from 0x135C33): about a
+// dozen polls in a row at the game over screen, the game frozen for 200 ms meanwhile. The home versions
+// don't pause there. At those four loops only, the poll waits 1 ms instead of a whole refresh (each loop
+// gives up after 3000 polls: 3 s or more). HOTD3_FAST_POLL=0: off.
+static bool loader_poll(Cpu& c) {
+    static const bool on = !(std::getenv("HOTD3_FAST_POLL") && !std::strcmp(std::getenv("HOTD3_FAST_POLL"), "0"));
+    if (!on || rd<u32>(c.esp) != 0x00135C33u) return false;
+    const u32 site = rd<u32>(c.esp + 24);  // (0x135C10 has no frame: the next return address is its caller's)
+    return site == 0x000C8362u || site == 0x000C881Du || site == 0x000C895Fu || site == 0x000C8E11u;
+}
+KEXPORT(KeWaitForSingleObject) {
+    if (loader_poll(c)) {
+        sched::gil_release();
+        platform::sleep_for(std::chrono::milliseconds(1));
+        sched::gil_acquire();
+        return STATUS_SUCCESS;
+    }
+    return wait_for_objects({a[0]}, false, read_timeout(a[4]));
+}
 // KeWaitForMultipleObjects(ULONG Count, PVOID Object[], WAIT_TYPE, KWAIT_REASON, KPROCESSOR_MODE, BOOLEAN Alertable,
 //                          PLARGE_INTEGER Timeout, PKWAIT_BLOCK)
 KEXPORT(KeWaitForMultipleObjects) {
