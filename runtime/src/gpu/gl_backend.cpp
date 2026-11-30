@@ -1341,6 +1341,7 @@ int zone_side(float x0, float y0, float x1, float y1) {
 // Per-vertex sides for the draw being set up (GPU path: from pgraph; CPU path: here),
 // read by the vertex shader from an SSBO at gl_VertexID - uHudBase.
 u64 g_draw_tex0_hash = 0;  // content hash of stage 0's texture for the draw being set up
+bool title_logo_draw(const DrawState& d);
 // Per-vertex sides for the draw being set up, read by the vertex shader from an SSBO at
 // gl_VertexID - uHudBase.
 std::vector<float> g_hud_sides;
@@ -1953,6 +1954,10 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // game's own screen coordinates) still take the renderer's narrowing.
     if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f)
         u.wide_shift = hud ? 4.0f : 3.0f;
+    // The title logo's fade-in copies (the logo and the copyright line flying in) are 3D quads the
+    // game lines up with its 2D title layer, so they take the same narrowing as that layer.
+    if (u.wide_shift == 3.0f && title_logo_draw(d))
+        u.wide_shift = 0.0f;
     u.hud_base = g_hud_base;
     if (hud) {
         const size_t hb = std::max<size_t>(g_hud_sides.size(), 1) * sizeof(float);
@@ -2202,6 +2207,11 @@ bool samples_wide_target(const Texture& t);
 // under the SEGA and WOW logos at start-up and in the attract loop (in the Chihiro's system font, two
 // rows of up to 13 characters at x 209, y 369-401 of the 640x480 picture) are not drawn.
 constexpr u64 kSystemFont = 0x05d1720c83028dc6ull;  // the system font's texture (content hash)
+// The title logo's fade-in copies: the logo (256x256) and the copyright line (256x64).
+bool title_logo_draw(const DrawState& d) {
+    return (g_draw_tex0_hash == 0x65ee154827241727ull || g_draw_tex0_hash == 0x991770a46be62a92ull) && d.surf.width == 640;
+}
+
 bool hidden_board_id(const DrawState& d) {
     static const bool on = [] { const char* e = std::getenv("HOTD3_HIDE_BOARD_ID"); return e && (!std::strcmp(e, "1") || !std::strcmp(e, "on")); }();
     return on && g_draw_tex0_hash == kSystemFont && d.surf.width == 640 && d.bx0 >= 205.0f && d.bx0 <= 213.0f &&

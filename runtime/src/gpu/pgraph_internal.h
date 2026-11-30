@@ -38,6 +38,7 @@ inline bool hotd3_hud_layer_w(float w) { return std::fabs(w / g_layer_scale - 56
 inline bool screen_layer_w(float w, float first) {
     const bool layer = std::fabs(w - 1.0f) < 1e-4f || hotd3_hud_layer_w(w) || std::fabs(w - 0.1005f) < 0.0008f ||  // (0.1001 text, 0.101 the cutscene bars)
                        std::fabs(w - 0.5f) < 1e-5f ||  // the subtitles' shadow box
+                       std::fabs(w - 168.032f) < 0.01f ||  // the title screen: logo, its glow and the copyright line
                        hotd3_text_layer_w(w) || hotd3_profile_layer_w(w);
     return layer && std::fabs(w - first) <= 1e-4f * std::max(1.0f, first);
 }
