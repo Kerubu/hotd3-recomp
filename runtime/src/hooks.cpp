@@ -255,26 +255,6 @@ static bool native_inflate(Cpu& c) {
 
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x00119070) return native_inflate(c);
-    if (entry == 0x00104bf0) {
-        // fn_00104BF0(0) waits for the game's next frame. The main thread's load loop at 0xB0460
-        // (start a sound library file read, then: poll it, run the library's server, wait a frame,
-        // until it's read) shows nothing new meanwhile: each read step cost a whole frame and the game
-        // over screen froze 50 ms for one load. There the wait is 1 ms (the frame counter is reset
-        // as the game's own wait does). HOTD3_FAST_LOAD=0: off.
-        static const bool fast = !(std::getenv("HOTD3_FAST_LOAD") && !std::strcmp(std::getenv("HOTD3_FAST_LOAD"), "0"));
-        if (!fast || rd<uint32_t>(c.esp) != 0x000b047au || rd<uint32_t>(c.esp + 4) != 0) return false;
-        // (the game is waiting for a load: the sound library's servers run every 1 ms, objects.cpp)
-        kernel::g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000,
-                                         std::memory_order_relaxed);
-        {
-            sched::Unlocked unlocked;
-            platform::sleep_for(std::chrono::milliseconds(1));
-        }
-        wr<uint32_t>(0x004B2F08u, 0);
-        c.eax = (c.eax & 0xFFFFFF00u) | 1u;
-        c.esp += 4;
-        return true;
-    }
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;
     const uint32_t dst = rd<uint32_t>(c.esp + 4), src = rd<uint32_t>(c.esp + 8), n = rd<uint32_t>(c.esp + 12);
@@ -339,12 +319,9 @@ void guest_hook(Cpu& c, uint32_t entry) {
             load_trace(c, entry);
             return;
         case 0x000bf440:
-            // The loader thread starts a sound library file read: its servers run every 1 ms for a
-            // while (objects.cpp), so the read doesn't wait for the next screen refresh to move on
-            // (the map after a game over loads while it's shown). Only the loader's reads: the
-            // music streams through here too, all the time.
-            if (kernel::ps::current_kthread() == g_loader_thread.load(std::memory_order_relaxed))
-                kernel::g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000,
+            // A sound library file read starts: its file server also runs every 1 ms for a while
+            // (objects.cpp), so the read doesn't move on only once a screen refresh.
+            kernel::g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000,
                                                  std::memory_order_relaxed);
             load_trace(c, entry);
             return;

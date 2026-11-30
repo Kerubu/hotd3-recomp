@@ -419,12 +419,14 @@ static int loader_poll(Cpu& c) {
     // job queue, and the main thread sits in a Sleep(1) loop at 0x7B000 until that queue drains: about
     // 150 ms per frame at the game over screen. Those three waits return to 0x7AF4A/0x7AF4F/0x7AF54.
     if (site == 0x0007AF4Au || site == 0x0007AF4Fu) return 1;
-    // CRI's ADX servers (file reads included) run once per refresh, from two threads that wait for
-    // it (0xBE7F0 and 0xBEC20): a load the game waits for moved one step per refresh, and the game over
-    // screen froze 50 ms and more for it. While the game waits for its loads, they run every 1 ms.
-    // HOTD3_FAST_ADX=0: off.
+    // CRI's ADX vblank thread (0xBE7F0) runs the sound library's file server (ADXF, 0xC29F0, inside
+    // 0xBDE20) once per refresh, so every step of a file read the game waits for took a whole refresh.
+    // While a read is under way, the file server alone also runs every 1 ms from this thread's
+    // refresh wait. Everything else that thread does each refresh (the movie player's clock, the
+    // refresh count) keeps to the real refreshes: Builds 41-46 hurried the whole thread, and movies
+    // ran too fast. HOTD3_FAST_ADX=0: off.
     static const bool fast_adx = !(std::getenv("HOTD3_FAST_ADX") && !std::strcmp(std::getenv("HOTD3_FAST_ADX"), "0"));
-    if (fast_adx && (site == 0x000BE805u || site == 0x000BEC35u)) return 3;
+    if (fast_adx && site == 0x000BE805u) return 3;
     return site == 0x0007AF54u ? 2 : 0;
 }
 KEXPORT(KeWaitForSingleObject) {
@@ -434,18 +436,22 @@ KEXPORT(KeWaitForSingleObject) {
             std::this_thread::yield();
             sched::gil_acquire();
         } else if (p == 3) {
-            // (in 1 ms slices: a load that starts while this thread waits wakes it within 1 ms, not
-            // at the next refresh)
+            // (the real refresh wait, in 1 ms slices; between them, while a read is under way, one
+            // pass of the file server on this thread, as 0xBDE20 does: guarded by its busy flag)
             auto loading = [] { return std::chrono::steady_clock::now().time_since_epoch().count() < g_loading_until_ns.load(std::memory_order_relaxed); };
             for (;;) {
-                if (loading()) {
-                    sched::gil_release();
-                    platform::sleep_for(std::chrono::milliseconds(1));
-                    sched::gil_acquire();
-                    return STATUS_SUCCESS;
-                }
                 const u32 st = wait_for_objects({a[0]}, false, s64(-10000));
                 if (st != STATUS_TIMEOUT) return st;
+                if (loading() && rd<u32>(0x0030F6D0u) == 0) {
+                    static const GuestFunc adxf_server = lookup_function(0x000C29F0u);
+                    if (!adxf_server) continue;
+                    const Cpu saved = c;
+                    wr<u32>(0x0030F6D0u, 1);
+                    push32(c, 0x00135C33u);  // (any return address: the callee's ret just pops it)
+                    adxf_server(c);
+                    wr<u32>(0x0030F6D0u, 0);
+                    c = saved;
+                }
             }
         }
         return STATUS_SUCCESS;
