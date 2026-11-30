@@ -316,6 +316,7 @@ bool guest_replace(Cpu& c, uint32_t entry) {
 
 // Load trace (stutter log): while the game waits for its loads (main thread's Sleep(1) loop at
 // 0x7B000), which of the loading functions ran when, on which thread. Up to 120 lines a load.
+static std::atomic<uint32_t> g_loader_thread{0};  // kthread of the loader's worker (thread proc 0x7AF10)
 static void load_trace(Cpu& c, uint32_t entry) {
     static const bool on = !(std::getenv("HOTD3_LOAD_TRACE") && !std::strcmp(std::getenv("HOTD3_LOAD_TRACE"), "0"));
     if (!on) return;
@@ -333,7 +334,21 @@ static void load_trace(Cpu& c, uint32_t entry) {
 
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
-        case 0x000bcae0: case 0x000bf440: case 0x000c75e0: case 0x0007a480: case 0x00117d10:
+        case 0x0007a480:  // the loader thread's pass over its jobs: remember which thread it is
+            g_loader_thread.store(kernel::ps::current_kthread(), std::memory_order_relaxed);
+            load_trace(c, entry);
+            return;
+        case 0x000bf440:
+            // The loader thread starts a sound library file read: its servers run every 1 ms for a
+            // while (objects.cpp), so the read doesn't wait for the next screen refresh to move on
+            // (the map after a game over loads while it's shown). Only the loader's reads: the
+            // music streams through here too, all the time.
+            if (kernel::ps::current_kthread() == g_loader_thread.load(std::memory_order_relaxed))
+                kernel::g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000,
+                                                 std::memory_order_relaxed);
+            load_trace(c, entry);
+            return;
+        case 0x000bcae0: case 0x000c75e0: case 0x00117d10:
             load_trace(c, entry);
             return;
         case 0x000f9130: {
