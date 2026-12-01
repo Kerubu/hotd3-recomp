@@ -174,8 +174,8 @@ std::atomic<u64> g_instructions_epoch{~0ull};  // when the "Game Instructions" b
 std::atomic<u64> g_instructions_ns{0};          // when it came up (SDL ticks)
 // Screens shown whole at 4:3 in widescreen (the name entry and rankings: their picture is drawn on 3D layers
 // filling the game's own screen, so it was stretched across the width): when their banner was last drawn.
-u64 g_four3_epoch = ~0ull;
-bool four3_screen() { return g_four3_epoch != ~0ull && g_epoch <= g_four3_epoch + 2; }
+std::atomic<u64> g_four3_epoch{~0ull};
+bool four3_screen() { const u64 at = g_four3_epoch.load(std::memory_order_relaxed); return at != ~0ull && g_epoch <= at + 2; }
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 int g_cutscene_line = 0;  // F9 capture: the source line that last set it
@@ -3616,6 +3616,10 @@ bool instructions_shown(u64 start_ns) {
     // (the prologue), a start press (skips it) or 90 s.
     const u64 cut = g_cutscene_epoch.load(std::memory_order_relaxed);
     return (cut == ~0ull || cut <= at) && now <= at + 90 * 60 && start_ns < g_instructions_ns.load(std::memory_order_relaxed);
+}
+bool ranking_screen() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_four3_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 8;
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

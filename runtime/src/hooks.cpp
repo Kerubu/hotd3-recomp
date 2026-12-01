@@ -75,7 +75,17 @@ void track_people() {
     static Uint64 out_since[2] = {0, 0}, in_since[2] = {0, 0}, went_out[2] = {0, 0};
     static bool was_person[2] = {false, false};
     const Uint64 now = SDL_GetTicksNS();
+    // The name entry and rankings screens end a game: no one is playing until a new start press. (After clearing
+    // the game the lives stay set through them into the attract demo, so its player kept the person's mark and
+    // the crosshair showed in the demo; and a start press there, confirming a name, counted for the demo.)
+    const bool ranking = gpu::pgraph::glb::ranking_screen();
     for (int p = 0; p < 2; ++p) {
+        if (ranking) {
+            g_person[p] = false;
+            was_person[p] = false;
+            out_since[p] = in_since[p] = now;
+            went_out[p] = 0;
+        }
         const bool in = player_in_game(p);
         if (in && !was[p]) {
             const Uint64 st = io::input::last_start_ns(p);
