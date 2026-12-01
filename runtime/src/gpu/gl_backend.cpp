@@ -2495,13 +2495,16 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     const bool shellish = tris.size() <= 6144 && tris.front().w / g_layer_scale > 600.0f && tris.front().w / g_layer_scale < 2200.0f && tris.front().z > 3.5e6f &&
                           tris.front().z < 1.25e7f;  // (a shotgun shell's part with many vertices: the brass rim)
     const bool small = tris.size() <= 384 || shellish;
+    // The layer scale is learned in 4:3 too: the shells are recognised by it, and the crosshair shows with
+    // them. (Only learned in widescreen, it stayed at Chapter 0's value: from Chapter 1 on the shells weren't
+    // recognised in 4:3 and the crosshair never showed -- an F9 capture.)
+    if (!tris.empty()) note_layer(tris.front().w, tris.front().z);
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
         (smaa::enabled() && small)) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
         d.bw1 = d.bz1 = -1e30f;
-        note_layer(tris.front().w, tris.front().z);
         for (const Vertex& v : tris) {
             flat = flat && screen_layer_w(v.w, tris.front().w);
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
