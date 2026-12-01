@@ -21,6 +21,7 @@
 #include "install.h"
 #include "updater.h"
 #include "io/input.h"
+#include "io/baseboard.h"
 #include "settings.h"
 #include "ui/fonts.h"
 
@@ -251,6 +252,29 @@ void controls_page(float label_w) {
             settings::set(key_of(p, "pad").c_str(), p == 0 ? "1" : "2");
         }
         ImGui::PopID();
+    }
+    // Gun calibration back to the default (the one set at the first start, for both guns), after asking.
+    ImGui::Spacing();
+    ImGui::SeparatorText("Aim calibration");
+    static int calib_msg = 0;  // 1 reset, 2 failed
+    if (ImGui::Button("Reset Aim Calibration to Default")) ImGui::OpenPopup("Reset aim calibration?");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        tooltip("Puts both guns' aim calibration (the game's Gun Adjustment) back to this port's default.");
+    if (calib_msg) {
+        ImGui::SameLine();
+        if (calib_msg == 1) ImGui::TextUnformatted("Calibration reset to default.");
+        else ImGui::TextDisabled("Couldn't save the calibration (is the game folder writable?).");
+    }
+    if (ImGui::BeginPopupModal("Reset aim calibration?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::TextUnformatted("Would you like to reset the aim calibration for both guns to default?");
+        ImGui::Spacing();
+        if (ImGui::Button("Yes", ImVec2(120, 0))) {
+            calib_msg = io::baseboard::reset_gun_adjustment() ? 1 : 2;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
     // Cabinet buttons
     ImGui::Spacing();

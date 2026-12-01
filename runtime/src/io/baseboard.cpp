@@ -96,9 +96,9 @@ const char* region_from_system() {
 // block there, "HOD4EEP0" (u16 size in dwords, 16; u16 byte sum of the 64 data bytes; then the data), is
 // written with a gun adjustment that suits a mouse in a window better than the factory one -- the same
 // for both guns -- and the factory game assignments. Two copies, at 0x80 and 0xD0 of the chip.
+const uint8_t kGun[6] = {0x19, 0x7C, 0xCD, 0x19, 0x78, 0xD7};  // x min / centre / max, y min / centre / max
 void apply_default_gun_adjustment() {
     if (!std::memcmp(&g_region[kIc11Hi], "HOD4EEP0", 8) || !std::memcmp(&g_region[kIc11Hi + 0x50], "HOD4EEP0", 8)) return;
-    static const uint8_t kGun[6] = {0x19, 0x7C, 0xCD, 0x19, 0x78, 0xD7};  // x min / centre / max, y min / centre / max
     uint8_t data[64] = {0x04, 0x01, 0x01, 0x00};
     for (int g = 0; g < 2; ++g)
         for (int i = 0; i < 6; ++i) data[4 + g * 24 + i * 4] = kGun[i];
@@ -106,12 +106,16 @@ void apply_default_gun_adjustment() {
     std::memcpy(data + 52, kAssign, sizeof kAssign);
     unsigned sum = 0;
     for (uint8_t b : data) sum += b;
-    for (size_t at : {kIc11Hi, kIc11Hi + 0x50}) {
-        std::memcpy(&g_region[at], "HOD4EEP0", 8);
-        g_region[at + 8] = 0x10; g_region[at + 9] = 0x00;
-        g_region[at + 10] = uint8_t(sum); g_region[at + 11] = uint8_t(sum >> 8);
-        std::memcpy(&g_region[at + 12], data, sizeof data);
-    }
+    // (The second copy, 76 bytes from 0xD0, doesn't fit before the chip's end: only what fits is written -- written
+    // straight on, it ran 28 bytes past the end of the EEPROM image. The game's own saves leave it the same way,
+    // with a checksum that doesn't match, and go by the first copy.)
+    uint8_t block[76];
+    std::memcpy(block, "HOD4EEP0", 8);
+    block[8] = 0x10; block[9] = 0x00;
+    block[10] = uint8_t(sum); block[11] = uint8_t(sum >> 8);
+    std::memcpy(block + 12, data, sizeof data);
+    for (size_t base : {size_t(0x80), size_t(0xD0)})
+        for (size_t i = 0; i < sizeof block && base + i < 0x100; ++i) g_region[ic11_at(base + i)] = block[i];
     std::fprintf(stderr, "[baseboard] first start: default gun adjustment set for both guns\n");
 }
 
@@ -642,6 +646,34 @@ void init() {
     load_eeproms();
     ohci::attach(0, 0, &g_qc);
     ohci::attach(0, 1, &g_sc);
+}
+
+bool reset_gun_adjustment() {
+    std::vector<uint8_t> v;
+    if (std::FILE* f = std::fopen(kEepromFile, "rb")) {
+        v.resize(g_region.size());
+        v.resize(std::fread(v.data(), 1, v.size(), f));
+        std::fclose(f);
+    }
+    // (No save, or one from before the 24LC024's upper half was kept: the default is set at the next start anyway.)
+    if (v.size() != g_region.size()) return true;
+    // (The first copy, at 0x80 of the chip: the one the game goes by -- the second doesn't fit before the chip's end.)
+    {
+        const size_t base = 0x80;
+        auto at = [&](size_t i) -> uint8_t& { return v[ic11_at(base + i)]; };
+        if (std::memcmp(&v[ic11_at(base)], "HOD4EEP0", 8)) return true;
+        for (int g = 0; g < 2; ++g)
+            for (int i = 0; i < 6; ++i) at(12 + 4 + size_t(g) * 24 + size_t(i) * 4) = kGun[i];
+        unsigned sum = 0;
+        for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+        at(10) = uint8_t(sum); at(11) = uint8_t(sum >> 8);
+    }
+    std::FILE* f = std::fopen(kEepromFile, "wb");
+    if (!f) return false;
+    const bool ok = std::fwrite(v.data(), 1, v.size(), f) == v.size();
+    std::fclose(f);
+    std::fprintf(stderr, "[baseboard] gun adjustment reset to default (both guns)\n");
+    return ok;
 }
 
 }  // namespace hotd3::io::baseboard
