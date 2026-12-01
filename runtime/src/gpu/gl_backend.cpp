@@ -1404,7 +1404,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (Up to 72 high: BONUS LIFE / BONUS SCORE popups are two rows -- the words, then the life symbol or
     // points under them -- joined into one element by the symbol's glow; at 48 they stayed in the 4:3
     // place while the lower piece of the symbol went to the side alone.)
-    const bool rating = !strict && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 72.0f && g_epoch > g_cutscene_epoch + 2;  // (not profiles' lines in cutscenes)
+    // (A new piece off the text layers may go too: a rating fades and grows in, its pieces in new places every
+    // frame, so none had a remembered decision and it stayed in the 4:3 place until it settled -- a fifth of a
+    // second. Captions are on the text layers.)
+    const bool rating = (!strict || !text_layer) && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 72.0f && g_epoch > g_cutscene_epoch + 2;  // (not profiles' lines in cutscenes)
     // (+2, as for the score: at +30 a rating scored right after a cutscene showed in the 4:3 place for half a
     // second and then jumped out. The letterbox bars mark every cutscene frame, so 2 frames are enough.)
     if (rating && x1 <= 175.0f) return -1;
@@ -1721,7 +1724,7 @@ bool hud_enabled(const DrawState& d) {
                : text && box.y0 >= 400.0f && box.y1 >= 425.0f && box.x1 - box.x0 <= 200.0f
                    // (HOLD YOUR FIRE! ends at x 223: its last letters, 204-220, start past 200.)
                    ? (box.x0 < 230.0f && box.x1 <= 240.0f ? -1 : box.x0 >= 398.0f && box.x1 > 410.0f ? 1 : 0)
-               : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
+               : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true, false);
     // Along the bottom (HOLD YOUR FIRE, PRESS START / FREE PLAY in cutscenes): a piece that was at a side
     // stays there through a few frames' decisions of "middle" (they blink and fade, and now and then
     // a frame's grouping left them in the middle for a frame: they jumped in and back out).
