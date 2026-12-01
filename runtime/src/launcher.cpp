@@ -67,6 +67,7 @@ std::vector<SDL_Gamepad*> g_pads;
 struct Detect {
     int player = -1;
     Uint64 since = 0;  // ignore the click that started it; give up after 15 s
+    bool pad_only = false;  // the Gamepad row's Detect: a gamepad button picks the gamepad, the aim device stays
 } g_detect;
 std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (their button events, for binding)
 
@@ -164,7 +165,7 @@ void controls_page(float label_w) {
         ImGui::TextUnformatted("Aim with");
         ImGui::SameLine(label_w);
         const float dw = ImGui::CalcTextSize("Detect").x + ImGui::GetStyle().FramePadding.x * 2;
-        const bool detecting = g_detect.player == p;
+        const bool detecting = g_detect.player == p && !g_detect.pad_only;
         if (detecting) {
             // A trigger pull (or any button) on a gun or mouse read on its own picks it; a gamepad button picks
             // that gamepad (handled with the events).
@@ -189,7 +190,7 @@ void controls_page(float label_w) {
             }
             ImGui::SameLine();
             if (ImGui::Button("Detect", ImVec2(dw, 0))) {
-                g_detect = {p, SDL_GetTicks()};
+                g_detect = {p, SDL_GetTicks(), false};
                 g_cap.player = -1;
                 for (const auto& d : devices)  // (forget presses from before)
                     if (d.id.rfind("raw:", 0) == 0) io::input::take_raw_press(d.id);
@@ -208,12 +209,28 @@ void controls_page(float label_w) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Gamepad");
         ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##pad", pad_label(std::atoi(pad.c_str())).c_str())) {
-            for (int s = 1; s <= 4; ++s)
-                if (ImGui::Selectable(pad_label(s).c_str(), std::atoi(pad.c_str()) == s))
-                    settings::set(key_of(p, "pad").c_str(), std::to_string(s));
-            ImGui::EndCombo();
+        if (g_detect.player == p && g_detect.pad_only) {
+            if (SDL_GetTicks() - g_detect.since > 15000) g_detect.player = -1;
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::Button("Press a button on this player's controller... (Esc cancels)", ImVec2(ImGui::GetContentRegionAvail().x, 0));
+            ImGui::PopStyleVar();
+        } else {
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - dw - ImGui::GetStyle().ItemSpacing.x);
+            if (ImGui::BeginCombo("##pad", pad_label(std::atoi(pad.c_str())).c_str())) {
+                for (int s = 1; s <= 4; ++s)
+                    if (ImGui::Selectable(pad_label(s).c_str(), std::atoi(pad.c_str()) == s))
+                        settings::set(key_of(p, "pad").c_str(), std::to_string(s));
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::PushID("padDetect");
+            if (ImGui::Button("Detect", ImVec2(dw, 0))) {
+                g_detect = {p, SDL_GetTicks(), true};
+                g_cap.player = -1;
+            }
+            ImGui::PopID();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                tooltip("Pick this player's controller by pressing a button on it, instead of finding it in the list.");
         }
         // A gun that is also a joystick (AimTrak): its buttons go with its mouse, found by its USB ids.
         if (const std::string joy = io::input::paired_joystick(aim); !joy.empty()) {
@@ -678,7 +695,11 @@ bool run() {
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                     for (size_t i = 0; i < g_pads.size(); ++i)
                         if (SDL_GetGamepadID(g_pads[i]) == e.gbutton.which) {
-                            settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                            // (From the aim row, the gamepad aims too -- with the stick the player had, or the right one.)
+                            if (!g_detect.pad_only) {
+                                const std::string a = settings::get(key_of(g_detect.player, "aim").c_str());
+                                if (a != "pad" && a != "pad_left") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                            }
                             settings::set(key_of(g_detect.player, "pad").c_str(), std::to_string(i + 1));
                         }
                     g_detect.player = -1;
