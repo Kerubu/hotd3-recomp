@@ -1490,6 +1490,10 @@ void close_hotd3_hud_frame() {
                                 (bcx >= a.x0 && bcx <= a.x1 && bcy >= a.y0 && bcy <= a.y1);
             // (Text-layer lines don't join HUD-layer pieces side by side: INSERT COIN(S), blinking just right
             // of player 1's lives, pulled the lives to the middle every other blink -- they jumped in and out.)
+            // (Nor a subtitle line the prompts along the bottom: a tall subtitle letter -- a "g" or a "y", down to
+            // y 416 -- touched player 2's PRESS START BUTTON / FREE PLAY under it and kept them in the middle.)
+            const bool sub_vs_prompt = std::min(a.y0, b.y0) < 400.0f && std::max(a.y0, b.y0) >= 410.0f;
+            if (sub_vs_prompt) continue;
             if ((a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
                  std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb)) && a.text == b.text) || nested)
                 parent[size_t(find(int(i)))] = find(int(j));
@@ -1693,7 +1697,15 @@ bool hud_enabled(const DrawState& d) {
     // (Only while that player's shells have been up lately -- they're gone while it's empty -- and not
     // in cutscenes.)
     // (With "Pump the Shotgun!" under it during play, y 275-298.)
-    if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f && g_epoch > g_cutscene_epoch + 30) {
+    // (Or within that half second, once the shells are back this frame or the last: firing straight after a
+    // cutscene, RELOAD came up in two pieces -- its top went out with the grouping, its bottom row stayed.)
+    const auto shells_back = [] {
+        for (int p = 0; p < 2; ++p)
+            if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + 1 >= g_epoch) return true;
+        return false;
+    };
+    if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f &&
+        (g_epoch > g_cutscene_epoch + 30 || shells_back())) {
         const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
         if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
         if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
