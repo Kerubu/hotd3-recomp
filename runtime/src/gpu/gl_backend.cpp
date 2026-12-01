@@ -2011,6 +2011,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // The RESCUE! popup (a survivor calls for help; no shooting until it goes): its word's textures, by content
     // (game data, found in F9 captures of the popup).
     if (g_draw_tex0_hash == 0xa942c56f3ffa4827ull || g_draw_tex0_hash == 0x09c0794f02811856ull) g_rescue_epoch = g_epoch;
+    // (And by its place while it streaks in -- other textures each frame of the transition, so the X waited for it to
+    // settle: the word's 256-wide half, on the HUD layer, centred on the screen at the middle's height.)
+    if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
+        d.bx1 - d.bx0 <= 300.0f && std::fabs((d.bx0 + d.bx1) * 0.5f - 312.0f) <= 16.0f && std::fabs((d.by0 + d.by1) * 0.5f - 240.0f) <= 16.0f)
+        g_rescue_epoch = g_epoch;
     if (d.textured() && g_draw_tex0_moving && !shells_up() &&
         (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
         g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
