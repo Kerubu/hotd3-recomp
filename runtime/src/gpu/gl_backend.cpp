@@ -1403,7 +1403,9 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (Up to 72 high: BONUS LIFE / BONUS SCORE popups are two rows -- the words, then the life symbol or
     // points under them -- joined into one element by the symbol's glow; at 48 they stayed in the 4:3
     // place while the lower piece of the symbol went to the side alone.)
-    const bool rating = !strict && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 72.0f && g_epoch > g_cutscene_epoch + 30;  // (not profiles' lines in cutscenes)
+    const bool rating = !strict && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 72.0f && g_epoch > g_cutscene_epoch + 2;  // (not profiles' lines in cutscenes)
+    // (+2, as for the score: at +30 a rating scored right after a cutscene showed in the 4:3 place for half a
+    // second and then jumped out. The letterbox bars mark every cutscene frame, so 2 frames are enough.)
     if (rating && x1 <= 175.0f) return -1;
     if (rating && x0 >= 465.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;

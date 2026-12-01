@@ -109,10 +109,19 @@ void init_namespace() {
             d.dir = hdd / ("partition" + std::to_string(p));
             fs::create_directories(d.dir);
         }
-        if (!fs::exists(d.raw) || fs::file_size(d.raw) != d.size) {
+        std::error_code sz_ec;
+        if (!fs::exists(d.raw) || fs::file_size(d.raw, sz_ec) != d.size) {
             // Sparse image of the full partition size: unwritten sectors read as zeros.
+            // A drive that can't hold it (FAT32, as many USB sticks are: no file over 4 GB, and partitions 0 and
+            // 1 are 8 and 5 GB -- the images were left empty and the game, finding no disk, asked to reboot):
+            // the image grows as the game writes, and reads past its end give zeros (NtReadFile).
             const int fd = ::open(d.raw.string().c_str(), O_CREAT | O_RDWR | HOTD3_OBIN, 0644);
-            if (fd >= 0) { if (ftruncate(fd, int64_t(d.size))) {} ::close(fd); }
+            if (fd >= 0) {
+                if (ftruncate(fd, int64_t(d.size)))
+                    std::fprintf(stderr, "[hdd] partition%u.img: this drive can't hold a %.1f GB file (FAT32?): it grows as needed\n",
+                                 p, double(d.size) / 1e9);
+                ::close(fd);
+            }
         }
         g_devices["\\device\\harddisk0\\partition" + std::to_string(p)] = d;
     }
@@ -338,8 +347,13 @@ KEXPORT(NtReadFile) {
         if (o >= 0) off = u64(o);  // -2 (FILE_USE_FILE_POINTER_POSITION) keeps the current position
     }
     const auto t0 = std::chrono::steady_clock::now();
-    const ssize_t n = (f->raw_device && f->raw_device->rd) ? f->raw_device->rd(off, host_ptr(a[5]), a[6])
-                                                           : pread(f->fd, host_ptr(a[5]), a[6], int64_t(off));
+    ssize_t n = (f->raw_device && f->raw_device->rd) ? f->raw_device->rd(off, host_ptr(a[5]), a[6])
+                                                     : pread(f->fd, host_ptr(a[5]), a[6], int64_t(off));
+    // A partition image shorter than its partition (a drive that can't hold the full size): the rest reads as zeros.
+    if (f->raw_device && !f->raw_device->rd && n >= 0 && u64(n) < a[6] && off + a[6] <= f->raw_device->size) {
+        std::memset(host_ptr(a[5] + u32(n)), 0, a[6] - u32(n));
+        n = ssize_t(a[6]);
+    }
     sched::g_io_ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
     const u32 status = n < 0 ? STATUS_UNSUCCESSFUL : (n == 0 && a[6] ? STATUS_END_OF_FILE : STATUS_SUCCESS);
     if (n > 0) f->pos = off + u64(n);
