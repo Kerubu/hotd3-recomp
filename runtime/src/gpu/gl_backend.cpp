@@ -171,6 +171,11 @@ std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELO
 std::atomic<u64> g_danger_epoch{~0ull};  // when the DANGER box (after RESCUE!, over the attackers) was last drawn
 std::atomic<u64> g_rescue_epoch{~0ull};  // when the RESCUE! popup was last drawn
 std::atomic<u64> g_instructions_epoch{~0ull};  // when the "Game Instructions" banner was last drawn
+std::atomic<u64> g_instructions_ns{0};          // when it came up (SDL ticks)
+// Screens shown whole at 4:3 in widescreen (the name entry and rankings: their picture is drawn on 3D layers
+// filling the game's own screen, so it was stretched across the width): when their banner was last drawn.
+u64 g_four3_epoch = ~0ull;
+bool four3_screen() { return g_four3_epoch != ~0ull && g_epoch <= g_four3_epoch + 2; }
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 int g_cutscene_line = 0;  // F9 capture: the source line that last set it
@@ -1535,6 +1540,7 @@ int g_hud_reason = 0;  // F9 capture: the source line of hud_enabled's "no" for 
 #define HUD_NO do { g_hud_reason = __LINE__; return false; } while (0)
 bool hud_enabled(const DrawState& d) {
     g_hud_reason = 0;
+    if (four3_screen()) HUD_NO;  // (the whole screen stays at 4:3, its labels with it)
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
         static std::map<u64, int> seen;
@@ -2070,7 +2076,12 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (g_draw_tex0_hash == 0xa942c56f3ffa4827ull || g_draw_tex0_hash == 0x09c0794f02811856ull) g_rescue_epoch = g_epoch;
     // The "Game Instructions" banner's words (game data, from an F9 capture): shown after the start button, with
     // the shells already up, but nothing to shoot -- no crosshair while it is up.
-    if (g_draw_tex0_hash == 0x4b0aa25ced2edb82ull) g_instructions_epoch = g_epoch;
+    if (g_draw_tex0_hash == 0x4b0aa25ced2edb82ull) {
+        const u64 last = g_instructions_epoch.load(std::memory_order_relaxed);
+        if (last == ~0ull || last + 60 < g_epoch) g_instructions_ns.store(SDL_GetTicksNS(), std::memory_order_relaxed);
+        g_instructions_epoch = g_epoch;
+    }
+    if (g_draw_tex0_hash == 0xd3564b460c8e43b8ull) g_four3_epoch = g_epoch;  // NAME ENTRY / rankings banner
     // (And by its place while it streaks in -- other textures each frame of the transition, so the X waited for it to
     // settle: the word's 256-wide half, on the HUD layer, centred on the screen at the middle's height.)
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
@@ -2205,7 +2216,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     u.shift_y = hud ? g_profile_shift_y : 0.0f;
     // The game's widened projection (hooks.cpp) narrowed its 3D draws already; 2D layers (the
     // game's own screen coordinates) still take the renderer's narrowing.
-    if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f)
+    if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_screen())
         u.wide_shift = hud ? 4.0f : 3.0f;
     // The title logo's fade-in copies (the logo and the copyright line flying in) are 3D quads the
     // game lines up with its 2D title layer, so they take the same narrowing as that layer.
@@ -2486,9 +2497,13 @@ bool hidden_board_id(const DrawState& d) {
 
 // Zoomed cutscenes: the letterbox bars aren't drawn (the zoomed picture fills their place).
 bool hidden_bar(const DrawState& d) {
-    return cutscene_bars_hidden() && d.surf.width == 640 && d.surf.height == 480 && (d.flat2d || d.full_screen_2d) && !d.textured() &&
-           (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f &&
-           (d.by0 <= 6.0f || d.by1 >= 474.0f);
+    if (!cutscene_bars_hidden() || d.surf.width != 640 || d.surf.height != 480 || d.bx1 - d.bx0 < 600.0f || d.by1 - d.by0 >= 100.0f ||
+        !(d.by0 <= 6.0f || d.by1 >= 474.0f))
+        return false;
+    // (Or the secret endings' textured bars, on another layer: they were recognised for the zoom but still
+    // drawn -- an F9 capture of the second secret cutscene, 0-64 and 416-480.)
+    if (g_draw_tex0_hash == 0x522dbf49fe609fb6ull && d.bx0 <= 6.0f && d.bx1 >= 634.0f) return true;
+    return (d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d);
 }
 
 // Subtitles off (HOTD3_SUBTITLES=0): the cutscenes' subtitle lines and their dark shadow box aren't drawn.
@@ -3593,9 +3608,14 @@ bool rescue_shown() {
     // blink) -- the X stays until play resumes. DANGER only counts after a RESCUE! in the last 15 s.
     return now <= at + 30 || (dg != ~0ull && dg >= at && now <= dg + 8 && now <= at + 900);
 }
-bool instructions_shown() {
+bool instructions_shown(u64 start_ns) {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_instructions_epoch.load(std::memory_order_relaxed);
-    return at != ~0ull && now <= at + 8;
+    if (at == ~0ull) return false;
+    if (now <= at + 8) return true;
+    // And the tutorial after the banner ("The gun holds 6 shells." boxes: a screenshot): until the next cutscene
+    // (the prologue), a start press (skips it) or 90 s.
+    const u64 cut = g_cutscene_epoch.load(std::memory_order_relaxed);
+    return (cut == ~0ull || cut <= at) && now <= at + 90 * 60 && start_ns < g_instructions_ns.load(std::memory_order_relaxed);
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
