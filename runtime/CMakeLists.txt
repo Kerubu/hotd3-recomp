@@ -20,6 +20,7 @@ add_library(hotd3_runtime STATIC
   src/memory.cpp
   src/settings.cpp
   src/launcher.cpp
+  src/netplay.cpp
   src/updater.cpp
   src/install.cpp
   src/dispatch.cpp
