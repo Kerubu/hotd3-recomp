@@ -1612,6 +1612,28 @@ bool hud_enabled(const DrawState& d) {
             return true;
         }
     }
+    // The attract tutorial's shotgun boxes ("To Reload, pump the shotgun.", "The gun holds 6 shells.") point
+    // left at player 1's shells, which go out to the left edge: the box (its frame, text and the gun
+    // picture above it) goes with them. Known by the box frame with the pointer at its left end.
+    {
+        constexpr u64 kPointerBoxFrame = 0xace29df4e1e13286ull;
+        static u64 shell_box_epoch = ~0ull;
+        if (hotd3_profile_layer_w(d.bw0) && g_draw_tex0_hash == kPointerBoxFrame && d.bx0 <= 100.0f) shell_box_epoch = g_epoch;
+        if (shell_box_epoch != ~0ull && shell_box_epoch + 1 >= g_epoch && hotd3_profile_layer_w(d.bw0) &&
+            d.by0 >= 150.0f && d.by1 <= 345.0f && d.bx0 >= 80.0f && d.bx1 <= 440.0f) {
+            g_hud_sides.assign(g_draw_vertices, -1.0f);
+            return true;
+        }
+    }
+    // RELOAD (and its glow) flashes right beside each player's shell column (player 1 x 64-232, player 2
+    // mirrored): it goes out to the edge with the shells, as the shot ratings above them do.
+    // (Only while that player's shells have been up lately -- they're gone while it's empty -- and not
+    // in cutscenes.)
+    if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 285.0f && d.by1 - d.by0 <= 56.0f && g_epoch > g_cutscene_epoch + 30) {
+        const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
+        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
+        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+    }
     const bool gameplay_hud = g_score_seen_epoch != ~0ull && g_score_seen_epoch + 30 >= g_epoch;
     if (cutscene_zoom_on() && (hotd3_profile_layer_w(d.bw0) || (hotd3_hud_layer_w(d.bw0) && !gameplay_hud)) &&
         g_epoch <= g_cutscene_epoch + 30 && d.by0 < 360.0f && d.by1 <= 372.0f) {
@@ -1670,8 +1692,11 @@ bool hud_enabled(const DrawState& d) {
                // A new text piece low in the bottom band (PRESS START / FREE PLAY / INSERT COIN under each
                // player's side, with separate coin chutes): goes by its own place at once -- it used to show a
                // frame in the 4:3 spot first, then jump out. (Subtitles end above this band.)
+               // (Only pieces clearly in a player's own spot -- player 1's prompt spans x 46-238, player 2's
+               // 398-590: with a common chute the one prompt is centred, x 236-404, and a new piece of it
+               // near either end used to go to the side for a frame.)
                : text && box.y0 >= 400.0f && box.y1 >= 425.0f && box.x1 - box.x0 <= 200.0f
-                   ? ((box.x0 + box.x1) / 2 < 290.0f ? -1 : (box.x0 + box.x1) / 2 > 350.0f ? 1 : 0)
+                   ? (box.x0 < 200.0f && box.x1 <= 240.0f ? -1 : box.x0 >= 398.0f && box.x1 > 440.0f ? 1 : 0)
                : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
     // Along the bottom (HOLD YOUR FIRE, PRESS START / FREE PLAY in cutscenes): a piece that was at a side
     // stays there through a few frames' decisions of "middle" (they blink and fade, and now and then

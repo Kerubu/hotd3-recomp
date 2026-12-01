@@ -114,6 +114,7 @@ int main(int argc, char** argv) {
     // Game data and state live under work/ in a data folder: the current directory or the
     // project root above the executable if either has the game or is a source checkout, otherwise
     // the per-user data folder (installed builds: ~/.local/share/hotd3-recomp/hotd3-recomp/).
+    const std::string migrated = no_settings ? std::string() : platform::migrate_legacy_data();
     if (!no_settings) settings::load();
     pause_menu::set_saving(!no_settings);  // (the pause menu saves its changes to settings.ini)
     if (!no_settings && !settings::get("install_dir").empty()) {
@@ -135,6 +136,7 @@ int main(int argc, char** argv) {
     if (no_settings || settings::get("install_dir").empty()) install::set_default_location(std::filesystem::current_path().string());
     // The log: in the data folder, with everything else (a player's own install folder is portable).
     if (!getenv("HOTD3_NO_LOG")) log::start(std::filesystem::current_path().string());
+    if (!migrated.empty()) std::fprintf(stderr, "%s\n", migrated.c_str());
     if (!install_pic.empty() || !install_netboot.empty()) return install::run({install_pic, install_chd, install_netboot}) ? 0 : 1;
     if (xbe_path.empty()) xbe_path = install::xbe_path();
 

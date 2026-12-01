@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <SDL3/SDL_locale.h>
 
 #include "io/jvs.h"
 #include "io/outputs.h"
@@ -69,9 +70,33 @@ const char* const kEepromFile = "work/hdd/baseboard_eeprom.bin";  // g_region as
 
 // HOTD3_REGION (launcher: Region): the game reads the region from the first byte of a 32-byte block
 // at 0x1F00 of the base board EEPROM (1 Japan, 2 USA, 3 Export); the Chihiro's system menu sets it.
+// "system": from the system's region (its first preferred locale): the USA and Canada play the USA
+// version, Japan the Japanese one, anywhere else (or no locale found) Export.
+const char* region_from_system() {
+    int n = 0;
+    const char* out = "export";
+    if (SDL_Locale** l = SDL_GetPreferredLocales(&n)) {
+        for (int i = 0; i < n && l[i]; ++i) {
+            const char* c = l[i]->country;
+            const char* lang = l[i]->language;
+            if (c && *c) {
+                out = !SDL_strcasecmp(c, "US") || !SDL_strcasecmp(c, "CA") ? "usa" : !SDL_strcasecmp(c, "JP") ? "japan" : "export";
+                break;
+            }
+            if (lang && !SDL_strcasecmp(lang, "ja")) { out = "japan"; break; }  // (a language without a country)
+        }
+        SDL_free(l);
+    }
+    return out;
+}
+
 void apply_region() {
     const char* r = std::getenv("HOTD3_REGION");
     if (!r || !*r || !std::strcmp(r, "auto")) return;
+    if (!std::strcmp(r, "system")) {
+        static const char* sys = region_from_system();
+        r = sys;
+    }
     const uint8_t v = !std::strcmp(r, "japan") ? 1 : !std::strcmp(r, "usa") ? 2 : !std::strcmp(r, "export") ? 3 : 0;
     if (!v) return;
     static bool said = false;

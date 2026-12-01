@@ -839,7 +839,9 @@ float g_reverb_wet = 1.0f;
 // The positioned sounds' compressor (see downmix): above the threshold (an envelope in full-scale units)
 // the level rises only 1/ratio as fast. Attack ~2 ms, release ~250 ms (per sample at 48 kHz).
 float g_env3d_max = 0, g_envdry_max = 0;  // (HOTD3_TRACE_LOUD)
-float kComp3dThreshold = 0.15f, kComp3dRatio = 8.0f;
+// (0.12 / 16: the final boss's electricity, a long loud positioned sound, sat above the dialogue at 0.15 / 8;
+// now the loudest positioned sounds stay ~2.5 dB lower, under a voice line.)
+float kComp3dThreshold = 0.12f, kComp3dRatio = 16.0f;
 // The unpositioned sounds (music, voices, most effects; not the guns, which come through the FX sends):
 // a limiter for only the loudest peaks -- the first boss in the Information Department is played without
 // positioning, and his footsteps and groans stood out there.

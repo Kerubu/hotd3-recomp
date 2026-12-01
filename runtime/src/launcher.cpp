@@ -411,7 +411,7 @@ void game_files_page(SDL_Window* win, float label_w) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             tooltip("Where everything goes: the game files (about 1 GB, with saves and shader caches),\n"
                               "settings.ini and hotd3.log. A folder of your own keeps it all together (portable);\n"
-                              "Default is the per-user data folder. After changing it, press INSTALL (or move the\n"
+                              "Default (Windows) is the program's own folder. After changing it, press INSTALL (or move the\n"
                               "work folder over).");
         ImGui::SameLine();
         if (ImGui::Button("Browse...##loc", ImVec2(bw, 0)) && pr.state != 1)
@@ -648,7 +648,7 @@ bool run() {
         // ---- Pages: one per settings section, then Controls and Game files (a sidebar).
         std::vector<const char*> pages;
         for (const auto& o : settings::options()) {
-            if (o.choices.empty() || !std::strcmp(o.section, "Controls")) continue;
+            if (o.choices.size() < 2 || !std::strcmp(o.section, "Controls")) continue;  // (one choice: nothing to pick)
             if (std::none_of(pages.begin(), pages.end(), [&](const char* x) { return !std::strcmp(x, o.section); }))
                 pages.push_back(o.section);
         }
@@ -728,7 +728,7 @@ bool run() {
         } else {
         int row_i = 0;
         for (const auto& o : settings::options()) {
-            if (o.choices.empty() || std::strcmp(o.section, pages[size_t(page)])) continue;
+            if (o.choices.size() < 2 || std::strcmp(o.section, pages[size_t(page)])) continue;
             if (row_i++ > 0) {  // a hairline between settings
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y - ImGui::GetStyle().ItemSpacing.y / 2 - 1),
@@ -819,13 +819,6 @@ bool run() {
         ImGui::BeginGroup();
         if (g_just_installed && install::installed())
             ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Installed. Check the settings, then press PLAY.");
-        if (!log::folder().empty()) {
-            if (ImGui::SmallButton("Open log folder")) SDL_OpenURL(("file://" + log::folder()).c_str());
-            if (ImGui::IsItemHovered())
-                tooltip("hotd3.log describes your system, settings and any problems (no names or folder paths).\n"
-                        "Attach it when reporting a problem.");
-            ImGui::SameLine();
-        }
         if (g_update_dismissed && updater::state() == updater::State::kAvailable) {  // "Not now": offer again here
             const std::string l = "Update to " + updater::latest_version();
             if (ImGui::SmallButton(l.c_str())) g_update_dismissed = g_update_opened = false;

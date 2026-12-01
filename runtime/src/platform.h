@@ -12,10 +12,15 @@ std::filesystem::path exe_path();
 // The folder the player sees the program in (Linux AppImage: the .AppImage file's folder, not
 // its temporary mount).
 std::filesystem::path program_dir();
-// The default data folder, computed without creating it (SDL_GetPrefPath creates it, which would
-// leave an empty folder behind for installs that live elsewhere): Windows
-// %APPDATA%\hotd3-recomp\hotd3-recomp, Linux $XDG_DATA_HOME (~/.local/share)/hotd3-recomp/hotd3-recomp.
+// The default data folder, computed without creating it. Windows: the program's own folder
+// (portable), or %APPDATA%\hotd3-recomp\hotd3-recomp if that folder can't be written. Linux:
+// $XDG_DATA_HOME (~/.local/share)/hotd3-recomp/hotd3-recomp.
 std::filesystem::path user_data_dir();
+// The per-user folder older builds used (Windows %APPDATA%\hotd3-recomp\hotd3-recomp).
+std::filesystem::path legacy_user_data_dir();
+// Windows, once: moves what older builds kept in %APPDATA% (settings, game files, logs) beside the
+// program, when nothing is there yet. Returns a line for the log ("" if nothing moved).
+std::string migrate_legacy_data();
 #ifdef _WIN32
 // Set an open file's size without writing the new part: marked sparse first (unwritten
 // parts take no space and read as zeros, like Linux), then the end moved.

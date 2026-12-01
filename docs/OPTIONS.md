@@ -86,7 +86,7 @@ so recoil guns, rumble and lamp tools can react:
 
 ## Files
 
-- `settings.ini`: in the per-user data folder (Linux: `~/.local/share/hotd3-recomp/hotd3-recomp/`).
+- `settings.ini`: Windows: beside the program (portable; older builds' `%APPDATA%` folder is moved there on first run). Linux: `~/.local/share/hotd3-recomp/hotd3-recomp/`.
 - `hotd3.log` (and `hotd3.prev.log` from the run before): the log, in the data folder (the launcher's
   **Open log folder** button opens it). Attach it to bug reports: it lists the version, OS, CPU,
   graphics card and driver, display mode, settings, what the game was doing, slow frames and

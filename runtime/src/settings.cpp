@@ -89,8 +89,8 @@ const std::vector<Option> kOptions = {
      {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
      "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
-     "first time. Simple: a plain cross. A custom image below replaces either.",
-     {{"gunmark", "Gun marks"}, {"simple", "Simple cross"}}, "gunmark"},
+     "first time. A custom image below replaces them.",
+     {{"gunmark", "Gun marks"}}, "gunmark"},  // (one choice: not shown; the plain cross was removed -- HOTD3_CROSSHAIR_STYLE=simple for testing)
     {"crosshair_reload", "HOTD3_CROSSHAIR_RELOAD", "Display", "Reload mark",
      "With the game's gun marks: while you reload, the mark shows an X across its ring in "
      "place of the centre dot (as in the home versions), until you can shoot again. A picture of it "
@@ -147,9 +147,10 @@ const std::vector<Option> kOptions = {
      "What the pause key does during play: open the pause menu, or quit the game straight away.",
      {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
     {"region", "HOTD3_REGION", "Game", "Region",
-     "The cabinet's region, as the Chihiro's system menu sets it. \"From the board dump\" keeps the "
-     "base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
-     {{"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "auto"},
+     "The cabinet's region, as the Chihiro's system menu sets it. \"From your system\" picks it from your "
+     "computer's region: USA for the USA and Canada, Japan for Japan, Export anywhere else. \"From the board "
+     "dump\" keeps the base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
+     {{"system", "From your system"}, {"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "system"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",

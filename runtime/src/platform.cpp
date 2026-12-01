@@ -41,7 +41,7 @@ std::filesystem::path program_dir() {
     return p.empty() ? std::filesystem::current_path() : p.parent_path();
 }
 
-std::filesystem::path user_data_dir() {
+std::filesystem::path legacy_user_data_dir() {
 #ifdef _WIN32
     const char* base = std::getenv("APPDATA");
     const std::filesystem::path root = base && *base ? std::filesystem::path(base) : std::filesystem::current_path();
@@ -52,6 +52,65 @@ std::filesystem::path user_data_dir() {
     else root = std::filesystem::current_path();
 #endif
     return root / game::kProject / game::kProject;
+}
+
+#ifdef _WIN32
+namespace {
+// Whether a file can be made in the folder (a program folder under Program Files can't).
+bool writable_dir(const std::filesystem::path& dir) {
+    std::error_code ec;
+    if (dir.empty() || !std::filesystem::is_directory(dir, ec)) return false;
+    const std::filesystem::path probe = dir / ".hotd3-write-test";
+    const HANDLE h = CreateFileW(probe.wstring().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                 FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h);
+    return true;
+}
+}  // namespace
+#endif
+
+std::filesystem::path user_data_dir() {
+#ifdef _WIN32
+    // Portable: everything beside the program, unless its folder can't be written.
+    static const std::filesystem::path dir = [] {
+        const std::filesystem::path p = program_dir();
+        return writable_dir(p) ? p : legacy_user_data_dir();
+    }();
+    return dir;
+#else
+    return legacy_user_data_dir();
+#endif
+}
+
+std::string migrate_legacy_data() {
+#ifdef _WIN32
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path from = legacy_user_data_dir(), to = user_data_dir();
+    if (fs::equivalent(from, to, ec) || !fs::is_directory(from, ec) || fs::exists(to / "settings.ini", ec)) return {};
+    int moved = 0, left = 0;
+    for (const auto& e : fs::directory_iterator(from, ec)) {
+        const fs::path dst = to / e.path().filename();
+        std::error_code e2;
+        if (fs::exists(dst, e2)) { ++left; continue; }
+        fs::rename(e.path(), dst, e2);
+        if (e2) {  // (another drive: copy, then remove the old copy)
+            e2.clear();
+            fs::copy(e.path(), dst, fs::copy_options::recursive, e2);
+            if (e2) { fs::remove_all(dst, e2); ++left; continue; }
+            fs::remove_all(e.path(), e2);
+        }
+        ++moved;
+    }
+    fs::remove(from, ec);  // (only if empty)
+    fs::remove(from.parent_path(), ec);
+    if (!moved && !left) return {};
+    return "[main] portable: moved " + std::to_string(moved) + " item(s) from the old per-user folder beside the program" +
+           (left ? " (" + std::to_string(left) + " left there: already beside the program or couldn't be moved)" : std::string());
+#else
+    return {};
+#endif
 }
 
 #ifdef _WIN32
