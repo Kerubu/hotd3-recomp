@@ -1421,7 +1421,9 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     if (score_shape && x0 >= 440.0f && (g_epoch > g_cutscene_epoch + 2 || recent(score_epoch[1]))) { score_epoch[1] = g_epoch; return 1; }
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
-    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;
+    // (No taller than 64: the demo loading pictures, the results and the name entry screen are drawn as
+    // picture tiles, and the bottom right one, 96 high, went to the side and left a black hole.)
+    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f && y1 - y0 <= 64.0f;
     if (bottom && x1 <= mid_l) return -1;      // player 1's label and lives
     if (bottom && x0 >= mid_r) return 1;       // player 2's (PRESS START when not playing)
     return 0;
@@ -1634,7 +1636,8 @@ bool hud_enabled(const DrawState& d) {
     // mirrored): it goes out to the edge with the shells, as the shot ratings above them do.
     // (Only while that player's shells have been up lately -- they're gone while it's empty -- and not
     // in cutscenes.)
-    if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 285.0f && d.by1 - d.by0 <= 56.0f && g_epoch > g_cutscene_epoch + 30) {
+    // (With "Pump the Shotgun!" under it during play, y 275-298.)
+    if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f && g_epoch > g_cutscene_epoch + 30) {
         const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
         if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
         if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
@@ -1701,7 +1704,8 @@ bool hud_enabled(const DrawState& d) {
                // 398-590: with a common chute the one prompt is centred, x 236-404, and a new piece of it
                // near either end used to go to the side for a frame.)
                : text && box.y0 >= 400.0f && box.y1 >= 425.0f && box.x1 - box.x0 <= 200.0f
-                   ? (box.x0 < 200.0f && box.x1 <= 240.0f ? -1 : box.x0 >= 398.0f && box.x1 > 440.0f ? 1 : 0)
+                   // (HOLD YOUR FIRE! ends at x 223: its last letters, 204-220, start past 200.)
+                   ? (box.x0 < 230.0f && box.x1 <= 240.0f ? -1 : box.x0 >= 398.0f && box.x1 > 410.0f ? 1 : 0)
                : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true);
     // Along the bottom (HOLD YOUR FIRE, PRESS START / FREE PLAY in cutscenes): a piece that was at a side
     // stays there through a few frames' decisions of "middle" (they blink and fade, and now and then

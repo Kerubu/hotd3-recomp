@@ -822,6 +822,11 @@ bool run() {
         ImGui::BeginGroup();
         if (g_just_installed && install::installed())
             ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Installed. Check the settings, then press PLAY.");
+        if (*game::kUpdateRepo) {  // the project's page (once it has a repository: game.h)
+            if (ImGui::SmallButton("GitHub page")) SDL_OpenURL((std::string("https://github.com/") + game::kUpdateRepo).c_str());
+            if (ImGui::IsItemHovered()) tooltip("The project's page: releases, news and problem reports.");
+            ImGui::SameLine();
+        }
         if (g_update_dismissed && updater::state() == updater::State::kAvailable) {  // "Not now": offer again here
             const std::string l = "Update to " + updater::latest_version();
             if (ImGui::SmallButton(l.c_str())) g_update_dismissed = g_update_opened = false;
