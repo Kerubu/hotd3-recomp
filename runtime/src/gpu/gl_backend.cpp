@@ -1653,7 +1653,10 @@ bool hud_enabled(const DrawState& d) {
         if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
         if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
     }
-    const bool gameplay_hud = g_score_seen_epoch != ~0ull && g_score_seen_epoch + 30 >= g_epoch;
+    // (Or the shells up this frame or the last: play has resumed. Right after a cutscene, before the score
+    // panel was back, a shot rating was taken for a profile for half a second and kept in place.)
+    const auto shells_now = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 1 >= g_epoch; };
+    const bool gameplay_hud = (g_score_seen_epoch != ~0ull && g_score_seen_epoch + 30 >= g_epoch) || shells_now(0) || shells_now(1);
     if (cutscene_zoom_on() && (hotd3_profile_layer_w(d.bw0) || (hotd3_hud_layer_w(d.bw0) && !gameplay_hud)) &&
         g_epoch <= g_cutscene_epoch + 30 && d.by0 < 360.0f && d.by1 <= 372.0f) {
         if (g_profile_frame != g_epoch) {
@@ -1982,7 +1985,16 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         }
     }
     // (Movie frames drawn 4:3 or smaller -- the chapter title cards -- count too: big, moving pictures.)
-    if (d.textured() && g_draw_tex0_moving && (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
+    // (Not while a player's shells are up: in play, a full-screen effect pass -- the glass tanks' blur in the
+    // chapter 0 corridor -- reads a texture at an address a movie used before, and every frame of it counted as
+    // a cutscene: the shot ratings stayed in the 4:3 place. Seen in an F9 capture.)
+    const auto shells_up = [] {
+        for (int p = 0; p < 2; ++p)
+            if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + 1 >= g_epoch) return true;
+        return false;
+    };
+    if (d.textured() && g_draw_tex0_moving && !shells_up() &&
+        (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
         g_cutscene_epoch = g_epoch;
     g_profile_shift_y = 0.0f;
     if (static const bool tw = std::getenv("HOTD3_TRACE_CUTW") != nullptr; tw && g_epoch <= g_cutscene_epoch + 2 && d.surf.width == 640 && d.bx1 > d.bx0) {
