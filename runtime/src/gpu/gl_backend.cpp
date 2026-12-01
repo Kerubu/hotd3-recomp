@@ -1397,6 +1397,14 @@ RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started fallin
 
 // The HUD zone a 2D element (its bounds, 640x480) lies in: -1 left, 1 right, 0 none. strict: a single
 // draw not grouped yet (perhaps one letter of a centred text): only well away from the middle.
+// Big flat panels this frame and the last (the boss's WEAK POINT card): what's drawn over them belongs to them.
+struct Panel { float x0, y0, x1, y1; u64 epoch; };
+std::vector<Panel> g_panels;
+bool on_panel(float x0, float y0, float x1, float y1) {
+    for (const Panel& p : g_panels)
+        if (p.epoch + 1 >= g_epoch && x0 < p.x1 + 8 && x1 > p.x0 - 8 && y0 < p.y1 + 8 && y1 > p.y0 - 8) return true;
+    return false;
+}
 bool shells_lately(u64 frames) {
     for (int p = 0; p < 2; ++p)
         if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + frames >= g_epoch) return true;
@@ -1416,7 +1424,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // second. Captions are on the text layers.)
     const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f &&
                         (hud_layer || g_epoch > g_cutscene_epoch + 2) &&  // (not profiles' lines in cutscenes)
-                        shells_lately(30);
+                        shells_lately(30) && !on_panel(x0, y0, x1, y1) && y1 - y0 >= 20.0f;
+    // (At least 20 high: a rating's pieces are 32 high, the card's stray corner 13.)
+    // (Nor on or beside a big panel: a corner of the WEAK POINT card's highlight box, at the card's right edge,
+    // went off to the right edge alone -- a screenshot.)
     // (Only in play, with a player's shells up in the last half second: on the results screen the right end of the
     // CLEAR TIME line, drawn as its own piece while the line grows, went off to the right edge as a rating.)
     // (The ratings are on the HUD layer, w 560.54; the profiles' lines are on their own, 560.1: a piece wholly on
@@ -2033,6 +2044,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
         d.bx1 - d.bx0 <= 300.0f && std::fabs((d.bx0 + d.bx1) * 0.5f - 312.0f) <= 16.0f && std::fabs((d.by0 + d.by1) * 0.5f - 240.0f) <= 16.0f)
         g_rescue_epoch = g_epoch;
+    if (d.flat2d && !d.full_screen_2d && d.surf.width == 640 && d.bx1 - d.bx0 >= 150.0f && d.bx1 - d.bx0 <= 420.0f &&
+        d.by1 - d.by0 >= 200.0f && d.by1 - d.by0 <= 470.0f) {
+        std::erase_if(g_panels, [](const Panel& p) { return p.epoch + 1 < g_epoch; });
+        if (g_panels.size() < 32) g_panels.push_back({d.bx0, d.by0, d.bx1, d.by1, g_epoch});
+    }
     // The DANGER box that follows (the attackers lit red; still no shooting the survivor): its 128x32 picture on the
     // HUD layer, centred, above the middle (from an F9 capture).
     if (g_draw_tex0_hash == 0xd9ded0bfda8b80f6ull ||
