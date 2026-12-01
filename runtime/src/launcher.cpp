@@ -736,8 +736,10 @@ bool run() {
                                                     ImGui::GetColorU32(kZebra));
             }
             const ImVec2 row0 = ImGui::GetCursorScreenPos();
-            const bool locked = settings::overridden(o.key);
-            const std::string cur = settings::get(o.key);
+            // (The Test Menu cursor is always shown while the Mouse cursor setting shows it: locked on.)
+            const bool forced_on = !std::strcmp(o.key, "test_menu_cursor") && settings::get("show_cursor") == "on";
+            const bool locked = settings::overridden(o.key) || forced_on;
+            const std::string cur = forced_on ? std::string("on") : settings::get(o.key);
             const char* cur_label = cur.c_str();
             for (const auto& c : o.choices)
                 if (cur == c.value) cur_label = c.label;
@@ -774,7 +776,8 @@ bool run() {
             }
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort)) {
-                if (locked) tooltip("Set by %s=%s in the environment", o.env, cur.c_str());
+                if (forced_on) tooltip("Shown: \"Mouse cursor\" is on, which shows it everywhere.");
+                else if (locked) tooltip("Set by %s=%s in the environment", o.env, cur.c_str());
                 else if (*o.help) tooltip("%s", o.help);
             }
             if (ff_row) {

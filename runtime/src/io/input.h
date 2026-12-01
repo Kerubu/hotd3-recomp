@@ -42,6 +42,8 @@ void release_held();
 // The longest gap between input updates (window loop) since the last call, for the log.
 double take_loop_gap_ms();
 bool crosshair(int p, float& x, float& y);
+// The Off Screen Reload cheat is on and player p aims in the edge area (reloads; crosshair hidden).
+bool offscreen_reload_area(int p);
 // When player p's start button was last pressed or held (SDL_GetTicksNS clock; 0 never).
 Uint64 last_start_ns(int p);
 // When player p last pressed reload (SDL ns; 0: never).

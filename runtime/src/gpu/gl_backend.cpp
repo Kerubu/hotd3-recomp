@@ -1411,9 +1411,14 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f) return 1;
     // The score (shown with the show-score option): a row of digits near the top corners, under
     // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
-    const bool score_row = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && y1 - y0 >= 12.0f && g_epoch > g_cutscene_epoch + 2;
-    if (score_row && x1 <= 200.0f) return -1;
-    if (score_row && x0 >= 440.0f) return 1;
+    // (Not in cutscenes, where profiles' lines sit there -- unless the score was up in the last 15 s: when it
+    // came back right after a boss's letterboxed ending, it showed a frame in the 4:3 place.)
+    static u64 score_epoch[2] = {~0ull, ~0ull};
+    const bool score_shape = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && y1 - y0 >= 12.0f;
+    // (The exception only for the score's own digit height, 19.)
+    const auto recent = [&](u64 e) { return e != ~0ull && e + 900 >= g_epoch && y1 - y0 >= 17.0f && y1 - y0 <= 21.0f && x1 - x0 <= 130.0f; };
+    if (score_shape && x1 <= 200.0f && (g_epoch > g_cutscene_epoch + 2 || recent(score_epoch[0]))) { score_epoch[0] = g_epoch; return -1; }
+    if (score_shape && x0 >= 440.0f && (g_epoch > g_cutscene_epoch + 2 || recent(score_epoch[1]))) { score_epoch[1] = g_epoch; return 1; }
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f;

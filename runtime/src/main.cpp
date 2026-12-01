@@ -337,7 +337,10 @@ int main(int argc, char** argv) {
 
     if (const char* fs = std::getenv("HOTD3_FULLSCREEN"); fs && std::strcmp(fs, "0")) gpu::toggle_fullscreen();
     // No system cursor over the game (the crosshair shows the aim), unless the Mouse cursor setting shows it.
-    if (const char* sc = std::getenv("HOTD3_SHOW_CURSOR"); sc && (!std::strcmp(sc, "on") || !std::strcmp(sc, "1"))) SDL_ShowCursor();
+    // In the Test Menu (HOTD3_TEST_MODE), also when the Test Menu cursor setting shows it.
+    const auto on = [](const char* e) { const char* v = std::getenv(e); return v && (!std::strcmp(v, "on") || !std::strcmp(v, "1")); };
+    const char* tm = std::getenv("HOTD3_TEST_MODE");
+    if (on("HOTD3_SHOW_CURSOR") || (tm && std::atoi(tm) && on("HOTD3_TEST_MENU_CURSOR"))) SDL_ShowCursor();
     else SDL_HideCursor();
     bool running = true;
     // HOTD3_QUIT_AFTER=S (testing): quit the normal way (as closing the window does) after S seconds.

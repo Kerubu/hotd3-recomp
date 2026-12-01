@@ -95,7 +95,9 @@ void close() {
     pause::set(false);
     io::input::release_held();
     g_has_img = false;
-    if (settings::get("show_cursor") != "on") SDL_HideCursor();
+    const char* tm = std::getenv("HOTD3_TEST_MODE");
+    const bool test_cursor = tm && std::atoi(tm) && settings::get("test_menu_cursor") == "on";
+    if (settings::get("show_cursor") != "on" && !test_cursor) SDL_HideCursor();
 }
 // Back: from Options to the menu, from the menu to the game.
 void back() {

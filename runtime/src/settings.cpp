@@ -87,6 +87,10 @@ const std::vector<Option> kOptions = {
     {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
      "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
      {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
+    {"test_menu_cursor", "HOTD3_TEST_MENU_CURSOR", "Display", "Mouse cursor in the Test Menu",
+     "Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up "
+     "the guns. Always shown while \"Mouse cursor\" above is on.",
+     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
      "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
      "first time. A custom image below replaces them.",
@@ -165,6 +169,9 @@ const std::vector<Option> kOptions = {
      {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "0"},
     {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
      "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_offscreen_reload", "HOTD3_CHEAT_OFFSCREEN_RELOAD", "Cheats", "Off Screen Reload",
+     "Aiming at the edge of the screen reloads the shotgun, as shooting off screen does in other gun games. "
+     "The crosshair hides while you aim there.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",

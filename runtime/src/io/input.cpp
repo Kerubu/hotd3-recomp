@@ -921,7 +921,20 @@ void update() {
         const long long t = (long long)now;
         io::set_button(i, io::kTrigger, pr[0], st[0], (long long)p.press_ns[0], t);
         io::set_button(i, io::kPedal, pr[2], st[2], (long long)p.press_ns[2], t);
-        io::set_button(i, io::kChange, pr[1] + pr[3], st[1] || st[3], (long long)(pr[1] ? p.press_ns[1] : p.press_ns[3]), t);
+        // The Off Screen Reload cheat: aiming into the edge area pumps the shotgun once (again after
+        // aiming back in), as reloading by shooting off screen does in other gun games.
+        int pump = 0;
+        bool pump_held = false;
+        {
+            static Uint64 pump_until[2] = {0, 0};
+            static bool was_off[2] = {false, false};
+            const bool off = offscreen_reload_area(i);
+            if (off && !was_off[i]) { pump = 1; pump_until[i] = now + 120'000'000ull; g_reload_seen_ns[i & 1] = now; }
+            was_off[i] = off;
+            pump_held = now < pump_until[i];
+        }
+        io::set_button(i, io::kChange, pr[1] + pr[3] + pump, st[1] || st[3] || pump_held,
+                       (long long)(pump ? now : pr[1] ? p.press_ns[1] : p.press_ns[3]), t);
         io::set_button(i, io::kStart, pr[4], st[4], (long long)p.press_ns[4], t);
         if (pr[4] > 0 || st[4]) g_start_seen_ns[i & 1] = now;
         if (pr[1] > 0) g_reload_seen_ns[i & 1] = now;
@@ -962,11 +975,22 @@ double take_loop_gap_ms() {
 Uint64 last_start_ns(int p) { return g_start_seen_ns[p & 1]; }
 Uint64 last_reload_ns(int p) { return g_reload_seen_ns[p & 1]; }
 
+bool offscreen_reload_area(int p) {
+    static const bool on = [] { const char* e = std::getenv("HOTD3_CHEAT_OFFSCREEN_RELOAD"); return e && !std::strcmp(e, "1"); }();
+    if (!on) return false;
+    const Player& pl = g_p[p & 1];
+    if (pl.aim == "none") return false;
+    constexpr float kEdge = 6.0f;  // game pixels in from the picture's edge
+    const float ext = io::aim_extent();
+    return pl.x <= -ext + kEdge || pl.x >= 640.0f + ext - kEdge || pl.y <= kEdge || pl.y >= 480.0f - kEdge;
+}
+
 bool crosshair(int p, float& x, float& y) {
     const Player& pl = g_p[p & 1];
     x = pl.x;
     y = pl.y;
     if (pl.aim == "none") return false;
+    if (offscreen_reload_area(p)) return false;  // (Off Screen Reload: hidden while aimed off screen)
     if (pad_aim(pl)) return player_pad(pl) != nullptr || takes_system_mouse(p & 1);
     return true;  // mouse, raw mouse / lightgun / Wiimote
 }
