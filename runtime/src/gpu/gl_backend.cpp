@@ -1407,11 +1407,14 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (A new piece off the text layers may go too: a rating fades and grows in, its pieces in new places every
     // frame, so none had a remembered decision and it stayed in the 4:3 place until it settled -- a fifth of a
     // second. Captions are on the text layers.)
-    const bool rating = (!strict || !text_layer) && y0 >= 80.0f && y1 <= 260.0f && y1 - y0 <= 72.0f && g_epoch > g_cutscene_epoch + 2;  // (not profiles' lines in cutscenes)
+    const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f && g_epoch > g_cutscene_epoch + 2;  // (not profiles' lines in cutscenes)
     // (+2, as for the score: at +30 a rating scored right after a cutscene showed in the 4:3 place for half a
     // second and then jumped out. The letterbox bars mark every cutscene frame, so 2 frames are enough.)
-    if (rating && x1 <= 175.0f) return -1;
-    if (rating && x0 >= 465.0f) return 1;
+    // (By its centre: while it fades in it is drawn bigger, with a wide glow, and its right end passed x 175 --
+    // it showed in the 4:3 place for its first few frames. A settled EXCELLENT spans x 48-144.)
+    const float rcx = (x0 + x1) * 0.5f;
+    if (rating && x1 - x0 <= 240.0f && rcx <= 150.0f) return -1;
+    if (rating && x1 - x0 <= 240.0f && rcx >= 490.0f) return 1;
     const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
     // Text layer only: boss fights with letterbox bars count as cutscenes, and the right end of the
