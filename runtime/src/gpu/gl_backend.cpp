@@ -1676,6 +1676,14 @@ bool hud_enabled(const DrawState& d) {
         if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
         if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
     }
+    // "Pump the Shotgun!" under a RELOAD that went out: with it, whatever layer and glow it has (it stayed in the 4:3
+    // place while RELOAD went to the edge -- a screenshot). Only while that player's RELOAD is up.
+    if (d.flat2d && !d.full_screen_2d && (hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0)) &&
+        d.by0 >= 255.0f && d.by1 <= 320.0f && d.by1 - d.by0 <= 56.0f) {
+        const auto up = [](int p) { const u64 at = g_reload_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 2 >= g_epoch; };
+        if (d.bx0 >= 20.0f && d.bx1 <= 290.0f && up(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
+        if (d.bx0 >= 350.0f && d.bx1 <= 620.0f && up(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+    }
     // (Or the shells up this frame or the last: play has resumed. Right after a cutscene, before the score
     // panel was back, a shot rating was taken for a profile for half a second and kept in place.)
     const auto shells_now = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 1 >= g_epoch; };
