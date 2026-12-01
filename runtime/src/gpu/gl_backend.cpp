@@ -2453,9 +2453,16 @@ bool title_logo_draw(const DrawState& d) {
     return (g_draw_tex0_hash == 0x65ee154827241727ull || g_draw_tex0_hash == 0x991770a46be62a92ull) && d.surf.width == 640;
 }
 
-bool hidden_board_id(const DrawState& d) {
+bool board_id_hiding() {
     static const bool on = [] { const char* e = std::getenv("HOTD3_HIDE_BOARD_ID"); return e && (!std::strcmp(e, "1") || !std::strcmp(e, "on")); }();
-    return on && g_draw_tex0_hash == kSystemFont && d.surf.width == 640 && d.bx0 >= 205.0f && d.bx0 <= 213.0f &&
+    return on;
+}
+bool hidden_board_id(const DrawState& d) {
+    if (static const bool tb = std::getenv("HOTD3_TRACE_BDID") != nullptr; tb && g_draw_tex0_hash == kSystemFont)
+        std::fprintf(stderr, "[bdid] box %.0f,%.0f-%.0f,%.0f w %d\n", d.bx0, d.by0, d.bx1, d.by1, d.surf.width);
+    // (Its place is measured in 4:3 too -- small draws' bounds were only measured in widescreen, so in 4:3 the
+    // setting did nothing.)
+    return board_id_hiding() && g_draw_tex0_hash == kSystemFont && d.surf.width == 640 && d.bx0 >= 205.0f && d.bx0 <= 213.0f &&
            d.by0 >= 365.0f && d.by1 <= 405.0f && d.by1 - d.by0 <= 20.0f;
 }
 
@@ -2500,7 +2507,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // recognised in 4:3 and the crosshair never showed -- an F9 capture.)
     if (!tris.empty()) note_layer(tris.front().w, tris.front().z);
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
-        (smaa::enabled() && small)) {
+        (smaa::enabled() && small) || (small && board_id_hiding())) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
@@ -2513,6 +2520,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
             d.bz0 = std::min(d.bz0, v.z); d.bz1 = std::max(d.bz1, v.z);
         }
         if (g_wide_k < 1.0) d.classify_wide(flat, x0, x1, y0, y1);
+        else { d.bx0 = x0; d.bx1 = x1; d.by0 = y0; d.by1 = y1; }  // (4:3: the bounds alone, for the Board ID setting)
         if (small) d.set_overlay2d(flat, x0, x1, y0, y1);
     }
     if (static const bool tz = std::getenv("HOTD3_TRACE_ZW") != nullptr; tz && !tris.empty()) {
