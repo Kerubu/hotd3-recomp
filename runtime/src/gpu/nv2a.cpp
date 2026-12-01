@@ -43,6 +43,7 @@
 
 namespace hotd3::gpu {
 bool crosshair_wanted(int p);  // (below)
+void game_aim(int p, float& ax, float& ay);  // (below)
 
 // HOTD3_FAST_UNTIL (testing): set when fast-forward should end early (HOTD3_FAST_STOP_FRAME, hooks.cpp).
 std::atomic<bool> g_fast_stop{false};
@@ -1618,6 +1619,29 @@ void shutdown() {
     g_glctx = nullptr;
 }
 
+// Crosshair Mounting "In-Game Aim" (HOTD3_CROSSHAIR_MOUNT=game): during play, the crosshair sits where the
+// game itself aims -- the gun's reading put through the game's gun adjustment, as its shots land -- rather
+// than at the mouse. It moves once per game frame (60 a second), so it is less smooth than the mouse.
+// The game keeps each player's aim in the player's record (kLives + 0x40; found by aiming two places in a
+// game and comparing RAM): x right and y up from the screen centre, in 640x480 pixels. In the widescreen
+// side areas, past the game's 4:3 screen, the mouse goes on with the last difference between the two.
+void game_aim(int p, float& ax, float& ay) {
+    static const bool on = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_MOUNT"); return e && !std::strcmp(e, "game"); }();
+    if (!on || !hotd3::person_playing(p) || !pgraph::glb::shells_shown(p)) return;
+    constexpr u32 kAim = 0x00276754, kStride = 0x22C;
+    float g[2];
+    std::memcpy(g, host_ptr(kAim + u32(p & 1) * kStride), sizeof g);
+    if (!std::isfinite(g[0]) || !std::isfinite(g[1]) || std::fabs(g[0]) > 400.0f || std::fabs(g[1]) > 300.0f) return;
+    static float off[2][2] = {{0, 0}, {0, 0}};
+    const float gx = 320.0f + g[0], gy = 240.0f - g[1];
+    if (ax >= 0.0f && ax <= 640.0f) {
+        off[p & 1][0] = gx - ax, off[p & 1][1] = gy - ay;
+        ax = gx, ay = gy;
+    } else {
+        ax += off[p & 1][0], ay += off[p & 1][1];
+    }
+}
+
 // For the picture's own crosshair drawing: whether player p's crosshair shows now, where (in the
 // game's 640x480) and the size setting.
 bool crosshair_in_picture(int p, float& ax, float& ay, float& size) {
@@ -1630,6 +1654,7 @@ bool crosshair_in_picture(int p, float& ax, float& ay, float& size) {
     }
     if (!g_crosshair_on || pause::active()) return false;
     if (!io::input::crosshair(p, ax, ay) || !crosshair_wanted(p)) return false;
+    game_aim(p, ax, ay);
     size = g_crosshair_size.load();
     return true;
 }

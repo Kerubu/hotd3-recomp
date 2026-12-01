@@ -1427,7 +1427,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     // (No taller than 64: the demo loading pictures, the results and the name entry screen are drawn as
     // picture tiles, and the bottom right one, 96 high, went to the side and left a black hole.)
-    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f && y1 - y0 <= 64.0f;
+    // (Those tiles are 128 wide and reach the screen's edge -- 512..640 at 384..448 and 448..480, 64 and 32
+    // high, so the height limit alone missed them; seen in an F9 capture. The HUD's pieces end at x 568.)
+    const bool picture_tile = x1 - x0 >= 100.0f && (x0 <= 1.0f || x1 >= 639.0f);
+    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f && y1 - y0 <= 64.0f && !picture_tile;
     if (bottom && x1 <= mid_l) return -1;      // player 1's label and lives
     if (bottom && x0 >= mid_r) return 1;       // player 2's (PRESS START when not playing)
     return 0;
@@ -1572,7 +1575,9 @@ bool hud_enabled(const DrawState& d) {
         if (!column && (cx < 260.0f || cx > 380.0f)) {
             const auto t = shell_tex.find(g_draw_tex0_hash);
             if (g_draw_tex0_hash == kShellFlame)
-                flying = d.bw0 / g_layer_scale > 600.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 100.0f && d.by1 - d.by0 <= 100.0f;
+                // (Right after the shot the flame is bigger and nearer: limits of w 600 and 100 px let its
+                // first few frames stay at the 4:3 place before it jumped out.)
+                flying = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
             else
                 flying = hotd3_shell(d) && t != shell_tex.end() && t->second + 1 >= g_epoch;
         }

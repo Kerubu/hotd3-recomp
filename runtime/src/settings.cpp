@@ -104,6 +104,11 @@ const std::vector<Option> kOptions = {
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
      "In play it shows while your shotgun shells are on screen.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"crosshair_mount", "HOTD3_CROSSHAIR_MOUNT", "Display", "Crosshair Mounting",
+     "Mouse Position: the crosshair follows your mouse or gun as you move it (more smooth, less accurate). "
+     "In-Game Aim: during play it sits where the game itself aims, after the gun adjustment, which is where "
+     "your shots land; it moves with the game's 60 frames a second (more accurate, less smooth).",
+     {{"mouse", "Mouse Position"}, {"game", "In-Game Aim"}}, "mouse"},
     {"crosshair_size", "HOTD3_CROSSHAIR_SIZE", "Display", "Crosshair size",
      "Relative to the window's height (the screen's when fullscreen); 100% is 5% of it across.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"2.5", "250%"},
