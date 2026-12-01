@@ -62,6 +62,11 @@ struct Capture {
     Uint64 since = 0;  // ignore the click that started it
 } g_cap;
 std::vector<SDL_Gamepad*> g_pads;
+// "Detect": the next trigger pull or button press, on any gun, mouse or gamepad, picks that player's device.
+struct Detect {
+    int player = -1;
+    Uint64 since = 0;  // ignore the click that started it; give up after 15 s
+} g_detect;
 std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (their button events, for binding)
 
 std::string pretty(const std::string& tok) {
@@ -157,11 +162,39 @@ void controls_page(float label_w) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Aim with");
         ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##aim", aim_label.c_str())) {
-            for (const auto& d : devices)
-                if (ImGui::Selectable(d.label.c_str(), d.id == aim)) settings::set(key_of(p, "aim").c_str(), d.id);
-            ImGui::EndCombo();
+        const float dw = ImGui::CalcTextSize("Detect").x + ImGui::GetStyle().FramePadding.x * 2;
+        const bool detecting = g_detect.player == p;
+        if (detecting) {
+            // A trigger pull (or any button) on a gun or mouse read on its own picks it; a gamepad button picks
+            // that gamepad (handled with the events).
+            if (SDL_GetTicks() - g_detect.since > 250)
+                for (const auto& d : devices)
+                    if (d.id.rfind("raw:", 0) == 0 && io::input::take_raw_press(d.id) >= 0) {
+                        settings::set(key_of(p, "aim").c_str(), d.id);
+                        g_detect.player = -1;
+                        break;
+                    }
+            if (SDL_GetTicks() - g_detect.since > 15000) g_detect.player = -1;
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+            ImGui::Button("Pull the trigger or press a button on this player's gun or controller... (Esc cancels)",
+                          ImVec2(ImGui::GetContentRegionAvail().x, 0));
+            ImGui::PopStyleVar();
+        } else {
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - dw - ImGui::GetStyle().ItemSpacing.x);
+            if (ImGui::BeginCombo("##aim", aim_label.c_str())) {
+                for (const auto& d : devices)
+                    if (ImGui::Selectable(d.label.c_str(), d.id == aim)) settings::set(key_of(p, "aim").c_str(), d.id);
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Detect", ImVec2(dw, 0))) {
+                g_detect = {p, SDL_GetTicks()};
+                g_cap.player = -1;
+                for (const auto& d : devices)  // (forget presses from before)
+                    if (d.id.rfind("raw:", 0) == 0) io::input::take_raw_press(d.id);
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                tooltip("Pick this player's gun or controller by pressing a button on it, instead of finding it in the list.");
         }
         // Gamepad slot
         const std::string pad = settings::get(key_of(p, "pad").c_str());
@@ -612,6 +645,21 @@ bool run() {
                     SDL_CloseJoystick(j);
                     return true;
                 });
+            }
+            if (g_detect.player >= 0 && SDL_GetTicks() - g_detect.since > 250) {  // "Detect": a gamepad's button
+                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+                    g_detect.player = -1;
+                    continue;
+                }
+                if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                    for (size_t i = 0; i < g_pads.size(); ++i)
+                        if (SDL_GetGamepadID(g_pads[i]) == e.gbutton.which) {
+                            settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                            settings::set(key_of(g_detect.player, "pad").c_str(), std::to_string(i + 1));
+                        }
+                    g_detect.player = -1;
+                    continue;
+                }
             }
             if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > 250) {  // binding capture
                 if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
