@@ -287,8 +287,41 @@ static bool native_inflate(Cpu& c) {
     return true;
 }
 
+// A guest address that lands in RAM through one of its mirrors (n bytes from it).
+static bool in_ram(uint32_t a, uint32_t n) {
+    for (const uint32_t m : mem::kRamMirrors)
+        if (a >= m && uint64_t(a - m) + n <= mem::kRamSize) return true;
+    return false;
+}
+
+// The heap free (heap, flags, block): a block (or heap) pointer outside RAM is refused, as the
+// real heap would fail it, instead of the read of its header taking the game down. Seen once on
+// the way into Chapter 4 (block a9680000); logged with the guest return addresses for a trace.
+static bool guarded_heap_free(Cpu& c) {
+    const uint32_t heap = rd<uint32_t>(c.esp + 4), block = rd<uint32_t>(c.esp + 12);
+    if (block == 0 || (in_ram(block - 0x10, 0x10) && in_ram(heap, 0x600))) return false;
+    static std::atomic<int> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+        char chain[160] = "";
+        int n = 0;
+        size_t at = 0;
+        for (uint32_t sp = c.esp; sp < c.esp + 0x400 && n < 8 && in_ram(sp, 4); sp += 4) {
+            const uint32_t v = rd<uint32_t>(sp);
+            if (v < 0x00011000 || v >= 0x00170000) continue;  // return addresses into the game's code
+            at += std::snprintf(chain + at, sizeof chain - at, " %08x", v);
+            ++n;
+        }
+        std::fprintf(stderr, "[heap] free of a pointer outside RAM refused: heap %08x block %08x thread %08x; stack:%s\n",
+                     heap, block, kernel::ps::current_kthread(), chain);
+    }
+    c.eax &= 0xFFFFFF00u;  // FALSE
+    c.esp += 16;            // ret 0x0C
+    return true;
+}
+
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x00119070) return native_inflate(c);
+    if (entry == 0x000bbcd7) return guarded_heap_free(c);
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;
     const uint32_t dst = rd<uint32_t>(c.esp + 4), src = rd<uint32_t>(c.esp + 8), n = rd<uint32_t>(c.esp + 12);

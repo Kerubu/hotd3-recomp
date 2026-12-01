@@ -1623,19 +1623,33 @@ bool hud_enabled(const DrawState& d) {
             const auto t = shell_tex.find(g_draw_tex0_hash);
             // The flame's other layers (in the Genome Ward stage another texture, 64x32, drawn over it): flame-like
             // pieces centred near where the flame was drawn this frame or the last (from an F9 capture).
-            static float flame_cx = 0, flame_cy = 0;
-            static u64 flame_epoch = ~0ull;
+            // (Every flame's centre, this frame's and last frame's: a frame draws several -- most of them
+            // older shots' flames far off screen -- and the glow can come before or after its own flame,
+            // so matching only the last flame drawn found it about half the time in the DBR lab.)
+            struct FlameAt { float x, y; };
+            static std::vector<FlameAt> flames_now, flames_last;
+            static u64 flames_epoch = ~0ull;
+            if (flames_epoch != g_epoch) {
+                if (flames_epoch + 1 == g_epoch) flames_last.swap(flames_now); else flames_last.clear();
+                flames_now.clear();
+                flames_epoch = g_epoch;
+            }
+            auto near_flame = [&](float x, float y) {
+                for (const auto* v : {&flames_now, &flames_last})
+                    for (const FlameAt& f : *v)
+                        if (std::fabs(x - f.x) <= 60.0f && std::fabs(y - f.y) <= 60.0f) return true;
+                return false;
+            };
             const bool flame_size = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
             const float cy = (d.by0 + d.by1) * 0.5f;
             if (g_draw_tex0_hash == kShellFlame) {
                 // (Right after the shot the flame is bigger and nearer: limits of w 600 and 100 px let its
                 // first few frames stay at the 4:3 place before it jumped out.)
                 flying = flame_size;
-                if (flying) { flame_cx = cx; flame_cy = cy; flame_epoch = g_epoch; }
+                if (flying && flames_now.size() < 32) flames_now.push_back({cx, cy});
             // (Whatever its depth: in the DBR lab the flame's glow, 64x32 drawn additively, sits at a shell's depth
             // and size, so it was taken for a shell -- not one of the column's -- and stayed at the 4:3 place.)
-            } else if (flame_size && flame_epoch != ~0ull && flame_epoch + 1 >= g_epoch &&
-                       std::fabs(cx - flame_cx) <= 60.0f && std::fabs(cy - flame_cy) <= 60.0f) {
+            } else if (flame_size && near_flame(cx, cy)) {
                 flying = true;
             } else
                 flying = hotd3_shell(d) && t != shell_tex.end() && t->second + 1 >= g_epoch;
