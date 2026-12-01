@@ -2028,7 +2028,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         else if (d.bx0 >= 475.0f) g_shells_epoch[1] = g_epoch;
     }
     // Cutscene letterbox bars and movie frames: not a screen to shoot at (the crosshair stays hidden).
-    if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f) {
+    // (The secret ending draws its bars with a texture, on another layer: 0-64 and 416-480, from F9 captures.)
+    constexpr u64 kSecretBar = 0x522dbf49fe609fb6ull;
+    const bool textured_bar = g_draw_tex0_hash == kSecretBar && d.bx0 <= 6.0f && d.bx1 >= 634.0f && d.by1 - d.by0 < 100.0f;
+    if ((((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d)) || textured_bar) &&
+        d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f) {
         g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
         // (Zoomed cutscenes: the bar's height. Top bar: from the top edge; bottom bar: to the bottom edge.)
         if (d.surf.width == 640 && d.surf.height == 480 && (d.by0 <= 6.0f || d.by1 >= 474.0f)) {
