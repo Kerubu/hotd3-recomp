@@ -215,7 +215,9 @@ bool handle_event(SDL_Window* win, const SDL_Event& e) {
             break;
         }
         case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-            const float v = float(e.gaxis.value) / 32767.0f;
+            // (A 15% dead zone: a stick resting slightly off centre drifted the menu's highlight.)
+            const float raw = float(e.gaxis.value) / 32767.0f, dz = 0.15f;
+            const float v = std::fabs(raw) < dz ? 0.0f : std::copysign((std::fabs(raw) - dz) / (1.0f - dz), raw);
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
                 io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, v < -0.5f, v < 0 ? -v : 0);
                 io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, v > 0.5f, v > 0 ? v : 0);
