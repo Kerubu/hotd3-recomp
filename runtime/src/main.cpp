@@ -223,7 +223,8 @@ int main(int argc, char** argv) {
     }
     // First run: the default gun calibration is slightly off, so offer the game's Test Menu
     // (Gun Adjustment) before playing. Asked once; "Yes" holds TEST when the game is up.
-    if (!no_settings && !headless && !io::scripted() && settings::get("calibration_prompted") != "1") {
+    // (Off: the game now starts with a gun adjustment that suits a mouse -- io/baseboard.cpp.)
+    if (false && !no_settings && !headless && !io::scripted() && settings::get("calibration_prompted") != "1") {
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes"},
             {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No"},
@@ -393,11 +394,19 @@ int main(int argc, char** argv) {
             if (state == 0 && t >= at) state = 1, pause_menu::test_open(true, options);
             if (state == 1 && t >= at + d) state = 2, pause_menu::test_open(false);
         }
-        // HOTD3_CAPTURE_AFTER=S (testing): an F9 capture after S seconds.
-        static const double capture_after = std::getenv("HOTD3_CAPTURE_AFTER") ? std::atof(std::getenv("HOTD3_CAPTURE_AFTER")) : 0;
-        static bool captured = false;
-        if (capture_after > 0 && !captured && double(SDL_GetTicks() - started) >= capture_after * 1000) {
-            captured = true;
+        // HOTD3_CAPTURE_AFTER=S[,S2,...] (testing): an F9 capture after S seconds (and after each later time).
+        static std::vector<double> capture_at = [] {
+            std::vector<double> v;
+            for (const char* e = std::getenv("HOTD3_CAPTURE_AFTER"); e && *e;) {
+                v.push_back(std::atof(e));
+                e = std::strchr(e, ',');
+                if (e) ++e;
+            }
+            std::sort(v.begin(), v.end(), std::greater<double>());  // (next one at the back)
+            return v;
+        }();
+        if (!capture_at.empty() && capture_at.back() > 0 && double(SDL_GetTicks() - started) >= capture_at.back() * 1000) {
+            capture_at.pop_back();
             capture();
         }
         SDL_Event e;

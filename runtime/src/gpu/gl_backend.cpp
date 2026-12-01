@@ -167,6 +167,7 @@ std::map<u32, DisplayFrame> g_published;
 u64 g_epoch = 0;
 int g_trace_hud_why = 0;  // F9 capture: why a draw's HUD move was off (0 on, 1 narrow target, 2 stretched, 3 size, 4 HUD rules)
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
+std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 // Zoomed cutscenes (HOTD3_CUTSCENE_ZOOM=1, widescreen): the letterbox bars' height (640x480 units) as
@@ -1639,8 +1640,8 @@ bool hud_enabled(const DrawState& d) {
     // (With "Pump the Shotgun!" under it during play, y 275-298.)
     if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f && g_epoch > g_cutscene_epoch + 30) {
         const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
-        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
-        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
+        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
     }
     const bool gameplay_hud = g_score_seen_epoch != ~0ull && g_score_seen_epoch + 30 >= g_epoch;
     if (cutscene_zoom_on() && (hotd3_profile_layer_w(d.bw0) || (hotd3_hud_layer_w(d.bw0) && !gameplay_hud)) &&
@@ -3443,8 +3444,10 @@ void note_scanout(u32 phys) {
 
 namespace hotd3::gpu::pgraph::glb {
 bool shells_shown(int p) {
-    const u64 at = g_shells_epoch[p & 1].load(std::memory_order_relaxed);
-    return at != ~0ull && g_epoch_now.load(std::memory_order_relaxed) <= at + 8;
+    // (Or its RELOAD prompt: the shells are gone while the shotgun is empty, and the crosshair went with them.)
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed);
+    const u64 at = g_shells_epoch[p & 1].load(std::memory_order_relaxed), rl = g_reload_epoch[p & 1].load(std::memory_order_relaxed);
+    return (at != ~0ull && now <= at + 8) || (rl != ~0ull && now <= rl + 30);
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

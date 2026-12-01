@@ -38,6 +38,7 @@ std::vector<uint8_t> g_region(0x4100, 0xFF);
 size_t ic11_at(size_t a) { a &= 0xFF; return a < 0x80 ? 0x2000 + a : kIc11Hi + (a - 0x80); }
 
 void apply_region();
+void apply_default_gun_adjustment();
 void apply_coin();
 
 void load_eeproms() {
@@ -53,6 +54,7 @@ void load_eeproms() {
         std::fclose(fp);
         for (size_t i = 0; i + 1 < n; i += 2) std::swap(g_region[f.off + i], g_region[f.off + i + 1]);  // ROM_LOAD16_WORD_SWAP
     }
+    apply_default_gun_adjustment();
     apply_region();
     apply_coin();
 }
@@ -88,6 +90,29 @@ const char* region_from_system() {
         SDL_free(l);
     }
     return out;
+}
+
+// First start (the 24LC024's upper half is blank: the board dumps don't have it): the game's settings
+// block there, "HOD4EEP0" (u16 size in dwords, 16; u16 byte sum of the 64 data bytes; then the data), is
+// written with a gun adjustment that suits a mouse in a window better than the factory one -- the same
+// for both guns -- and the factory game assignments. Two copies, at 0x80 and 0xD0 of the chip.
+void apply_default_gun_adjustment() {
+    if (!std::memcmp(&g_region[kIc11Hi], "HOD4EEP0", 8) || !std::memcmp(&g_region[kIc11Hi + 0x50], "HOD4EEP0", 8)) return;
+    static const uint8_t kGun[6] = {0x19, 0x7C, 0xCD, 0x19, 0x78, 0xD7};  // x min / centre / max, y min / centre / max
+    uint8_t data[64] = {0x04, 0x01, 0x01, 0x00};
+    for (int g = 0; g < 2; ++g)
+        for (int i = 0; i < 6; ++i) data[4 + g * 24 + i * 4] = kGun[i];
+    static const uint8_t kAssign[10] = {0x02, 0x02, 0x04, 0x00, 0x00, 0x00, 0x02, 0x80, 0x02, 0x80};
+    std::memcpy(data + 52, kAssign, sizeof kAssign);
+    unsigned sum = 0;
+    for (uint8_t b : data) sum += b;
+    for (size_t at : {kIc11Hi, kIc11Hi + 0x50}) {
+        std::memcpy(&g_region[at], "HOD4EEP0", 8);
+        g_region[at + 8] = 0x10; g_region[at + 9] = 0x00;
+        g_region[at + 10] = uint8_t(sum); g_region[at + 11] = uint8_t(sum >> 8);
+        std::memcpy(&g_region[at + 12], data, sizeof data);
+    }
+    std::fprintf(stderr, "[baseboard] first start: default gun adjustment set for both guns\n");
 }
 
 void apply_region() {
