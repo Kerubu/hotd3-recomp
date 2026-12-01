@@ -424,8 +424,8 @@ static int loader_poll(Cpu& c) {
     // While a read is under way, the file server alone also runs every 1 ms from this thread's
     // refresh wait. Everything else that thread does each refresh (the movie player's clock, the
     // refresh count) keeps to the real refreshes: Builds 41-46 hurried the whole thread, and movies
-    // ran too fast. HOTD3_FAST_ADX=0: off.
-    static const bool fast_adx = !(std::getenv("HOTD3_FAST_ADX") && !std::strcmp(std::getenv("HOTD3_FAST_ADX"), "0"));
+    // ran too fast. Off since Build 50 (music broke after playing a while): HOTD3_FAST_ADX=1 turns it on.
+    static const bool fast_adx = std::getenv("HOTD3_FAST_ADX") && !std::strcmp(std::getenv("HOTD3_FAST_ADX"), "1");
     if (fast_adx && site == 0x000BE805u) return 3;
     return site == 0x0007AF54u ? 2 : 0;
 }

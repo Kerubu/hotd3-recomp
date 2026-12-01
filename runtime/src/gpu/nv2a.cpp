@@ -1354,7 +1354,18 @@ bool present() {
         update_display_mode();
     }
     const u64 seq = g_display_seq.load(std::memory_order_acquire);
-    const bool fresh = seq != shown_seq;
+    // The buffer on screen is the one the game's vblank handler programmed last (NV_PCRTC_START), read
+    // now: the vblank thread's copy is taken before that handler runs, one flip behind. Showing the
+    // buffer it named let the GPU, which may draw into it as soon as the handler flips away, put the
+    // next frame up early and the one before it after (the route map's P stepping back). A flip seen
+    // between vblanks is shown at once.
+    static u32 shown_start = ~0u;
+    u32 start_now;
+    {
+        std::lock_guard lk(g.m);
+        start_now = g.pcrtc_start & (mem::kRamSize - 1);
+    }
+    const bool fresh = seq != shown_seq || (shown_seq && start_now != shown_start);
     choose_pacing();
     if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
@@ -1397,12 +1408,8 @@ bool present() {
     }
     if (fresh) {
         shown_seq = seq;
-        u32 start;
-        {
-            std::lock_guard lk(g.m);
-            start = g_display_start & (mem::kRamSize - 1);
-        }
-        select_picture(start);
+        shown_start = start_now;
+        select_picture(start_now);
         ++uploads;
     }
     const auto t_pr = Clock::now();

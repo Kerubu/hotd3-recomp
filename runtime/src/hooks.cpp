@@ -314,7 +314,7 @@ bool guest_replace(Cpu& c, uint32_t entry) {
 // 0x7B000), which of the loading functions ran when, on which thread. Up to 120 lines a load.
 static std::atomic<uint32_t> g_loader_thread{0};  // kthread of the loader's worker (thread proc 0x7AF10)
 static void load_trace(Cpu& c, uint32_t entry) {
-    static const bool on = !(std::getenv("HOTD3_LOAD_TRACE") && !std::strcmp(std::getenv("HOTD3_LOAD_TRACE"), "0"));
+    static const bool on = std::getenv("HOTD3_LOAD_TRACE") && !std::strcmp(std::getenv("HOTD3_LOAD_TRACE"), "1");
     if (!on) return;
     const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
     static int64_t episode_start = 0, last_seen = 0;
