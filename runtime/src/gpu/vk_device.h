@@ -24,6 +24,7 @@ struct Context {
     bool bc = false;                  // BC1-3 textures
     bool custom_border = false;       // VK_EXT_custom_border_color
     bool aniso = false;               // samplerAnisotropy enabled
+    bool depth_clamp = false;         // depthClamp enabled (depth clamped per pixel, not per vertex)
     bool swapchain = false;           // VK_KHR_swapchain enabled
     PFN_vkCmdPushDescriptorSetKHR push_descriptor = nullptr;
     VkSurfaceKHR surface = VK_NULL_HANDLE;  // the window's (if any)

@@ -437,6 +437,7 @@ public:
         // top line on the NV2A).
         glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
         glEnable(GL_PROGRAM_POINT_SIZE);
+        glEnable(GL_DEPTH_CLAMP);  // depth clamped per pixel (the shaders no longer clamp each vertex's)
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
         glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &ubo_align_);
         ubo_align_ = std::max(ubo_align_, 16);

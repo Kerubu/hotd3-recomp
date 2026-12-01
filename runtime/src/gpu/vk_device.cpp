@@ -236,6 +236,8 @@ bool init(SDL_Window* window) {
     on.features.largePoints = f2.features.largePoints;
     on.features.samplerAnisotropy = f2.features.samplerAnisotropy;  // HOTD3_ANISOTROPIC
     c.aniso = f2.features.samplerAnisotropy;
+    on.features.depthClamp = f2.features.depthClamp;
+    c.depth_clamp = f2.features.depthClamp;
     c.bc = f2.features.textureCompressionBC && !std::getenv("HOTD3_NO_S3TC");
     const float prio = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -1409,6 +1411,7 @@ private:
         VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
         rs.polygonMode = VK_POLYGON_MODE_FILL;
         rs.lineWidth = 1.0f;
+        rs.depthClampEnable = c_.depth_clamp ? VK_TRUE : VK_FALSE;
         VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
         ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};

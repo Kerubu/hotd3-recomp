@@ -2832,11 +2832,14 @@ vec3 nrm3(vec3 v) { float l = length(v); return l > 0.0 ? v / l : v; }
         s += "    vFog = 1.0;\n";
     }
     // position: screen space as the NV2A computes it, then GL clip space
+    // (Depth not clamped here, per vertex: with a vertex behind the camera -- a room around it, the final
+    // chapter's elevator -- the clamped depth bent the whole triangle's and hid what was behind it. The
+    // pipeline's depth clamp does it per pixel instead.)
     s += std::string("    vec4 p = ") + (f.skin_count ? "epos" : "pos") + " * comp;\n";
     s += R"(    float w = p.w;
     if (abs(w) < 5.42101e-20) w = w < 0.0 ? -5.42101e-20 : 5.42101e-20;
     float sx = p.x / w + g[9].x, sy = p.y / w + g[9].y, sz = p.z / w;
-    gl_Position = widen(vec4((2.0 * sx / g[10].x - 1.0) * w, (2.0 * sy / g[10].y - 1.0) * w, clamp(sz / g[10].z, 0.0, 1.0) * w, w));
+    gl_Position = widen(vec4((2.0 * sx / g[10].x - 1.0) * w, (2.0 * sy / g[10].y - 1.0) * w, sz / g[10].z * w, w));
     gl_PointSize = uPointSize;
 }
 )";
@@ -3145,7 +3148,7 @@ void main() {
     s += R"(    vec4 p = o0;
     float w = p.w;
     if (abs(w) < 5.42101e-20) w = w < 0.0 ? -5.42101e-20 : 5.42101e-20;
-    gl_Position = widen(vec4((2.0 * p.x / g[0].x - 1.0) * w, (2.0 * p.y / g[0].y - 1.0) * w, clamp(p.z / g[0].z, 0.0, 1.0) * w, w));
+    gl_Position = widen(vec4((2.0 * p.x / g[0].x - 1.0) * w, (2.0 * p.y / g[0].y - 1.0) * w, p.z / g[0].z * w, w));
 )";
     // Point size: the program's oPts.x (screen pixels: bubbles, sparks) if it writes one.
     s += writes_pts ? "    gl_PointSize = max(o6.x, 1.0) * uPointScale;\n" : "    gl_PointSize = uPointSize;\n";
