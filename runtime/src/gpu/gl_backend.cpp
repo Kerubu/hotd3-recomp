@@ -1550,10 +1550,29 @@ bool hud_enabled(const DrawState& d) {
         // this frame, with no bounds of its own or a shell's, goes to that shell's side.)
         struct ShellMesh { int side; u64 epoch; u32 lo, hi; };
         static std::unordered_map<u64, ShellMesh> shell_mesh;
-        const bool shell = hotd3_shell(d) && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
+        const bool column = hotd3_shell(d) && (d.bx1 <= 165.0f || d.bx0 >= 475.0f);
+        // The shell just fired flies out of the top of the column, away from it, with a flame: the
+        // same models (textures seen on a column shell this frame or the last), and the flame's
+        // texture, near that side. They go with the column (half of it stayed at the 4:3 place).
+        static std::unordered_map<u64, u64> shell_tex;  // texture hash -> last epoch on a column shell
+        constexpr u64 kShellFlame = 0x511e587842d9c755ull;
+        const float cx = (d.bx0 + d.bx1) * 0.5f;
+        bool flying = false;
+        if (!column && (cx < 260.0f || cx > 380.0f)) {
+            const auto t = shell_tex.find(g_draw_tex0_hash);
+            if (g_draw_tex0_hash == kShellFlame)
+                flying = d.bw0 / g_layer_scale > 600.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 100.0f && d.by1 - d.by0 <= 100.0f;
+            else
+                flying = hotd3_shell(d) && t != shell_tex.end() && t->second + 1 >= g_epoch;
+        }
+        const bool shell = column || flying;
+        if (column && g_draw_tex0_hash) {
+            if (shell_tex.size() > 64) shell_tex.clear();
+            shell_tex[g_draw_tex0_hash] = g_epoch;
+        }
         int side = 0;
         if (shell) {
-            side = d.bx1 <= 165.0f ? -1 : 1;
+            side = column ? (d.bx1 <= 165.0f ? -1 : 1) : (cx < 320.0f ? -1 : 1);
             if (d.mesh_key) {
                 if (shell_mesh.size() > 256) shell_mesh.clear();
                 shell_mesh[d.mesh_key] = {side, g_epoch, d.mesh_lo, d.mesh_hi};
