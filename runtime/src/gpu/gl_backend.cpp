@@ -1610,11 +1610,21 @@ bool hud_enabled(const DrawState& d) {
         bool flying = false;
         if (!column && (cx < 260.0f || cx > 380.0f)) {
             const auto t = shell_tex.find(g_draw_tex0_hash);
-            if (g_draw_tex0_hash == kShellFlame)
+            // The flame's other layers (in the Genome Ward stage another texture, 64x32, drawn over it): flame-like
+            // pieces centred near where the flame was drawn this frame or the last (from an F9 capture).
+            static float flame_cx = 0, flame_cy = 0;
+            static u64 flame_epoch = ~0ull;
+            const bool flame_size = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
+            const float cy = (d.by0 + d.by1) * 0.5f;
+            if (g_draw_tex0_hash == kShellFlame) {
                 // (Right after the shot the flame is bigger and nearer: limits of w 600 and 100 px let its
                 // first few frames stay at the 4:3 place before it jumped out.)
-                flying = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
-            else
+                flying = flame_size;
+                if (flying) { flame_cx = cx; flame_cy = cy; flame_epoch = g_epoch; }
+            } else if (flame_size && !hotd3_shell(d) && flame_epoch != ~0ull && flame_epoch + 1 >= g_epoch &&
+                       std::fabs(cx - flame_cx) <= 60.0f && std::fabs(cy - flame_cy) <= 60.0f) {
+                flying = true;
+            } else
                 flying = hotd3_shell(d) && t != shell_tex.end() && t->second + 1 >= g_epoch;
         }
         const bool shell = column || flying;
