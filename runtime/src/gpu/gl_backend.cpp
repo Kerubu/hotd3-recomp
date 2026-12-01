@@ -170,6 +170,7 @@ std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shel
 std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
 std::atomic<u64> g_danger_epoch{~0ull};  // when the DANGER box (after RESCUE!, over the attackers) was last drawn
 std::atomic<u64> g_rescue_epoch{~0ull};  // when the RESCUE! popup was last drawn
+std::atomic<u64> g_instructions_epoch{~0ull};  // when the "Game Instructions" banner was last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 int g_cutscene_line = 0;  // F9 capture: the source line that last set it
@@ -2053,6 +2054,9 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // The RESCUE! popup (a survivor calls for help; no shooting until it goes): its word's textures, by content
     // (game data, found in F9 captures of the popup).
     if (g_draw_tex0_hash == 0xa942c56f3ffa4827ull || g_draw_tex0_hash == 0x09c0794f02811856ull) g_rescue_epoch = g_epoch;
+    // The "Game Instructions" banner's words (game data, from an F9 capture): shown after the start button, with
+    // the shells already up, but nothing to shoot -- no crosshair while it is up.
+    if (g_draw_tex0_hash == 0x4b0aa25ced2edb82ull) g_instructions_epoch = g_epoch;
     // (And by its place while it streaks in -- other textures each frame of the transition, so the X waited for it to
     // settle: the word's 256-wide half, on the HUD layer, centred on the screen at the middle's height.)
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
@@ -3571,6 +3575,10 @@ bool rescue_shown() {
     // RESCUE! (and half a second after, bridging to the DANGER box), then the DANGER box while it is up (it may
     // blink) -- the X stays until play resumes. DANGER only counts after a RESCUE! in the last 15 s.
     return now <= at + 30 || (dg != ~0ull && dg >= at && now <= dg + 8 && now <= at + 900);
+}
+bool instructions_shown() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_instructions_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 8;
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

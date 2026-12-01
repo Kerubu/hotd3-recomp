@@ -126,5 +126,6 @@ bool shells_shown(int p);
 bool choice_screen();
 // The RESCUE! popup is on screen (players can't shoot until it goes: the crosshair shows the reload mark).
 bool rescue_shown();
+bool instructions_shown();  // the "Game Instructions" banner is up
 
 }  // namespace hotd3::gpu::pgraph::glb
