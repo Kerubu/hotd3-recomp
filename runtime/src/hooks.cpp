@@ -87,8 +87,10 @@ void track_people() {
         }
         if (in) {
             // Reloading during the game: only a person does that (the attract demo presses nothing).
-            const Uint64 rl = io::input::last_reload_ns(p);
-            if (!g_person[p] && rl && rl >= in_since[p]) g_person[p] = true;
+            // (Only after a start press since the player was last out of a game: reloading -- a right click -- while
+            // the attract demo played marked its player as a person, and the crosshair showed in the demo.)
+            const Uint64 rl = io::input::last_reload_ns(p), st0 = io::input::last_start_ns(p);
+            if (!g_person[p] && rl && rl >= in_since[p] && st0 && st0 >= out_since[p]) g_person[p] = true;
             // Or pressing start: from the attract tutorial the game goes straight into a real game, with the
             // player never out of the game in between, so the start press wasn't seen and the crosshair stayed
             // hidden until the first reload.
