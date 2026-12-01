@@ -168,6 +168,7 @@ u64 g_epoch = 0;
 int g_trace_hud_why = 0;  // F9 capture: why a draw's HUD move was off (0 on, 1 narrow target, 2 stretched, 3 size, 4 HUD rules)
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
 std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
+std::atomic<u64> g_danger_epoch{~0ull};  // when the DANGER box (after RESCUE!, over the attackers) was last drawn
 std::atomic<u64> g_rescue_epoch{~0ull};  // when the RESCUE! popup was last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
@@ -2016,9 +2017,16 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
         d.bx1 - d.bx0 <= 300.0f && std::fabs((d.bx0 + d.bx1) * 0.5f - 312.0f) <= 16.0f && std::fabs((d.by0 + d.by1) * 0.5f - 240.0f) <= 16.0f)
         g_rescue_epoch = g_epoch;
+    // The DANGER box that follows (the attackers lit red; still no shooting the survivor): its 128x32 picture on the
+    // HUD layer, centred, above the middle (from an F9 capture).
+    if (g_draw_tex0_hash == 0xd9ded0bfda8b80f6ull ||
+        (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 128 && d.tex[0].h == 32 &&
+         std::fabs((d.bx0 + d.bx1) * 0.5f - 315.0f) <= 16.0f && std::fabs((d.by0 + d.by1) * 0.5f - 165.0f) <= 20.0f))
+        g_danger_epoch = g_epoch;
     if (d.textured() && g_draw_tex0_moving && !shells_up() &&
-        (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
+        (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f))))) {
         g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
+    }
     g_profile_shift_y = 0.0f;
     if (static const bool tw = std::getenv("HOTD3_TRACE_CUTW") != nullptr; tw && g_epoch <= g_cutscene_epoch + 2 && d.surf.width == 640 && d.bx1 > d.bx0) {
         static std::map<std::pair<int, int>, int> seen;
@@ -3500,8 +3508,12 @@ bool shells_shown(int p) {
     return (at != ~0ull && now <= at + 8) || (rl != ~0ull && now <= rl + 30);
 }
 bool rescue_shown() {
-    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_rescue_epoch.load(std::memory_order_relaxed);
-    return at != ~0ull && now <= at + 2;
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_rescue_epoch.load(std::memory_order_relaxed),
+              dg = g_danger_epoch.load(std::memory_order_relaxed);
+    if (at == ~0ull) return false;
+    // RESCUE! (and half a second after, bridging to the DANGER box), then the DANGER box while it is up (it may
+    // blink) -- the X stays until play resumes. DANGER only counts after a RESCUE! in the last 15 s.
+    return now <= at + 30 || (dg != ~0ull && dg >= at && now <= dg + 8 && now <= at + 900);
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
