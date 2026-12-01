@@ -35,11 +35,19 @@ inline bool hotd3_text_layer_w(float w) {
 }
 inline bool hotd3_profile_layer_w(float w) { w /= g_layer_scale; return w > 560.05f && w < 560.2f; }
 inline bool hotd3_hud_layer_w(float w) { return std::fabs(w / g_layer_scale - 560.541f) < 0.05f; }
+// The text layers at their Chapter 0 scale, whatever the scale now: the rankings screen (no HUD plane to learn
+// the scale from) draws its rows at 5 x 559.98 even after a later chapter's demo set the scale to 0.15 -- the
+// rows weren't taken for flat 2D and were stretched across the width (an F9 capture).
+inline bool text_layer_unscaled_w(float w) {
+    if (w < 559.0f || w > 11300.0f) return false;
+    const float k = std::round(w / 559.98f);
+    return k >= 1.0f && k <= 20.0f && std::fabs(w - k * 559.98f) < 0.02f * k;
+}
 inline bool screen_layer_w(float w, float first) {
     const bool layer = std::fabs(w - 1.0f) < 1e-4f || hotd3_hud_layer_w(w) || std::fabs(w - 0.1005f) < 0.0008f ||  // (0.1001 text, 0.101 the cutscene bars)
                        std::fabs(w - 0.5f) < 1e-5f ||  // the subtitles' shadow box
                        std::fabs(w - 168.032f) < 0.01f ||  // the title screen: logo, its glow and the copyright line
-                       hotd3_text_layer_w(w) || hotd3_profile_layer_w(w);
+                       hotd3_text_layer_w(w) || hotd3_profile_layer_w(w) || text_layer_unscaled_w(w);
     return layer && std::fabs(w - first) <= 1e-4f * std::max(1.0f, first);
 }
 
