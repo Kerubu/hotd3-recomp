@@ -179,13 +179,13 @@ static bool keep_if_failed(const std::filesystem::path& log, const std::filesyst
     return !ec;
 }
 
-void start(const std::string& dir) {
+void start(const std::string& dir, const std::string& base) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path log = fs::path(dir) / "hotd3.log";
+    const fs::path log = fs::path(dir) / (base + ".log");
     g_folder = fs::absolute(dir, ec).string();
-    const bool kept = keep_if_failed(log, fs::path(dir) / "hotd3.crash.log");
-    fs::rename(log, fs::path(dir) / "hotd3.prev.log", ec);
+    const bool kept = keep_if_failed(log, fs::path(dir) / (base + ".crash.log"));
+    fs::rename(log, fs::path(dir) / (base + ".prev.log"), ec);
 #ifdef _WIN32
     // Windows: a GUI program without a console; both streams append to the file.
     const std::string p = log.string();
@@ -212,7 +212,7 @@ void start(const std::string& dir) {
     }
 #endif
     for (int sig : {SIGABRT, SIGFPE, SIGILL}) std::signal(sig, on_signal);
-    if (kept) std::fprintf(stderr, "[log] the previous run didn't close normally: its log is kept as hotd3.crash.log\n");
+    if (kept) std::fprintf(stderr, "[log] the previous run didn't close normally: its log is kept as %s.crash.log\n", base.c_str());
 }
 
 void move_to(const std::string& dir) {

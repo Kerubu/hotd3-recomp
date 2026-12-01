@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
     }
     if (no_settings || settings::get("install_dir").empty()) install::set_default_location(std::filesystem::current_path().string());
     // The log: in the data folder, with everything else (a player's own install folder is portable).
-    if (!getenv("HOTD3_NO_LOG")) log::start(std::filesystem::current_path().string());
+    if (!getenv("HOTD3_NO_LOG")) log::start(std::filesystem::current_path().string(), extract_gunmarks ? "hotd3.gunmarks" : "hotd3");
     if (!migrated.empty()) std::fprintf(stderr, "%s\n", migrated.c_str());
     if (!install_pic.empty() || !install_netboot.empty()) return install::run({install_pic, install_chd, install_netboot}) ? 0 : 1;
     if (xbe_path.empty()) xbe_path = install::xbe_path();

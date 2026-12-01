@@ -9,7 +9,10 @@
 namespace hotd3::log {
 // Send stdout/stderr to <dir>/hotd3.log (the run before is kept as hotd3.prev.log) and set up
 // crash reports.
-void start(const std::string& dir);
+// base: the file name (the gun mark helper run, a second copy of the program started while the game's
+// own log is still open, writes hotd3.gunmarks.log -- it used to take over hotd3.log and file the
+// running game's log as hotd3.crash.log).
+void start(const std::string& dir, const std::string& base = "hotd3");
 // Version, system and settings: once the settings are final.
 void header();
 // A crash report (what happened, the call stack on Linux), once; then the program dies.

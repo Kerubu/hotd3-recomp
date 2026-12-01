@@ -62,6 +62,7 @@ struct Capture {
     Uint64 since = 0;  // ignore the click that started it
 } g_cap;
 std::vector<SDL_Gamepad*> g_pads;
+std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (their button events, for binding)
 
 std::string pretty(const std::string& tok) {
     const size_t c = tok.find(':');
@@ -70,6 +71,7 @@ std::string pretty(const std::string& tok) {
     if (k == "key") return n;
     if (k == "mouse") return "Mouse " + n;
     if (k == "pad") return "Pad " + n;
+    if (k == "joy") return "Gun button " + n;
     return tok;
 }
 std::string pretty_list(const std::string& s) {
@@ -101,6 +103,8 @@ std::string captured(const SDL_Event& e) {
             }
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             return std::string("pad:") + SDL_GetGamepadStringForButton(SDL_GamepadButton(e.gbutton.button));
+        case SDL_EVENT_JOYSTICK_BUTTON_DOWN:  // a lightgun's side buttons (AimTrak: a joystick that isn't a gamepad)
+            return SDL_IsGamepad(e.jbutton.which) ? "" : "joy:" + std::to_string(int(e.jbutton.button) + 1);
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             if (e.gaxis.value > 20000 && e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) return "pad:lefttrigger";
             if (e.gaxis.value > 20000 && e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) return "pad:righttrigger";
@@ -177,6 +181,13 @@ void controls_page(float label_w) {
                     settings::set(key_of(p, "pad").c_str(), std::to_string(s));
             ImGui::EndCombo();
         }
+        // A gun that is also a joystick (AimTrak): its buttons go with its mouse, found by its USB ids.
+        if (const std::string joy = io::input::paired_joystick(aim); !joy.empty()) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Gun buttons");
+            ImGui::SameLine(label_w);
+            ImGui::TextDisabled("%s (with this gun: bind its buttons below)", joy.c_str());
+        }
         // Buttons
         for (int a = 0; a < 6; ++a) {
             if (a == 2 || a == 3) continue;  // pedal, change weapon: Virtua Cop 3 only (HOTD3's gun has neither)
@@ -194,9 +205,9 @@ void controls_page(float label_w) {
             ImGui::PopStyleVar();
             if (!cap && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", pretty_list(settings::get(k.c_str())).c_str());
             ImGui::SameLine();
-            if (ImGui::Button("Set", ImVec2(bw, 0))) g_cap = {p, a, false, SDL_GetTicks()};
+            if (ImGui::Button("Set", ImVec2(bw, 0))) { g_cap = {p, a, false, SDL_GetTicks()}; io::input::take_raw_press(aim); }
             ImGui::SameLine();
-            if (ImGui::Button("+", ImVec2(bw, 0))) g_cap = {p, a, true, SDL_GetTicks()};
+            if (ImGui::Button("+", ImVec2(bw, 0))) { g_cap = {p, a, true, SDL_GetTicks()}; io::input::take_raw_press(aim); }
             ImGui::SameLine();
             if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k.c_str(), "");
             ImGui::PopID();
@@ -593,6 +604,14 @@ bool run() {
                 if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) g_pads.push_back(g);
             } else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
                 std::erase_if(g_pads, [&](SDL_Gamepad* g) { return SDL_GetGamepadID(g) == e.gdevice.which; });
+            } else if (e.type == SDL_EVENT_JOYSTICK_ADDED && !SDL_IsGamepad(e.jdevice.which)) {
+                if (SDL_Joystick* j = SDL_OpenJoystick(e.jdevice.which)) g_joys.push_back(j);
+            } else if (e.type == SDL_EVENT_JOYSTICK_REMOVED) {
+                std::erase_if(g_joys, [&](SDL_Joystick* j) {
+                    if (SDL_GetJoystickID(j) != e.jdevice.which) return false;
+                    SDL_CloseJoystick(j);
+                    return true;
+                });
             }
             if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > 250) {  // binding capture
                 if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
@@ -609,11 +628,24 @@ bool run() {
                     continue;
                 }
                 if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
-                    e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+                    e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN)
                     continue;  // keep it from the UI while capturing
             }
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) done = true;
+        }
+        // Binding a player's button while they aim with a separate gun or mouse: its own clicks, read with
+        // Raw Input, count wherever it points. (A gun's off-screen reload jumps the cursor to a screen corner
+        // and clicks there, outside this window, where the window never sees the click.)
+        if (g_cap.player == 0 || g_cap.player == 1) {
+            const int b = io::input::take_raw_press(settings::get(key_of(g_cap.player, "aim").c_str()));
+            if (b >= 0 && b < 5 && SDL_GetTicks() - g_cap.since > 250) {
+                static const char* const kNames[5] = {"left", "right", "middle", "x1", "x2"};
+                const std::string k = key_of(g_cap.player, io::input::kActions[g_cap.action]), tok = std::string("mouse:") + kNames[b];
+                const std::string cur = settings::get(k.c_str());
+                settings::set(k.c_str(), g_cap.append && !cur.empty() ? cur + "," + tok : tok);
+                g_cap.player = -1;
+            }
         }
         if (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) {
             SDL_Delay(20);

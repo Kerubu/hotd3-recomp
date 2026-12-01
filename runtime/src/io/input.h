@@ -11,6 +11,8 @@
 //   bindings: comma-separated inputs per action (trigger, reload, pedal, change, start, coin):
 //             "key:NAME"   keyboard key (SDL key name, e.g. "Space", "1")
 //             "mouse:BTN"  the player's mouse / lightgun button: left, right, middle, x1, x2
+//             "joy:N"      button N of the aim device's own joystick (a lightgun such as the AimTrak is
+//                          a mouse and a joystick: paired with its mouse by USB ids)
 //             "pad:BTN"    the player's gamepad: a, b, x, y, back, start, leftshoulder,
 //                          rightshoulder, lefttrigger, righttrigger, leftstick, rightstick,
 //                          dpup, dpdown, dpleft, dpright
@@ -57,6 +59,14 @@ struct Device {
 std::vector<Device> aim_devices();
 // Raw mice / lightguns found, and whether /dev/input could be read (Linux).
 std::vector<std::string> raw_device_names(bool* access_ok = nullptr);
+
+// Launcher, binding capture: a button of the separate device `aim` ("raw:NAME") pressed since the last
+// call (bit as in "mouse:" names: 0 left, 1 right, 2 middle, 3 x1, 4 x2; -1 none). Read with Raw Input,
+// so a gun's click counts wherever it points (an off-screen reload jumps the cursor out of the window).
+int take_raw_press(const std::string& aim);
+// The joystick that is the same USB device as the separate mouse `aim` (a lightgun's side buttons):
+// its name ("" none), and its id.
+std::string paired_joystick(const std::string& aim, SDL_JoystickID* id = nullptr);
 
 // Default bindings per player and action (for the launcher's reset).
 std::string default_binding(int player, const char* action);

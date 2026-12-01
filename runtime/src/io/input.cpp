@@ -1,6 +1,7 @@
 #include "io/input.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -77,6 +78,7 @@ std::map<std::string, RawState*> g_raw;  // by name ("Name" or "Name #2")
 struct EvDev {
     std::string path, name;
     bool rel = false, abs = false;
+    unsigned vid = 0, pid = 0;  // USB ids (to pair a gun's mouse with its joystick buttons)
 };
 bool test_bit(const unsigned long* bits, int b) { return (bits[b / (8 * sizeof(long))] >> (b % (8 * sizeof(long)))) & 1; }
 
@@ -111,9 +113,10 @@ std::vector<EvDev> scan_evdev(bool* access_ok) {
         ioctl(fd, EVIOCGBIT(EV_KEY, sizeof key), key);
         ioctl(fd, EVIOCGBIT(EV_REL, sizeof rel), rel);
         ioctl(fd, EVIOCGBIT(EV_ABS, sizeof ab), ab);
-        close(fd);
         const bool button = test_bit(ev, EV_KEY) && test_bit(key, BTN_LEFT);
         EvDev dv{p, name};
+        if (input_id id{}; ioctl(fd, EVIOCGID, &id) == 0) dv.vid = id.vendor, dv.pid = id.product;
+        close(fd);
         dv.rel = test_bit(ev, EV_REL) && test_bit(rel, REL_X) && test_bit(rel, REL_Y);
         dv.abs = test_bit(ev, EV_ABS) && test_bit(ab, ABS_X) && test_bit(ab, ABS_Y);
         if (!button || !(dv.rel || dv.abs)) continue;
@@ -613,15 +616,38 @@ RawState* open_raw(const std::string& name) {
     return st;
 }
 
+// A raw device's USB vendor and product ids (0 when unknown).
+bool raw_ids(const std::string& name, unsigned& vid, unsigned& pid) {
+    vid = pid = 0;
+#ifdef __linux__
+    for (const EvDev& d : scan_evdev(nullptr))
+        if (d.name == name) { vid = d.vid, pid = d.pid; return true; }
+#endif
+#ifdef _WIN32
+    for (const WinMouse& m : scan_rawinput())
+        if (m.name == name) {
+            std::string up = m.path;
+            for (char& c : up) c = char(std::toupper((unsigned char)c));
+            const size_t v = up.find("VID_"), q = up.find("PID_");
+            if (v == std::string::npos || q == std::string::npos) return false;
+            vid = unsigned(std::strtoul(up.substr(v + 4, 4).c_str(), nullptr, 16));
+            pid = unsigned(std::strtoul(up.substr(q + 4, 4).c_str(), nullptr, 16));
+            return true;
+        }
+#endif
+    return false;
+}
+
 // ---------------------------------------------------------------- bindings
 struct Input {
-    enum Kind { kKey, kMouse, kPad } kind;
-    int code;  // SDL keycode, mouse button bit, SDL gamepad button (or 100/101 = left/right trigger)
+    enum Kind { kKey, kMouse, kPad, kJoy } kind;
+    int code;  // SDL keycode, mouse button bit, SDL gamepad button (or 100/101 = left/right trigger), joystick button
 };
 struct Player {
     std::string aim = "none";
     int pad = 0;  // 1-based gamepad slot
     RawState* raw = nullptr;
+    SDL_Joystick* joy = nullptr;  // the aim device's own joystick buttons (a lightgun's side buttons), paired by USB ids
     std::vector<Input> bind[6];
     float x = 320, y = 240;  // aim (game pixels)
     unsigned mouse_buttons = 0;  // system mouse (players aiming with it)
@@ -630,6 +656,7 @@ struct Player {
 };
 Player g_p[2];
 std::vector<SDL_Gamepad*> g_pads;  // connection order
+std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (lightguns' buttons: AimTrak, ...)
 std::vector<SDL_Keycode> g_keys_down;
 std::vector<Input> g_test_bind, g_service_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
 std::vector<Input> g_pause_bind;                 // the pause menu (keys; any gamepad)
@@ -677,6 +704,8 @@ std::vector<Input> parse(const std::string& s) {
             if (const int b = mouse_bit(name); b >= 0) out.push_back({Input::kMouse, b});
         } else if (kind == "pad") {
             if (const int b = pad_code(name); b >= 0) out.push_back({Input::kPad, b});
+        } else if (kind == "joy") {  // "joy:N": button N (from 1) of the aim device's joystick
+            if (const int b = std::atoi(name.c_str()); b >= 1) out.push_back({Input::kJoy, b - 1});
         }
     }
     return out;
@@ -700,8 +729,33 @@ bool held(const Player& p, const Input& in) {
                 return SDL_GetGamepadAxis(g, in.code == 100 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000;
             return SDL_GetGamepadButton(g, SDL_GamepadButton(in.code));
         }
+        case Input::kJoy: return p.joy && SDL_GetJoystickButton(p.joy, in.code);
     }
     return false;
+}
+
+// A gun that is a mouse and a joystick at once (AimTrak: the trigger as a mouse button, the side
+// buttons as joystick buttons; one USB device, so the same vendor and product ids -- the AimTrak's
+// product id is its device number): the player aiming with its mouse gets its joystick's buttons.
+void pair_joysticks() {
+    for (int i = 0; i < 2; ++i) {
+        Player& p = g_p[i];
+        p.joy = nullptr;
+        unsigned vid = 0, pid = 0;
+        if (p.aim.rfind("raw:", 0) != 0 || !raw_ids(p.aim.substr(4), vid, pid) || !vid) continue;
+        for (SDL_Joystick* j : g_joys)
+            if (SDL_GetJoystickVendor(j) == vid && SDL_GetJoystickProduct(j) == pid) {
+                p.joy = j;
+                std::fprintf(stderr, "[input] player %d: buttons of %s (paired with the aim device)\n", i + 1, SDL_GetJoystickName(j));
+                break;
+            }
+    }
+}
+void open_joystick(SDL_JoystickID id) {
+    if (SDL_IsGamepad(id)) return;
+    for (SDL_Joystick* j : g_joys)
+        if (SDL_GetJoystickID(j) == id) return;
+    if (SDL_Joystick* j = SDL_OpenJoystick(id)) g_joys.push_back(j);
 }
 
 std::string setting(int p, const char* what) {
@@ -740,6 +794,10 @@ void init() {
             if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) g_pads.push_back(g);
         SDL_free(ids);
     }
+    if (SDL_JoystickID* ids = SDL_GetJoysticks(&n)) {
+        for (int i = 0; i < n; ++i) open_joystick(ids[i]);
+        SDL_free(ids);
+    }
     for (int p = 0; p < 2; ++p) {
         Player& pl = g_p[p];
         pl.aim = setting(p, "aim");
@@ -754,6 +812,7 @@ void init() {
             if (d.id.rfind("raw:", 0) == 0) list += (list.empty() ? "" : ", ") + d.id.substr(4);
         std::fprintf(stderr, "[input] separate devices: %s\n", list.empty() ? "none" : list.c_str());
     }
+    pair_joysticks();
     g_test_bind = parse(settings::get("test"));
     g_service_bind = parse(settings::get("service"));
     g_ff_bind = parse(settings::get("fast_forward"));
@@ -772,6 +831,7 @@ void count_press(Input::Kind kind, int code, Uint64 when_ns, SDL_JoystickID pad 
             SDL_Gamepad* g = player_pad(p);
             if (!g || SDL_GetGamepadID(g) != pad) continue;
         }
+        if (kind == Input::kJoy && (!p.joy || SDL_GetJoystickID(p.joy) != pad)) continue;
         for (int a = 0; a < 6; ++a)
             for (const Input& in : p.bind[a])
                 if (in.kind == kind && in.code == code) {
@@ -818,6 +878,22 @@ void handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             count_press(Input::kPad, int(e.gbutton.button), e.gbutton.timestamp, e.gbutton.which);
+            break;
+        case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+            if (!SDL_IsGamepad(e.jbutton.which)) count_press(Input::kJoy, int(e.jbutton.button), e.jbutton.timestamp, e.jbutton.which);
+            break;
+        case SDL_EVENT_JOYSTICK_ADDED:
+            open_joystick(e.jdevice.which);
+            pair_joysticks();
+            break;
+        case SDL_EVENT_JOYSTICK_REMOVED:
+            for (size_t i = 0; i < g_joys.size(); ++i)
+                if (SDL_GetJoystickID(g_joys[i]) == e.jdevice.which) {
+                    SDL_CloseJoystick(g_joys[i]);
+                    g_joys.erase(g_joys.begin() + long(i));
+                    break;
+                }
+            pair_joysticks();
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:  // analog triggers bound as buttons: count each pull
             if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
@@ -1007,6 +1083,37 @@ std::vector<Device> aim_devices() {
     for (const WinWii& w : scan_wii_win()) d.push_back({"raw:" + w.name, w.name + " (IR pointer, sensor bar; experimental)"});
 #endif
     return d;
+}
+
+int take_raw_press(const std::string& aim) {
+    if (aim.rfind("raw:", 0) != 0) return -1;
+    RawState* st = open_raw(aim.substr(4));
+    static std::map<RawState*, std::array<int, 16>> seen;
+    auto [it, fresh] = seen.try_emplace(st);
+    int pressed = -1;
+    for (int b = 0; b < 16; ++b) {
+        const int n = st->presses[b].load();
+        if (!fresh && n != it->second[size_t(b)] && pressed < 0) pressed = b;
+        it->second[size_t(b)] = n;
+    }
+    return pressed;
+}
+
+std::string paired_joystick(const std::string& aim, SDL_JoystickID* id) {
+    unsigned vid = 0, pid = 0;
+    if (aim.rfind("raw:", 0) != 0 || !raw_ids(aim.substr(4), vid, pid) || !vid) return "";
+    int n = 0;
+    std::string out;
+    if (SDL_JoystickID* ids = SDL_GetJoysticks(&n)) {
+        for (int i = 0; i < n && out.empty(); ++i)
+            if (!SDL_IsGamepad(ids[i]) && SDL_GetJoystickVendorForID(ids[i]) == vid && SDL_GetJoystickProductForID(ids[i]) == pid) {
+                const char* nm = SDL_GetJoystickNameForID(ids[i]);
+                out = nm && *nm ? nm : "Joystick";
+                if (id) *id = ids[i];
+            }
+        SDL_free(ids);
+    }
+    return out;
 }
 
 std::vector<std::string> raw_device_names(bool* access_ok) {
