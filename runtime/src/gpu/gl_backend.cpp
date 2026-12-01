@@ -171,6 +171,7 @@ std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELO
 std::atomic<u64> g_rescue_epoch{~0ull};  // when the RESCUE! popup was last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
+int g_cutscene_line = 0;  // F9 capture: the source line that last set it
 // Zoomed cutscenes (HOTD3_CUTSCENE_ZOOM=1, widescreen): the letterbox bars' height (640x480 units) as
 // last measured, and the zoom that fills the screen's height with the picture between them.
 float g_bar_h_frame = 0;      // the tallest bar drawn this frame
@@ -1192,7 +1193,7 @@ bool hud_texture(u64 content) {
 // in a single zone, so text crossing a zone border stays whole. Elements are grouped at
 // the end of each frame and the result is used for the next (HUD and text are static);
 // a piece not seen in the last frame uses its own zone test meanwhile.
-struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; };  // text: on the text layer (w 0.1001)
+struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; bool hudl = false; };  // text: on the text layer (w 0.1001); hudl: on the HUD layer (w 560.54)
 int zone_side(float x0, float y0, float x1, float y1);
 // Centred HUD areas (box, last frame seen): see close_hud_frame.
 std::vector<std::pair<TriBox, u64>> g_hud_center;
@@ -1395,7 +1396,7 @@ RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started fallin
 
 // The HUD zone a 2D element (its bounds, 640x480) lies in: -1 left, 1 right, 0 none. strict: a single
 // draw not grouped yet (perhaps one letter of a centred text): only well away from the middle.
-int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool text_layer = true) {
+int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool text_layer = true, bool hud_layer = false) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
     // (The shells are 3D models, moved by hud_enabled; flat pieces in their columns are other
     // things: ranking rows, attract-screen picture tiles, subtitles' ends.)
@@ -1407,7 +1408,11 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (A new piece off the text layers may go too: a rating fades and grows in, its pieces in new places every
     // frame, so none had a remembered decision and it stayed in the 4:3 place until it settled -- a fifth of a
     // second. Captions are on the text layers.)
-    const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f && g_epoch > g_cutscene_epoch + 2;  // (not profiles' lines in cutscenes)
+    const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f &&
+                        (hud_layer || g_epoch > g_cutscene_epoch + 2);  // (not profiles' lines in cutscenes)
+    // (The ratings are on the HUD layer, w 560.54; the profiles' lines are on their own, 560.1: a piece wholly on
+    // the HUD layer goes whatever the cutscene timing. Right after the boss's intro an EXCELLENT stayed in the 4:3
+    // place for several frames, with nothing on screen marking a cutscene; seen in an F9 capture.)
     // (+2, as for the score: at +30 a rating scored right after a cutscene showed in the 4:3 place for half a
     // second and then jumped out. The letterbox bars mark every cutscene frame, so 2 frames are enough.)
     // (By its centre: while it fades in it is drawn bigger, with a wide glow, and its right end passed x 175 --
@@ -1469,8 +1474,10 @@ void close_hotd3_hud_frame() {
                 parent[size_t(find(int(i)))] = find(int(j));
         }
     std::vector<TriBox> el(n, TriBox{1e30f, 1e30f, -1e30f, -1e30f});
+    std::vector<char> all_hudl(n, 1);
     for (size_t i = 0; i < n; ++i) {
         TriBox& e = el[size_t(find(int(i)))];
+        if (!bx[i].hudl) all_hudl[size_t(find(int(i)))] = 0;
         e.x0 = std::min(e.x0, bx[i].x0); e.y0 = std::min(e.y0, bx[i].y0);
         e.x1 = std::max(e.x1, bx[i].x1); e.y1 = std::max(e.y1, bx[i].y1);
         e.text = e.text || bx[i].text;
@@ -1479,7 +1486,7 @@ void close_hotd3_hud_frame() {
     g_hud_prev_list.clear();
     for (size_t i = 0; i < n; ++i) {
         const TriBox& e = el[size_t(find(int(i)))];
-        int zone = hud_zone(e.x0, e.y0, e.x1, e.y1, false, e.text);
+        int zone = hud_zone(e.x0, e.y0, e.x1, e.y1, false, e.text, all_hudl[size_t(find(int(i)))] != 0);
         // A score digit goes by its own place: with a boss on screen its row touches the end of the
         // boss bar's frame and was grouped with it (so it stayed in the middle).
         const TriBox& b = bx[i];
@@ -1702,6 +1709,7 @@ bool hud_enabled(const DrawState& d) {
     }
     TriBox box{d.bx0, d.by0, d.bx1, d.by1};
     box.text = std::fabs(d.bw0 - 0.1001f) < 0.0008f;
+    box.hudl = hotd3_hud_layer_w(d.bw0);
     if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
     const auto it = g_hud_prev_side.find(box_key(box));
     // Not seen last frame (a new prompt): only the unambiguous places.
@@ -1727,7 +1735,7 @@ bool hud_enabled(const DrawState& d) {
                : text && box.y0 >= 400.0f && box.y1 >= 425.0f && box.x1 - box.x0 <= 200.0f
                    // (HOLD YOUR FIRE! ends at x 223: its last letters, 204-220, start past 200.)
                    ? (box.x0 < 230.0f && box.x1 <= 240.0f ? -1 : box.x0 >= 398.0f && box.x1 > 410.0f ? 1 : 0)
-               : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true, false);
+               : text ? 0 : hud_zone(box.x0, box.y0, box.x1, box.y1, true, false, box.hudl);
     // Along the bottom (HOLD YOUR FIRE, PRESS START / FREE PLAY in cutscenes): a piece that was at a side
     // stays there through a few frames' decisions of "middle" (they blink and fade, and now and then
     // a frame's grouping left them in the middle for a frame: they jumped in and back out).
@@ -1983,7 +1991,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     }
     // Cutscene letterbox bars and movie frames: not a screen to shoot at (the crosshair stays hidden).
     if ((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d) && d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f) {
-        g_cutscene_epoch = g_epoch;
+        g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
         // (Zoomed cutscenes: the bar's height. Top bar: from the top edge; bottom bar: to the bottom edge.)
         if (d.surf.width == 640 && d.surf.height == 480 && (d.by0 <= 6.0f || d.by1 >= 474.0f)) {
             const float bh = d.by0 <= 6.0f ? std::max(0.0f, d.by1) : std::max(0.0f, 480.0f - d.by0);
@@ -2005,7 +2013,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (g_draw_tex0_hash == 0xa942c56f3ffa4827ull || g_draw_tex0_hash == 0x09c0794f02811856ull) g_rescue_epoch = g_epoch;
     if (d.textured() && g_draw_tex0_moving && !shells_up() &&
         (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
-        g_cutscene_epoch = g_epoch;
+        g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
     g_profile_shift_y = 0.0f;
     if (static const bool tw = std::getenv("HOTD3_TRACE_CUTW") != nullptr; tw && g_epoch <= g_cutscene_epoch + 2 && d.surf.width == 640 && d.bx1 > d.bx0) {
         static std::map<std::pair<int, int>, int> seen;
@@ -2230,6 +2238,11 @@ void trace_draw() {
         std::filesystem::create_directories(dir);
         log = std::fopen((dir + "/draws.txt").c_str(), "w");
         if (!log) return;
+        // (Frame state for reading the HUD decisions: how long since the last cutscene mark and the shells.)
+        const auto ago = [](u64 e) { return e == ~0ull ? -1LL : (long long)(g_epoch - e); };
+        std::fprintf(log, "# epoch %llu cutscene_ago %lld cut_line %d shells_ago %lld %lld rescue_ago %lld layer_scale %g\n",
+                     (unsigned long long)g_epoch, ago(g_cutscene_epoch), g_cutscene_line, ago(g_shells_epoch[0]), ago(g_shells_epoch[1]),
+                     ago(g_rescue_epoch), g_layer_scale);
     }
     const DrawState& d = *g_trace_d;
     std::fprintf(log, "%04d %s target %08x %dx%d prim %u count %u blend %d %x/%x eq %x atest %d f%u ref %.2f depth t%d f%u w%d "
