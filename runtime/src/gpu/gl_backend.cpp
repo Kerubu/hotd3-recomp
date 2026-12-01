@@ -1626,7 +1626,9 @@ bool hud_enabled(const DrawState& d) {
                 // first few frames stay at the 4:3 place before it jumped out.)
                 flying = flame_size;
                 if (flying) { flame_cx = cx; flame_cy = cy; flame_epoch = g_epoch; }
-            } else if (flame_size && !hotd3_shell(d) && flame_epoch != ~0ull && flame_epoch + 1 >= g_epoch &&
+            // (Whatever its depth: in the DBR lab the flame's glow, 64x32 drawn additively, sits at a shell's depth
+            // and size, so it was taken for a shell -- not one of the column's -- and stayed at the 4:3 place.)
+            } else if (flame_size && flame_epoch != ~0ull && flame_epoch + 1 >= g_epoch &&
                        std::fabs(cx - flame_cx) <= 60.0f && std::fabs(cy - flame_cy) <= 60.0f) {
                 flying = true;
             } else
