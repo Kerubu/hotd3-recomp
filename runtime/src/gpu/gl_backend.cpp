@@ -1397,6 +1397,11 @@ RecentSpark g_mag_fall{0, 0, 0};  // where/when the magazine last started fallin
 
 // The HUD zone a 2D element (its bounds, 640x480) lies in: -1 left, 1 right, 0 none. strict: a single
 // draw not grouped yet (perhaps one letter of a centred text): only well away from the middle.
+bool shells_lately(u64 frames) {
+    for (int p = 0; p < 2; ++p)
+        if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + frames >= g_epoch) return true;
+    return false;
+}
 int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool text_layer = true, bool hud_layer = false) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
     // (The shells are 3D models, moved by hud_enabled; flat pieces in their columns are other
@@ -1410,7 +1415,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // frame, so none had a remembered decision and it stayed in the 4:3 place until it settled -- a fifth of a
     // second. Captions are on the text layers.)
     const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f &&
-                        (hud_layer || g_epoch > g_cutscene_epoch + 2);  // (not profiles' lines in cutscenes)
+                        (hud_layer || g_epoch > g_cutscene_epoch + 2) &&  // (not profiles' lines in cutscenes)
+                        shells_lately(30);
+    // (Only in play, with a player's shells up in the last half second: on the results screen the right end of the
+    // CLEAR TIME line, drawn as its own piece while the line grows, went off to the right edge as a rating.)
     // (The ratings are on the HUD layer, w 560.54; the profiles' lines are on their own, 560.1: a piece wholly on
     // the HUD layer goes whatever the cutscene timing. Right after the boss's intro an EXCELLENT stayed in the 4:3
     // place for several frames, with nothing on screen marking a cutscene; seen in an F9 capture.)
