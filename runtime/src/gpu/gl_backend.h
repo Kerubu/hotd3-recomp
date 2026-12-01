@@ -124,5 +124,7 @@ bool shells_shown(int p);
 // A screen where the players shoot to choose (route, floor, name entry): play without the shells, no
 // cutscene letterbox, no movie, for a moment (any thread).
 bool choice_screen();
+// The RESCUE! popup is on screen (players can't shoot until it goes: the crosshair shows the reload mark).
+bool rescue_shown();
 
 }  // namespace hotd3::gpu::pgraph::glb

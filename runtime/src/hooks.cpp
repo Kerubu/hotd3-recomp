@@ -169,7 +169,8 @@ void per_vblank() {
                 if (player_in_game(p)) reloading[p] = true, since[p] = now;  // (full too: the mark shows for the reload)
             }
             if (reloading[p] && ((ammo >= kShells && now - since[p] > 250'000'000ull) || !player_in_game(p))) reloading[p] = false;
-            gpu::crosshair::set_reload(p, reloading[p]);
+            // (Also while the RESCUE! popup is up: no shooting until it goes.)
+            gpu::crosshair::set_reload(p, reloading[p] || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
         }
     }
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that

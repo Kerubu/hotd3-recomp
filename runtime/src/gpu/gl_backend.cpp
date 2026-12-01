@@ -168,6 +168,7 @@ u64 g_epoch = 0;
 int g_trace_hud_why = 0;  // F9 capture: why a draw's HUD move was off (0 on, 1 narrow target, 2 stretched, 3 size, 4 HUD rules)
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
 std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
+std::atomic<u64> g_rescue_epoch{~0ull};  // when the RESCUE! popup was last drawn
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 // Zoomed cutscenes (HOTD3_CUTSCENE_ZOOM=1, widescreen): the letterbox bars' height (640x480 units) as
@@ -1993,6 +1994,9 @@ void setup_draw(const DrawState& d, dev::Program prog) {
             if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + 1 >= g_epoch) return true;
         return false;
     };
+    // The RESCUE! popup (a survivor calls for help; no shooting until it goes): its word's textures, by content
+    // (game data, found in F9 captures of the popup).
+    if (g_draw_tex0_hash == 0xa942c56f3ffa4827ull || g_draw_tex0_hash == 0x09c0794f02811856ull) g_rescue_epoch = g_epoch;
     if (d.textured() && g_draw_tex0_moving && !shells_up() &&
         (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f)))))
         g_cutscene_epoch = g_epoch;
@@ -3470,6 +3474,10 @@ bool shells_shown(int p) {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
     const u64 at = g_shells_epoch[p & 1].load(std::memory_order_relaxed), rl = g_reload_epoch[p & 1].load(std::memory_order_relaxed);
     return (at != ~0ull && now <= at + 8) || (rl != ~0ull && now <= rl + 30);
+}
+bool rescue_shown() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_rescue_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 2;
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

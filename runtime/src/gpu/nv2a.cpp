@@ -1665,7 +1665,7 @@ bool crosshair_wanted(int p) {
     const Uint64 st = io::input::last_start_ns(p);
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     const bool choice = menus && pgraph::glb::choice_screen();
-    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
+    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice || pgraph::glb::rescue_shown() : choice && started;
 }
 
 // Stutter log: since the last call, the GPU thread's time processing the game's commands (including
