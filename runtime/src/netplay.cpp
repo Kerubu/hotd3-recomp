@@ -209,7 +209,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
             if (g_st.state != State::Connected) {
                 g_peer = from;
                 g_st.state = State::Connected;
-                g_st.peer_name = name.empty() ? "Player" : name;
+                g_st.peer_name = name.empty() ? "Player" : name.substr(0, 12);
                 g_st.peer_address = addr_text(from);
                 g_st.message = g_st.peer_name + " joined";
                 g_st.lobby = Lobby{};
@@ -264,7 +264,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
             if (!r.ok) return;
             if (g_st.state != State::Connected) {
                 g_st.state = State::Connected;
-                g_st.peer_name = name.empty() ? "Host" : name;
+                g_st.peer_name = name.empty() ? "Host" : name.substr(0, 12);
                 g_st.peer_address = addr_text(from);
                 g_st.message = "Connected to " + g_st.peer_name;
             }
@@ -1209,7 +1209,8 @@ void force_game_settings() {
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
     platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
     static const char* const fp[] = {"auto", "on", "off"}, *const ch[] = {"auto", "common", "individual"};
-    platform::set_env("HOTD3_FREE_PLAY", fp[std::min<int>(l.free_play, 2)]);
+    (void)fp;
+    platform::set_env("HOTD3_FREE_PLAY", "on");  // (netplay: always free play)
     platform::set_env("HOTD3_COIN_CHUTE", ch[std::min<int>(l.coin_chute, 2)]);
     platform::set_env("HOTD3_TEST_MODE", "");
 }

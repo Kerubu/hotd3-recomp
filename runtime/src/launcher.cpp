@@ -628,7 +628,7 @@ void update_window() {
 void netplay_page(float label_w) {
     namespace np = netplay;
     const np::Status st = np::status();
-    static char name[33] = "", address[80] = "";
+    static char name[13] = "", address[80] = "";  // (names: 12 characters at most, to fit under the lives)
     static int port = np::kDefaultPort;
     static bool init = false;
     static std::string err;
@@ -674,7 +674,7 @@ void netplay_page(float label_w) {
     ImGui::TextUnformatted("Your name");
     ImGui::SameLine(label_w);
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##npname", "shown to the other player", name, sizeof name);
+    ImGui::InputTextWithHint("##npname", "up to 12 characters, shown to the other player", name, sizeof name);
     ImGui::EndDisabled();
 
     ImGui::SeparatorText("Host a game");

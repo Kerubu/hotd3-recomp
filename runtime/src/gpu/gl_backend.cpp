@@ -1,3 +1,5 @@
+#include "stb_image_write.h"
+#include <filesystem>
 #include "../scheduler.h"
 #include "../log.h"
 #include "gl_backend.h"
@@ -1962,6 +1964,22 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         // leave that undefined (tile-shaped garbage on NVIDIA). Sample a copy of it instead,
         // as the hardware reads what was there before the draw.
         if (tex && tex == g_cur_color_tex) tex = feedback_copy(tex, d);
+        // HOTD3_DUMP_TEX=HASH[,HASH...] (dev): save those textures (stage 0, once each) to work/texdump/HASH.png.
+        if (static const char* dt = std::getenv("HOTD3_DUMP_TEX"); dt && i == 0 && tex && t.w && t.h) {
+            static std::set<u64> done;
+            char hx[24];
+            std::snprintf(hx, sizeof hx, "%016llx", (unsigned long long)g_draw_tex0_hash);
+            const bool all = !std::strncmp(dt, "all", 3) && t.w >= 128 && t.h >= 32;  // (all: every big one)
+            if ((all || std::strstr(dt, hx)) && done.insert(g_draw_tex0_hash).second) {
+                std::vector<uint8_t> px(size_t(t.w) * t.h * 4);
+                g_dev->read(tex, int(t.w), int(t.h), px.data());
+                for (size_t k = 0; k + 3 < px.size(); k += 4) std::swap(px[k], px[k + 2]);  // BGRA -> RGBA
+                std::filesystem::create_directories("work/texdump");
+                const std::string path = std::string("work/texdump/") + hx + ".png";
+                stbi_write_png(path.c_str(), int(t.w), int(t.h), 4, px.data(), int(t.w) * 4);
+                std::fprintf(stderr, "[tex] saved %s (%ux%u)\n", path.c_str(), t.w, t.h);
+            }
+        }
         const int slot = t.cube ? 4 + i : i;  // shader bindings 4-7 / 8-11
         g_dc.tex[slot] = tex;
         dev::SamplerDesc& sd = g_dc.samp[slot];
