@@ -127,6 +127,7 @@ bool shells_shown(int p);
 bool choice_screen();
 // The RESCUE! popup is on screen (players can't shoot until it goes: the crosshair shows the reload mark).
 bool rescue_shown();
+bool cutscene_hides_crosshair(int p);
 bool ranking_screen();  // the name entry / rankings screen is up (its banner lately)
 u64 board_id_draws();    // draws of the board ID lines under the SEGA / WOW logos so far
 bool instructions_shown(u64 start_ns);  // the "Game Instructions" banner or the tutorial after it (start_ns: the player's last start press)

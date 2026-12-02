@@ -1825,6 +1825,7 @@ bool crosshair_wanted(int p) {
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     const bool choice = menus && pgraph::glb::choice_screen();
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
+    if (pgraph::glb::cutscene_hides_crosshair(p) && !pgraph::glb::rescue_shown()) return false;
     return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice || pgraph::glb::rescue_shown() : choice && started;
 }
 

@@ -182,6 +182,13 @@ bool four3_screen() { const u64 at = g_four3_epoch.load(std::memory_order_relaxe
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 int g_cutscene_line = 0;  // F9 capture: the source line that last set it
+std::atomic<u64> g_cutscene_start{~0ull};  // first frame of the current run of cutscene frames
+void note_cutscene(int line) {
+    const u64 last = g_cutscene_epoch.load(std::memory_order_relaxed);
+    if (g_cutscene_start.load(std::memory_order_relaxed) == ~0ull || last + 2 < g_epoch) g_cutscene_start = g_epoch;
+    g_cutscene_epoch = g_epoch;
+    g_cutscene_line = line;
+}
 // Zoomed cutscenes (HOTD3_CUTSCENE_ZOOM=1, widescreen): the letterbox bars' height (640x480 units) as
 // last measured, and the zoom that fills the screen's height with the picture between them.
 float g_bar_h_frame = 0;      // the tallest bar drawn this frame
@@ -1871,6 +1878,19 @@ bool hud_enabled(const DrawState& d) {
                  box.x0 >= cont.x0 - 8.0f && box.x1 <= cont.x0 + 200.0f)
             side = cont.side;
     }
+    // A thin slice (8 lines) right under a piece that moved this frame, within its width, goes with it: in a
+    // cutscene the BONUS LIFE popup's life symbol came apart -- its bottom slice, too thin for the popup rule,
+    // stayed in the 4:3 place (F9 captures).
+    {
+        struct Moved { TriBox b; int side; };
+        static std::vector<Moved> moved;
+        static u64 moved_epoch = ~0ull;
+        if (moved_epoch != g_epoch) { moved.clear(); moved_epoch = g_epoch; }
+        if (!side && box.y1 - box.y0 <= 8.5f)
+            for (const Moved& m : moved)
+                if (std::fabs(box.y0 - m.b.y1) <= 1.0f && box.x0 >= m.b.x0 - 1.0f && box.x1 <= m.b.x1 + 1.0f) { side = m.side; break; }
+        if (side && moved.size() < 256) moved.push_back({box, side});
+    }
     if (!side) HUD_NO;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;
@@ -2123,7 +2143,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool textured_bar = g_draw_tex0_hash == kSecretBar && d.bx0 <= 6.0f && d.bx1 >= 634.0f && d.by1 - d.by0 < 100.0f;
     if ((((d.flat2d || d.full_screen_2d) && !d.textured() && (std::fabs(d.bw0 - 0.101f) < 0.0005f || !d.flat2d)) || textured_bar) &&
         d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 < 100.0f) {
-        g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
+        note_cutscene(__LINE__);
         // (Zoomed cutscenes: the bar's height. Top bar: from the top edge; bottom bar: to the bottom edge.)
         if (d.surf.width == 640 && d.surf.height == 480 && (d.by0 <= 6.0f || d.by1 >= 474.0f)) {
             const float bh = d.by0 <= 6.0f ? std::max(0.0f, d.by1) : std::max(0.0f, 480.0f - d.by0);
@@ -2172,7 +2192,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         g_danger_epoch = g_epoch;
     if (d.textured() && g_draw_tex0_moving && !shells_up() &&
         (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f))))) {
-        g_cutscene_epoch = g_epoch; g_cutscene_line = __LINE__;
+        note_cutscene(__LINE__);
     }
     g_profile_shift_y = 0.0f;
     if (static const bool tw = std::getenv("HOTD3_TRACE_CUTW") != nullptr; tw && g_epoch <= g_cutscene_epoch + 2 && d.surf.width == 640 && d.bx1 > d.bx0) {
@@ -3680,6 +3700,15 @@ bool shells_shown(int p) {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
     const u64 at = g_shells_epoch[p & 1].load(std::memory_order_relaxed), rl = g_reload_epoch[p & 1].load(std::memory_order_relaxed);
     return (at != ~0ull && now <= at + 8) || (rl != ~0ull && now <= rl + 30);
+}
+// The crosshair hides as a cutscene starts: the game still draws the shells for a few frames under the
+// letterbox bars, so it showed for up to a fifth of a second (an F9 capture). Hidden for the cutscene's first
+// half second, and after that while the shells are gone (letterboxed boss fights keep their shells).
+bool cutscene_hides_crosshair(int p) {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), cut = g_cutscene_epoch.load(std::memory_order_relaxed),
+              start = g_cutscene_start.load(std::memory_order_relaxed), sh = g_shells_epoch[p & 1].load(std::memory_order_relaxed);
+    if (start == ~0ull || cut + 2 < now) return false;
+    return now - std::min(now, start) < 30 || sh == ~0ull || sh + 2 < now;
 }
 bool rescue_shown() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_rescue_epoch.load(std::memory_order_relaxed),
