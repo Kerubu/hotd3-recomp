@@ -10,6 +10,7 @@
 #include <string>
 #ifndef _WIN32
 #include <unistd.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #endif
@@ -112,6 +113,29 @@ std::string migrate_legacy_data() {
     return {};
 #endif
 }
+
+#ifdef _WIN32
+bool make_sparse(int fd) {
+    const HANDLE h = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD ret = 0;
+    return DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ret, nullptr) != 0;
+}
+bool free_zero_range(int fd, long long off, long long len) {
+    const HANDLE h = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+    if (h == INVALID_HANDLE_VALUE || len <= 0) return false;
+    FILE_ZERO_DATA_INFORMATION z;
+    z.FileOffset.QuadPart = off;
+    z.BeyondFinalZero.QuadPart = off + len;
+    DWORD ret = 0;
+    return DeviceIoControl(h, FSCTL_SET_ZERO_DATA, &z, sizeof z, nullptr, 0, &ret, nullptr) != 0;
+}
+#else
+bool make_sparse(int) { return true; }
+bool free_zero_range(int fd, long long off, long long len) {
+    return len > 0 && fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, off, len) == 0;
+}
+#endif
 
 #ifdef _WIN32
 bool set_file_size(int fd, long long size) {

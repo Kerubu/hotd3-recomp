@@ -5,6 +5,7 @@
 // host directories. Lookups are case-insensitive like FATX.
 #include <chrono>
 #include "det.h"
+#include "platform.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -81,6 +82,43 @@ std::string lower(std::string s) {
 constexpr u64 kPartitionSize[] = {0x1DD1B0000ull /*0*/, 0x1312D6000ull, 0x1F400000ull, 0x2EE00000ull, 0x2EE00000ull,
                                   0x2EE00000ull, 0x2EE00000ull};
 
+// An image made full-size by an older build: give back the space of its all-zero parts and cut it
+// after the last data, once (a few seconds on an SSD; the parts never written read fast).
+void compact_image(const fs::path& path, u64 size) {
+    const int fd = ::open(path.string().c_str(), O_RDWR | HOTD3_OBIN);
+    if (fd < 0) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    platform::make_sparse(fd);
+    constexpr u64 kChunk = 1u << 20;
+    std::vector<u8> buf(kChunk);
+    u64 data_end = 0, zero_from = 0, freed = 0;
+    bool in_zero = false;
+    for (u64 off = 0; off < size; off += kChunk) {
+        const u64 n = std::min<u64>(kChunk, size - off);
+        const ssize_t got = pread(fd, buf.data(), size_t(n), (long long)off);
+        if (got != ssize_t(n)) break;
+        const bool zero = std::all_of(buf.begin(), buf.begin() + ptrdiff_t(n), [](u8 b) { return b == 0; });
+        if (zero) {
+            if (!in_zero) { in_zero = true; zero_from = off; }
+        } else {
+            if (in_zero && platform::free_zero_range(fd, (long long)zero_from, (long long)(off - zero_from))) freed += off - zero_from;
+            in_zero = false;
+            for (u64 i = n; i > 0; --i)
+                if (buf[i - 1]) { data_end = off + i; break; }
+        }
+    }
+    const u64 keep = (data_end + kChunk - 1) / kChunk * kChunk;
+    bool cut = false;
+    if (keep < size) cut = ftruncate(fd, (long long)keep) == 0;
+    ::close(fd);
+    if (!cut) {  // (nothing to cut, or the drive can't: don't scan again every start)
+        if (std::FILE* m = std::fopen(fs::path(path).replace_extension(".compact").string().c_str(), "w")) std::fclose(m);
+    }
+    std::fprintf(stderr, "[hdd] %s: made smaller once (%.1f GB of empty space given back), %.1f s\n", path.filename().string().c_str(),
+                 double(cut ? size - keep : freed) / 1e9,
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+}
+
 void init_namespace() {
     // Set up for the current data folder, and again if that changed since (the launcher can
     // switch to another install folder after this first ran at startup: the hard-disk images
@@ -113,19 +151,19 @@ void init_namespace() {
             d.dir = hdd / ("partition" + std::to_string(p));
             fs::create_directories(d.dir);
         }
+        // The image starts empty and grows only as far as the game writes; reads past its end give zeros
+        // (NtReadFile) and all-zero writes take no space (NtWriteFile), so the 17 GB drive uses a few MB.
+        // The game is still told the partition's full size. Images made full-size by older builds are
+        // shrunk once (compact_image).
         std::error_code sz_ec;
-        if (!fs::exists(d.raw) || fs::file_size(d.raw, sz_ec) != d.size) {
-            // Sparse image of the full partition size: unwritten sectors read as zeros.
-            // A drive that can't hold it (FAT32, as many USB sticks are: no file over 4 GB, and partitions 0 and
-            // 1 are 8 and 5 GB -- the images were left empty and the game, finding no disk, asked to reboot):
-            // the image grows as the game writes, and reads past its end give zeros (NtReadFile).
+        if (!fs::exists(d.raw)) {
             const int fd = ::open(d.raw.string().c_str(), O_CREAT | O_RDWR | HOTD3_OBIN, 0644);
             if (fd >= 0) {
-                if (ftruncate(fd, int64_t(d.size)))
-                    std::fprintf(stderr, "[hdd] partition%u.img: this drive can't hold a %.1f GB file (FAT32?): it grows as needed\n",
-                                 p, double(d.size) / 1e9);
+                platform::make_sparse(fd);
                 ::close(fd);
             }
+        } else if (fs::file_size(d.raw, sz_ec) == d.size && !fs::exists(fs::path(d.raw).replace_extension(".compact"))) {
+            compact_image(d.raw, d.size);
         }
         g_devices["\\device\\harddisk0\\partition" + std::to_string(p)] = d;
     }
@@ -377,8 +415,22 @@ KEXPORT(NtWriteFile) {
         const s64 o = rd<s64>(a[7]);
         if (o >= 0) off = u64(o);
     }
-    const ssize_t n = (f->raw_device && f->raw_device->wr) ? f->raw_device->wr(off, host_ptr(a[5]), a[6])
-                                                            : pwrite(f->fd, host_ptr(a[5]), a[6], int64_t(off));
+    ssize_t n = -2;
+    if (f->raw_device && !f->raw_device->wr && f->fd >= 0 && a[6]) {
+        // A hard-disk image: zeros take no space (the game clears whole areas). Past the image's end
+        // they are already zeros; inside it, their space is given back where the drive can.
+        const u8* p = host_ptr(a[5]);
+        if (std::all_of(p, p + a[6], [](u8 b) { return b == 0; })) {
+            struct stat st{};
+            const u64 end = ::fstat(f->fd, &st) == 0 ? u64(st.st_size) : 0;
+            if (off >= end || platform::free_zero_range(f->fd, (long long)off, (long long)std::min<u64>(a[6], end - off)))
+                n = ssize_t(a[6]);
+            if (n >= 0 && off < end && off + a[6] > end) n = -2;  // (straddles the end: written as usual)
+        }
+    }
+    if (n == -2)
+        n = (f->raw_device && f->raw_device->wr) ? f->raw_device->wr(off, host_ptr(a[5]), a[6])
+                                                 : pwrite(f->fd, host_ptr(a[5]), a[6], int64_t(off));
     const u32 status = n < 0 ? STATUS_ACCESS_DENIED : STATUS_SUCCESS;
     if (static const bool tw = std::getenv("HOTD3_TRACE_WRITES") != nullptr; tw)  // (testing) what the game saves where
         std::fprintf(stderr, "[io] write %s @%#llx len %u -> %lld\n", f->host.filename().string().c_str(), (unsigned long long)off, a[6], (long long)n);

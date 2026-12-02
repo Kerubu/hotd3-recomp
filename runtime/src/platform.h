@@ -26,6 +26,10 @@ std::string migrate_legacy_data();
 // parts take no space and read as zeros, like Linux), then the end moved.
 bool set_file_size(int fd, long long size);
 #endif
+// Hard-disk images: mark an open file sparse (Windows; Linux files are), and give back the space of
+// a range that now holds only zeros (it keeps reading as zeros). False if the drive can't (FAT32).
+bool make_sparse(int fd);
+bool free_zero_range(int fd, long long off, long long len);
 // Process setup: on Windows, 1 ms timer precision (the default rounds every short sleep
 // and timed wait up to ~15.6 ms: laggy input and stutter). Nothing elsewhere.
 void init_process();
