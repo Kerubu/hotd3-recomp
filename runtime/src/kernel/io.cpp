@@ -84,14 +84,17 @@ void init_namespace() {
     // Set up for the current data folder, and again if that changed since (the launcher can
     // switch to another install folder after this first ran at startup: the hard-disk images
     // must be where the game is played from, or it finds no disk and asks to reboot).
+    // (and again if the save folder changed: a netplay session plays on its own, HOTD3_HDD_DIR)
     static fs::path done_for;
     std::error_code cwd_ec;
-    const fs::path cwd = fs::current_path(cwd_ec);
+    const char* hdd_dir = std::getenv("HOTD3_HDD_DIR");
+    const fs::path cwd = fs::current_path(cwd_ec) / (hdd_dir ? hdd_dir : "");
     if (!done_for.empty() && cwd == done_for) return;
     done_for = cwd;
     const char* root = std::getenv("HOTD3_GAME_DIR");
     const fs::path game = root ? root : "work/fs";
-    const fs::path hdd = "work/hdd";
+    const char* hdd_env = std::getenv("HOTD3_HDD_DIR");  // (netplay: the session's own fresh saves)
+    const fs::path hdd = hdd_env && *hdd_env ? hdd_env : "work/hdd";
     // Not where the game isn't (yet): the launcher can still switch to another folder.
     if (!root && !fs::exists(game)) {
         done_for.clear();

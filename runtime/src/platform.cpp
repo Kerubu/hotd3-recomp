@@ -211,14 +211,19 @@ std::vector<std::string> g_args;
 void set_args(int argc, char** argv) { g_args.assign(argv, argv + argc); }
 std::vector<std::string> args() { return g_args; }
 
+static void relaunch_as(bool launcher);
 void relaunch(bool test_mode) {
     if (test_mode) set_env("HOTD3_TEST_MODE", "1");
     else unset_env("HOTD3_TEST_MODE");
+    relaunch_as(false);
+}
+void relaunch_launcher() { relaunch_as(true); }
+static void relaunch_as(bool launcher) {
     std::vector<std::string> args;
     for (size_t i = 0; i < g_args.size(); ++i)
         if (!i || (g_args[i] != "--launcher" && g_args[i] != "--no-launcher")) args.push_back(g_args[i]);
     if (args.empty()) args.push_back("hotd3");
-    args.push_back("--no-launcher");  // straight back into the game
+    args.push_back(launcher ? "--launcher" : "--no-launcher");  // (straight back into the game, or the launcher)
     std::fflush(stderr);
     std::fflush(stdout);
 #ifdef _WIN32

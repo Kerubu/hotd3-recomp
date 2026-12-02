@@ -67,8 +67,14 @@ void load_eeproms() {
 constexpr size_t kSramSize = 0x20000;
 std::vector<uint8_t> g_sram(kSramSize, 0);
 bool g_backup_ready = false;
-const char* const kSramFile = "work/hdd/baseboard_sram.bin";
-const char* const kEepromFile = "work/hdd/baseboard_eeprom.bin";  // g_region as the game last wrote it
+// The save folder: work/hdd, or HOTD3_HDD_DIR (a netplay session plays on its own fresh copy).
+std::string hdd_file(const char* name) {
+    const char* d = std::getenv("HOTD3_HDD_DIR");
+    return std::string(d && *d ? d : "work/hdd") + "/" + name;
+}
+// (read when used: netplay sets HOTD3_HDD_DIR after start-up)
+#define kSramFile hdd_file("baseboard_sram.bin")
+#define kEepromFile hdd_file("baseboard_eeprom.bin")  // g_region as the game last wrote it
 
 // HOTD3_REGION (launcher: Region): the game reads the region from the first byte of a 32-byte block
 // at 0x1F00 of the base board EEPROM (1 Japan, 2 USA, 3 Export); the Chihiro's system menu sets it.
@@ -174,12 +180,12 @@ void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
     std::error_code ec;
-    std::filesystem::create_directories("work/hdd", ec);
-    if (std::FILE* f = std::fopen(kSramFile, "rb")) {
+    std::filesystem::create_directories(std::filesystem::path(kSramFile).parent_path(), ec);
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
         if (std::fread(g_sram.data(), 1, g_sram.size(), f)) {}
         std::fclose(f);
     }
-    if (std::FILE* f = std::fopen(kEepromFile, "rb")) {
+    if (std::FILE* f = std::fopen(kEepromFile.c_str(), "rb")) {
         std::vector<uint8_t> v(g_region.size());
         // (Saves from before the 24LC024's upper half was kept are 0x4080 bytes: the rest stays blank.)
         const size_t n = std::fread(v.data(), 1, v.size(), f);
@@ -193,7 +199,7 @@ void ensure_backup() {
     apply_coin();
 }
 
-void save_file(const char* path, const std::vector<uint8_t>& data) {
+void save_file(const std::string& path, const std::vector<uint8_t>& data) {
     // Whole file each time (writes are rare: leaving the test menu, bookkeeping), via a temporary
     // file so a crash mid-write can't leave a half-written backup.
     const std::string tmp = std::string(path) + ".tmp";
@@ -650,7 +656,7 @@ void init() {
 
 bool reset_gun_adjustment() {
     std::vector<uint8_t> v;
-    if (std::FILE* f = std::fopen(kEepromFile, "rb")) {
+    if (std::FILE* f = std::fopen(kEepromFile.c_str(), "rb")) {
         v.resize(g_region.size());
         v.resize(std::fread(v.data(), 1, v.size(), f));
         std::fclose(f);
@@ -668,12 +674,14 @@ bool reset_gun_adjustment() {
         for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
         at(10) = uint8_t(sum); at(11) = uint8_t(sum >> 8);
     }
-    std::FILE* f = std::fopen(kEepromFile, "wb");
+    std::FILE* f = std::fopen(kEepromFile.c_str(), "wb");
     if (!f) return false;
     const bool ok = std::fwrite(v.data(), 1, v.size(), f) == v.size();
     std::fclose(f);
     std::fprintf(stderr, "[baseboard] gun adjustment reset to default (both guns)\n");
     return ok;
 }
+
+const char* system_region() { return region_from_system(); }
 
 }  // namespace hotd3::io::baseboard

@@ -56,4 +56,15 @@ void set_test_service(bool test, bool service);
 bool test_pressed_within(double seconds);
 bool scripted();  // an input script is running: live input stays off
 
+// Deterministic mode (det.h): the game sees a copy of the controls latched once per vblank (on both
+// PCs the same, in netplay), never the live state.
+struct PadFrame {
+    uint16_t x = 0x8000, y = 0x8000;  // the gun's analog values
+    int16_t px = 320, py = 240;       // the aim point (aim_point), whole game pixels
+    uint8_t bits = 0;                 // kPad* below
+};
+enum : uint8_t { kPadTrigger = 1, kPadPedal = 2, kPadChange = 4, kPadStart = 8, kPadCoin = 16, kPadOffscreen = 32, kPadTest = 64, kPadService = 128 };
+// Each vblank: latch the controls for the frame (netplay: exchanged with the other PC first).
+void det_latch(uint64_t frame);
+
 }  // namespace hotd3::io

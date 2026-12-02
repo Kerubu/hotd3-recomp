@@ -47,4 +47,9 @@ bool in_service();
 // tick() and idle_step() wait instead of advancing.
 void set_gate(bool (*ready)());
 
+// Guest memory the GPU writes (render targets, written back from the renderer: their content depends on the
+// renderer and resolution, never read by the game's logic): left out of the desync fingerprint and RAM hashes.
+void mark_gpu(uint32_t addr, uint32_t bytes);
+bool gpu_page(uint32_t page);  // (4 KiB pages)
+
 }  // namespace hotd3::det

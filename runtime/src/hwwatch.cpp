@@ -9,6 +9,7 @@
 #include <signal.h>
 #include <sys/syscall.h>
 #include <ucontext.h>
+#include <dlfcn.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -32,10 +33,15 @@ void on_trap(int, siginfo_t* si, void* ctx) {
         uintptr_t cur = s.load();
         if (cur == ip) return;
         if (cur == 0 && s.compare_exchange_strong(cur, ip)) {
-            char b[160];
-            const int n = std::snprintf(b, sizeof b, "[hwwatch] write to guest %#lx by host ip %#lx (offset %#lx)\n",
+            char b[400];
+            // (outside the executable, e.g. memcpy in libc: the library, and the return address on the stack)
+            Dl_info di{};
+            const bool in_lib = dladdr(reinterpret_cast<void*>(ip), &di) && di.dli_fname;
+            const uintptr_t ret = *reinterpret_cast<const uintptr_t*>(uc->uc_mcontext.gregs[REG_RSP]);
+            const int n = std::snprintf(b, sizeof b, "[hwwatch] write to guest %#lx by host ip %#lx (offset %#lx) in %s %s; [rsp] %#lx (offset %#lx)\n",
                                         (unsigned long)(uintptr_t(si->si_addr) - uintptr_t(g_mem)), (unsigned long)ip,
-                                        (unsigned long)(ip - g_base));
+                                        (unsigned long)(ip - g_base), in_lib ? di.dli_fname : "?", in_lib && di.dli_sname ? di.dli_sname : "",
+                                        (unsigned long)ret, (unsigned long)(ret - g_base));
             if (n > 0) (void)!write(2, b, size_t(n));
             return;
         }

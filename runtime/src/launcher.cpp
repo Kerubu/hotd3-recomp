@@ -629,6 +629,25 @@ void netplay_page(float label_w) {
         std::snprintf(address, sizeof address, "%s", settings::get("netplay_address").c_str());
         if (const int p = std::atoi(settings::get("netplay_port").c_str()); p > 0 && p < 65536) port = p;
     }
+    // Back from a netplay game (HOTD3_NETPLAY_RESUME, set by the game at the logo screen): host again, or join
+    // the host again (retried while the host's PC is still coming back), with the same name, port and address.
+    {
+        static const std::string resume = [] { const char* e = std::getenv("HOTD3_NETPLAY_RESUME"); return std::string(e ? e : ""); }();
+        static int tries = 0;
+        static double next_try = 0;
+        static bool hosted = false;
+        if (!resume.empty() && ImGui::GetTime() >= next_try) {
+            platform::unset_env("HOTD3_NETPLAY_RESUME");
+            if (resume == "host" && !hosted) {
+                hosted = true;
+                if (!np::host(name, uint16_t(port), err)) err = "Couldn't host: " + err;
+            } else if (resume == "join" && st.state == np::State::Idle && tries < 8) {
+                ++tries;
+                next_try = ImGui::GetTime() + 4.0;
+                np::join(name, address, err);
+            }
+        }
+    }
     auto save = [&] {
         settings::set("netplay_name", name);
         settings::set("netplay_address", address);
@@ -705,6 +724,8 @@ void netplay_page(float label_w) {
 }
 
 void lobby_screen(float ui) {
+    // (the host, back from a netplay game: the last game's lobby settings, once the other player is back)
+    if (netplay::status().is_host) netplay::apply_resumed_lobby();
     namespace np = netplay;
     const np::Status st = np::status();
     const np::Lobby& l = st.lobby;
@@ -1085,6 +1106,7 @@ bool run() {
             if (missing || (failed && !failed_shown)) page = files_page_i;
             failed_shown = failed;
         }
+        if (std::getenv("HOTD3_NETPLAY_RESUME") && ImGui::GetFrameCount() < 3) page = netplay_page_i;  // (back from a netplay game)
         if (const char* pg = std::getenv("HOTD3_LAUNCHER_PAGE"); pg && ImGui::GetFrameCount() < 3)  // (testing)
             for (int i = 0; i < int(pages.size()); ++i)
                 if (!std::strcmp(pages[size_t(i)], pg)) page = i;

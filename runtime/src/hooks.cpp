@@ -42,6 +42,7 @@
 #include "gpu/crosshair_image.h"
 #include "io/input.h"
 #include "io/outputs.h"
+#include "det.h"
 
 namespace hotd3 {
 
@@ -224,8 +225,11 @@ void per_vblank() {
         std::string line = "[det] vblank " + std::to_string(vb) + ":";
         for (uint32_t blk = 0; blk < mem::kRamSize; blk += 4u << 20) {
             uint64_t h = 1469598103934665603ull;
-            const auto* w = reinterpret_cast<const uint64_t*>(host_ptr(blk));
-            for (size_t i = 0; i < (4u << 20) / 8; ++i) h = (h ^ w[i]) * 1099511628211ull;
+            for (uint32_t pg = blk; pg < blk + (4u << 20); pg += 4096) {
+                if (det::gpu_page(pg >> 12)) continue;  // (render targets: renderer-dependent)
+                const auto* w = reinterpret_cast<const uint64_t*>(host_ptr(pg));
+                for (size_t i = 0; i < 512; ++i) h = (h ^ w[i]) * 1099511628211ull;
+            }
             char b[24];
             std::snprintf(b, sizeof b, " %08x", uint32_t(h ^ (h >> 32)));
             line += b;

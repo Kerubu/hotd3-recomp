@@ -155,7 +155,6 @@ int main(int argc, char** argv) {
     hwwatch::init();  // HOTD3_HW_WATCH (dev): before any guest thread exists
     kernel::init();
     mmio::install();
-    det::init();
     io::ohci::init();
     io::baseboard::init();
     io::mediaboard::init();
@@ -184,8 +183,9 @@ int main(int argc, char** argv) {
             }
             // The launcher may have installed into, or picked, another folder: play from there.
             if (!settings::get("install_dir").empty()) install::use_location(settings::get("install_dir"));
-            // Netplay, the joining player: the host runs the game; this side shows it and plays along.
-            if (netplay::game_role() == netplay::Role::Guest) {
+            // Netplay, the joining player, with streaming (HOTD3_NETPLAY_STREAM=1, the old way): the host
+            // runs the game and this side shows it. Otherwise both PCs run the game in lockstep (below).
+            if (netplay::game_role() == netplay::Role::Guest && std::getenv("HOTD3_NETPLAY_STREAM")) {
                 const int rc = netplay::run_viewer();
                 log::end("netplay session ended");
                 SDL_Quit();
@@ -194,14 +194,17 @@ int main(int argc, char** argv) {
         }
         settings::apply();
         // Netplay host: the lobby's cheats for this game (not saved), and no fast-forward.
-        if (netplay::game_role() == netplay::Role::Host) {
+        if (netplay::game_role() != netplay::Role::None) {
             const netplay::Lobby l = netplay::game_lobby();
+            netplay::force_game_settings();  // everything the game can see, the same on both PCs
+            if (!std::getenv("HOTD3_NETPLAY_STREAM")) platform::set_env("HOTD3_DETERMINISTIC", "1");
             platform::set_env("HOTD3_CHEAT_AMMO", (l.cheats & netplay::kCheatAmmo) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_LIVES", (l.cheats & netplay::kCheatLives) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_OFFSCREEN_RELOAD", (l.cheats & netplay::kCheatOffscreenReload) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_SHOW_SCORE", (l.cheats & netplay::kCheatShowScore) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_FAST_FORWARD", "0");
-            std::fprintf(stderr, "[netplay] hosting: you are Player %d, the other player is Player %d\n", netplay::my_player() + 1,
+            std::fprintf(stderr, "[netplay] %s: you are Player %d, the other player is Player %d\n",
+                         netplay::game_role() == netplay::Role::Host ? "hosting" : "joined", netplay::my_player() + 1,
                          netplay::remote_player() + 1);
         }
         // Launcher skipped: still look for an update (the window title tells about one).
@@ -340,6 +343,9 @@ int main(int argc, char** argv) {
         io::input::apply_api_hints();
         io::input::init();
     }
+    det::init();  // (HOTD3_DETERMINISTIC: netplay above, or set for a test)
+    if (det::g_on) io::ohci::start_det();
+    netplay::sync_begin();  // lockstep inputs (netplay in deterministic mode)
     audio::apu::init(!headless);
     gpu::init_hardware();
     log::header();
@@ -463,6 +469,35 @@ int main(int argc, char** argv) {
         if (!pause::active()) io::input::update();  // (paused: the game gets no input)
         pause_menu::frame(win);
         if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
+        // Netplay (lockstep): the session ended (15 s without the other PC: "Timed out"), or the games went apart.
+        if (netplay::sync_active()) {
+            if (const std::string why = netplay::sync_end_message(); !why.empty()) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::kWindowTitle, why.c_str(), win);
+                running = false;
+            }
+            // The game was played and is back at the SEGA / WOW logos (the board ID lines under them are drawn
+            // again, after none for a while): back to the Netplay lobby, both PCs alike.
+            if (netplay::sync_played()) {
+                static uint64_t last_draws = gpu::pgraph::glb::board_id_draws();
+                static Uint64 quiet_since = SDL_GetTicks();
+                static bool quiet = false;
+                const uint64_t d = gpu::pgraph::glb::board_id_draws();
+                if (d != last_draws) {
+                    last_draws = d;
+                    if (quiet) netplay::return_to_lobby();
+                    quiet_since = SDL_GetTicks();
+                } else if (SDL_GetTicks() - quiet_since > 5000) {
+                    quiet = true;
+                }
+            }
+            static bool desync_shown = false;
+            if (!desync_shown) {
+                if (const std::string d = netplay::sync_desync_note(); !d.empty()) {
+                    desync_shown = true;
+                    SDL_SetWindowTitle(win, (std::string(game::kWindowTitle) + " - netplay: " + d + " (the two games no longer match)").c_str());
+                }
+            }
+        }
         // Startup shader compilation (new machine or driver): show progress in the title.
         {
             static bool shown = false;

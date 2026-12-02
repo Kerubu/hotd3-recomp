@@ -1,7 +1,10 @@
 #include "gpu/gl_backend.h"
 #include "jvs.h"
+#include "det.h"
+#include "netplay.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -116,8 +119,13 @@ static bool turbo_on() {
 }
 static bool trigger_held(int p) { return scripted() ? g_state.gun[p].trigger : g_q.trigger[p].shown(); }
 
+// Deterministic mode: what the game sees this frame (det_latch).
+static CabinetState g_det_state;
+static float g_det_px[2][2] = {{320, 240}, {320, 240}};
+
 CabinetState state() {
     std::lock_guard lk(g_m);
+    if (det::g_on) return g_det_state;
     CabinetState st = g_state;
     if (!scripted())  // (test scripts set exact levels per vblank)
         for (int p = 0; p < 2; ++p) {
@@ -148,6 +156,7 @@ std::string timing_report() {
 
 void begin_poll() {
     ++g_polls;
+    if (det::g_on) return;  // (taps are latched per frame instead: det_latch)
     std::lock_guard lk(g_m);
     const auto now = StatClock::now();
     if (g_last_poll.time_since_epoch().count())
@@ -310,7 +319,77 @@ float aim_extent() {
     return !g_wide_aim || k >= 0.999 ? 0.0f : float(320.0 / k - 320.0);
 }
 
+// This PC's controls for player p, as a frame (a tap shows in one frame, then clears). (g_m held)
+static PadFrame det_local(int p) {
+    PadFrame f;
+    const GunState& g = g_state.gun[p];
+    f.x = g.x;
+    f.y = g.y;
+    f.px = int16_t(std::lround(g_aim_px[p][0].load()));
+    f.py = int16_t(std::lround(g_aim_px[p][1].load()));
+    const bool live = !scripted();
+    auto take = [&](LiveButton& b, bool scripted_level, uint8_t bit) {
+        if (live ? b.shown() : scripted_level) f.bits |= bit;
+        b.tap = false;
+    };
+    take(g_q.trigger[p], g.trigger, kPadTrigger);
+    take(g_q.pedal[p], g.pedal, kPadPedal);
+    take(g_q.change[p], g.change, kPadChange);
+    take(g_q.start[p], g.start, kPadStart);
+    take(g_q.coin[p], g_state.coin[p], kPadCoin);
+    if (g.offscreen) f.bits |= kPadOffscreen;
+    if (g_state.test) f.bits |= kPadTest;
+    if (g_state.service) f.bits |= kPadService;
+    return f;
+}
+
+void det_latch(uint64_t frame) {
+    PadFrame f[2];
+    {
+        std::lock_guard lk(g_m);
+        f[0] = det_local(0);
+        f[1] = det_local(1);
+    }
+    if (netplay::sync_active()) {
+        // This PC's player plays with this PC's Player 1 controls, whichever side they took.
+        const int me = netplay::my_player();
+        if (me == 1) {
+            const uint8_t cab = f[0].bits & (kPadTest | kPadService);
+            f[1] = f[0];
+            f[1].bits = uint8_t((f[1].bits & ~(kPadTest | kPadService)) | cab);
+        }
+        netplay::sync_frame(frame, f);  // (waits for the other player's)
+    }
+    std::lock_guard lk(g_m);
+    CabinetState st;
+    for (int p = 0; p < 2; ++p) {
+        GunState& g = st.gun[p];
+        g.x = f[p].x;
+        g.y = f[p].y;
+        g.trigger = f[p].bits & kPadTrigger;
+        g.pedal = f[p].bits & kPadPedal;
+        g.change = f[p].bits & kPadChange;
+        g.start = f[p].bits & kPadStart;
+        g.offscreen = f[p].bits & kPadOffscreen;
+        st.coin[p] = f[p].bits & kPadCoin;
+        g_det_px[p][0] = f[p].px;
+        g_det_px[p][1] = f[p].py;
+    }
+    // TEST / SERVICE: the host's (netplay), else either.
+    const uint8_t cab = netplay::sync_active() ? f[netplay::game_role() == netplay::Role::Host ? netplay::my_player() : netplay::remote_player()].bits
+                                               : uint8_t(f[0].bits | f[1].bits);
+    st.test = cab & kPadTest;
+    st.service = cab & kPadService;
+    g_det_state = st;
+}
+
 void aim_point(int gun, float& x, float& y) {
+    if (det::g_on) {
+        std::lock_guard lk(g_m);
+        x = g_det_px[gun & 1][0];
+        y = g_det_px[gun & 1][1];
+        return;
+    }
     x = g_aim_px[gun & 1][0].load(std::memory_order_relaxed);
     y = g_aim_px[gun & 1][1].load(std::memory_order_relaxed);
 }

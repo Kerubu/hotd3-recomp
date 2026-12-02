@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <string>
 
+namespace hotd3::io { struct PadFrame; }
+
 namespace hotd3::netplay {
 
 constexpr uint16_t kDefaultPort = 27030;
@@ -29,6 +31,13 @@ struct Lobby {
     uint8_t quality = 0;        // stream picture: 0 automatic (adapts to the connection), 1 low, 2 medium, 3 high
     uint8_t host_ready = 0, guest_ready = 0;
     uint8_t starting = 0;       // the host pressed Start with both ready
+    // Fixed by the host at START (the game must see the same on both PCs):
+    uint8_t delay_fixed = 2;    // the input delay in frames for this game
+    uint8_t widescreen = 0;     // 0 4:3, 1 16:9, 2 16:10, 3 21:9 (the host's, "Match display" resolved)
+    uint8_t wide_aim = 1, wide_hud = 1, cutscene_zoom = 0, subtitles = 1;
+    uint8_t region = 0;         // 0 japan, 1 usa, 2 export, 3 from the board dump
+    uint8_t free_play = 0;      // 0 from the board dump, 1 on, 2 off
+    uint8_t coin_chute = 0;     // 0 from the board dump, 1 common, 2 individual
 };
 
 struct Status {
@@ -87,6 +96,29 @@ bool remote_input(float& x, float& y, unsigned& held, int presses[6]);
 // Guest: the viewer window (picture, sound, own crosshair; aim and buttons go to the host) until
 // the session ends. Returns the process exit code.
 int run_viewer();
+
+// ---- Lockstep (both PCs run the game in deterministic mode, det.h)
+// Before the game starts: the lobby's game settings (Lobby: widescreen, region, cheats, ...), a fresh
+// save folder for the session, deterministic mode on. Both roles.
+void force_game_settings();
+// After det::init: lockstep input for this session (nothing outside netplay).
+void sync_begin();
+bool sync_active();
+// Each vblank (det event): pads[my_player()] holds this PC's controls; returns once both players' pads for
+// `frame` are known, with them in pads (waits, the game frozen, while the other player's are late). After
+// 15 s without a word from the other PC the game ends with "Timed out".
+void sync_frame(uint64_t frame, io::PadFrame* pads);
+// The session ended (timed out / the other player left): the message to show, empty while it goes on.
+std::string sync_end_message();
+// A desync was detected ("desync at frame N"), else empty.
+std::string sync_desync_note();
+// A start button was pressed in this session (the game was played).
+bool sync_played();
+// The game is back at the SEGA / WOW logos: restart into the launcher's Netplay lobby with the other PC
+// (the host hosts again, the guest joins again). Doesn't return.
+void return_to_lobby();
+// (Launcher, host, after hosting again) the lobby settings the last game had.
+void apply_resumed_lobby();
 
 // This PC's local network addresses (for the host to tell the other player), best first.
 std::string local_addresses();

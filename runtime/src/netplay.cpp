@@ -2,6 +2,13 @@
 
 #include "updater.h"
 #include "netplay_internal.h"
+#include "det.h"
+#include "hotd3/memory.h"
+#include "hotd3/recomp.h"
+#include "io/baseboard.h"
+#include "io/jvs.h"
+#include "platform.h"
+#include "settings.h"
 
 #include <SDL3/SDL.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -15,6 +22,8 @@
 #include <cstdio>
 #include <cstring>
 #include <condition_variable>
+#include <filesystem>
+#include <map>
 #include <mutex>
 #include <vector>
 #include <thread>
@@ -42,12 +51,13 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 2;
-enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput };
+constexpr uint8_t kProto = 3;
+enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
+                    kSyncIn, kSyncAuth, kSyncHash };
 
 constexpr auto kResend = std::chrono::milliseconds(400);    // hello / lobby / ping repeats
 constexpr auto kJoinTimeout = std::chrono::seconds(15);     // no answer from the host
-constexpr auto kLostTimeout = std::chrono::seconds(10);      // nothing heard while connected
+constexpr auto kLostTimeout = std::chrono::seconds(15);      // nothing heard while connected ("Timed out" in game)
 using Clock = std::chrono::steady_clock;
 
 // What both sides must match: this build's version and when it was compiled.
@@ -110,12 +120,17 @@ Buf packet(Type t) {
 void put_lobby(Buf& b, const Lobby& l) {
     b.u32(l.seq); b.u32(l.settings_seq); b.u8(l.host_slot); b.u8(uint8_t(l.buffer)); b.u8(l.delay_auto); b.u8(l.delay_frames);
     b.u8(l.cheats); b.u8(l.quality); b.u8(l.host_ready); b.u8(l.guest_ready); b.u8(l.starting);
+    b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
+    b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
     l.seq = r.u32(); l.settings_seq = r.u32(); l.host_slot = r.u8() & 1; l.buffer = Buffer(r.u8() & 1); l.delay_auto = r.u8() & 1;
     l.delay_frames = std::min<uint8_t>(r.u8(), 10); l.cheats = r.u8() & 15; l.quality = std::min<uint8_t>(r.u8(), 3); l.host_ready = r.u8() & 1;
     l.guest_ready = r.u8() & 1; l.starting = r.u8() & 1;
+    l.delay_fixed = std::min<uint8_t>(r.u8(), 10); l.widescreen = std::min<uint8_t>(r.u8(), 3); l.wide_aim = r.u8() & 1;
+    l.wide_hud = r.u8() & 1; l.cutscene_zoom = std::min<uint8_t>(r.u8(), 2); l.subtitles = r.u8() & 1;
+    l.region = std::min<uint8_t>(r.u8(), 3); l.free_play = std::min<uint8_t>(r.u8(), 2); l.coin_chute = std::min<uint8_t>(r.u8(), 2);
     return l;
 }
 
@@ -141,8 +156,10 @@ void send_lobby_locked() {  // (host)
     send_peer(b);
 }
 
+void sync_lost(const char* why);  // (lockstep: ends the game)
 void lose(const char* why) {  // (locked)
     std::fprintf(stderr, "[netplay] %s\n", why);
+    if (g_role.load() != 0) sync_lost(why);
     g_st.message = why;
     g_st.state = g_st.is_host ? State::Hosting : State::Idle;
     g_st.peer_name.clear();
@@ -152,6 +169,7 @@ void lose(const char* why) {  // (locked)
     if (!g_st.is_host) g_run = false;  // a guest stops; a host goes on listening for the next player
 }
 
+void on_sync(Type t, Reader& r);         // (lockstep, in game; below)
 void on_input(Reader& r);                 // (host, in game)
 void on_video(Reader& r);                 // (guest, in game)
 void on_audio(Reader& r);                 // (guest, in game)
@@ -162,6 +180,11 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
     const Type t = Type(p[5]);
     std::lock_guard lk(g_mu);
     const bool from_peer = g_st.state == State::Connected && same_addr(from, g_peer);
+    if (from_peer && (t == kSyncIn || t == kSyncAuth || t == kSyncHash)) {
+        g_last_heard = Clock::now();
+        on_sync(t, r);
+        return;
+    }
     if (g_st.is_host) {
         if (t == kHello) {
             const std::string name = r.str(), build = r.str();
@@ -317,7 +340,7 @@ void loop() {
         }
         std::lock_guard lk(g_mu);
         if (g_st.state == State::Connected && now - g_last_heard > kLostTimeout) {
-            lose("Connection lost");
+            lose(g_role.load() != 0 ? "Timed out" : "Connection lost");
             continue;
         }
         if (g_st.state == State::Joining && now - g_started > kJoinTimeout) {
@@ -766,6 +789,32 @@ void start() {
     Lobby& l = g_st.lobby;
     if (g_st.state != State::Connected || !g_st.is_host || !l.host_ready || !l.guest_ready || l.starting) return;
     l.starting = 1;
+    // What the game must see the same on both PCs: fixed now, from this (the host's) side.
+    l.delay_fixed = uint8_t(input_delay_frames(g_st));
+    {
+        std::string ws = settings::get("widescreen");
+        if (ws == "auto") {  // "Match display": this PC's screen shape
+            SDL_Rect r{};
+            const SDL_DisplayID d = SDL_GetPrimaryDisplay();
+            const double a = d && SDL_GetDisplayBounds(d, &r) && r.h > 0 ? double(r.w) / r.h : 4.0 / 3.0;
+            ws = a < 1.45 ? "0" : a < 1.7 ? "16:10" : a < 2.0 ? "16:9" : "21:9";
+        }
+        l.widescreen = ws == "16:9" ? 1 : ws == "16:10" ? 2 : ws == "21:9" ? 3 : 0;
+    }
+    l.wide_aim = settings::get("wide_aim") != "0";
+    l.wide_hud = settings::get("wide_hud") != "0";
+    l.cutscene_zoom = uint8_t(std::clamp(std::atoi(settings::get("cutscene_zoom").c_str()), 0, 2));
+    l.subtitles = settings::get("subtitles") != "0";
+    {
+        std::string rg = settings::get("region");
+        if (rg == "system") rg = io::baseboard::system_region();
+        l.region = rg == "japan" ? 0 : rg == "usa" ? 1 : rg == "export" ? 2 : 3;
+    }
+    {
+        const std::string fp = settings::get("free_play"), ch = settings::get("coin_chute");
+        l.free_play = fp == "on" ? 1 : fp == "off" ? 2 : 0;
+        l.coin_chute = ch == "common" ? 1 : ch == "individual" ? 2 : 0;
+    }
     ++l.seq;
     send_lobby_locked();
 }
@@ -945,3 +994,305 @@ int ping_ms() {
 }
 
 }  // namespace hotd3::netplay::detail
+
+namespace hotd3::netplay {
+
+// ================================================================ lockstep
+// Both PCs run the game in deterministic mode (det.h); each vblank they agree on both players'
+// controls for that frame before the game sees them.
+// - Fair Input Delay: each side's own controls take effect `delay_fixed` frames after they were read,
+//   on both PCs alike; a frame waits (the game frozen) until the other side's controls for it arrive.
+// - Host Input Authority: the host's controls take effect at once with the guest's newest that have
+//   arrived; the host sends the pair it used for each frame, and the guest plays exactly those.
+// Every 128 frames both sides compare a fingerprint of the game's memory (a slice per frame): a
+// difference means the games went apart (a desync), shown in the window title and the log.
+namespace {
+constexpr uint32_t kRing = 1024, kNone = UINT32_MAX;
+constexpr uint32_t kResendFrames = 24;  // frames of controls repeated in each packet (losses)
+struct PadSlot { uint32_t frame = kNone; io::PadFrame pad; };
+struct PairSlot { uint32_t frame = kNone; io::PadFrame pad[2]; };
+std::mutex g_sy_mu;
+std::condition_variable g_sy_cv;
+PadSlot g_mine[kRing], g_theirs[kRing];
+PairSlot g_auth[kRing];
+uint32_t g_mine_newest = kNone, g_auth_newest = kNone;
+io::PadFrame g_theirs_latest;
+bool g_sync_on = false, g_hia = false;
+int g_delay = 2;
+std::string g_end_msg;
+bool g_peer_started = false;  // the other side's game sent its first frame (the synced start)
+bool g_played = false;        // a start button was pressed in this session (the logo screen after it ends it)
+// Desync check
+std::map<uint32_t, uint64_t> g_fp_mine, g_fp_theirs;
+uint32_t g_desync_cycle = kNone;
+
+void put_pad(Buf& b, const io::PadFrame& f) {
+    b.u8(uint8_t(f.x)); b.u8(uint8_t(f.x >> 8)); b.u8(uint8_t(f.y)); b.u8(uint8_t(f.y >> 8));
+    b.u8(uint8_t(f.px)); b.u8(uint8_t(uint16_t(f.px) >> 8)); b.u8(uint8_t(f.py)); b.u8(uint8_t(uint16_t(f.py) >> 8));
+    b.u8(f.bits);
+}
+io::PadFrame get_pad(Reader& r) {
+    io::PadFrame f;
+    f.x = uint16_t(r.u8() | r.u8() << 8);
+    f.y = uint16_t(r.u8() | r.u8() << 8);
+    f.px = int16_t(uint16_t(r.u8() | r.u8() << 8));
+    f.py = int16_t(uint16_t(r.u8() | r.u8() << 8));
+    f.bits = r.u8();
+    return f;
+}
+
+void send_mine() {  // (g_sy_mu held) this side's newest controls, repeated
+    if (g_mine_newest == kNone) return;
+    Buf b = packet(kSyncIn);
+    const uint32_t count = std::min(kResendFrames, g_mine_newest + 1);
+    b.u32(g_mine_newest);
+    b.u8(uint8_t(count));
+    for (uint32_t f = g_mine_newest + 1 - count; f <= g_mine_newest; ++f) put_pad(b, g_mine[f % kRing].pad);
+    std::lock_guard lk(g_mu);
+    if (g_st.state == State::Connected) send_peer(b);
+}
+void send_auth() {  // (g_sy_mu held; host, Host Input Authority)
+    if (g_auth_newest == kNone) return;
+    Buf b = packet(kSyncAuth);
+    const uint32_t count = std::min(kResendFrames, g_auth_newest + 1);
+    b.u32(g_auth_newest);
+    b.u8(uint8_t(count));
+    for (uint32_t f = g_auth_newest + 1 - count; f <= g_auth_newest; ++f) {
+        put_pad(b, g_auth[f % kRing].pad[0]);
+        put_pad(b, g_auth[f % kRing].pad[1]);
+    }
+    std::lock_guard lk(g_mu);
+    if (g_st.state == State::Connected) send_peer(b);
+}
+
+void check_fingerprints() {  // (g_sy_mu held)
+    for (auto it = g_fp_mine.begin(); it != g_fp_mine.end();) {
+        auto t = g_fp_theirs.find(it->first);
+        if (t == g_fp_theirs.end()) { ++it; continue; }
+        if (t->second != it->second && g_desync_cycle == kNone) {
+            g_desync_cycle = it->first;
+            std::fprintf(stderr, "[netplay] DESYNC: the two games went apart by frame %u (fingerprints %016llx / %016llx)\n",
+                         (it->first + 1) * 128, (unsigned long long)it->second, (unsigned long long)t->second);
+        }
+        g_fp_theirs.erase(t);
+        it = g_fp_mine.erase(it);
+    }
+    while (g_fp_mine.size() > 64) g_fp_mine.erase(g_fp_mine.begin());
+    while (g_fp_theirs.size() > 64) g_fp_theirs.erase(g_fp_theirs.begin());
+}
+
+// Each frame, one 1/128 slice of guest RAM (1 MiB) into the running fingerprint.
+void fingerprint_step(uint32_t frame) {
+    static uint64_t h = 0;
+    const uint32_t k = frame % 128;
+    if (k == 0) h = 0x9E3779B97F4A7C15ull;
+    const uint32_t slice = mem::kRamSize / 128;
+    for (uint32_t pg = k * slice; pg < (k + 1) * slice; pg += 4096) {
+        if (det::gpu_page(pg >> 12)) continue;  // (render targets: renderer-dependent, not game state)
+        const uint64_t* w = reinterpret_cast<const uint64_t*>(host_ptr(pg));
+        for (uint32_t i = 0; i < 512; ++i) h = (h ^ w[i]) * 0x100000001B3ull + (h >> 29);
+    }
+    if (k == 127) {
+        const uint32_t cycle = frame / 128;
+        std::lock_guard lk(g_sy_mu);
+        g_fp_mine[cycle] = h;
+        check_fingerprints();
+        Buf b = packet(kSyncHash);
+        b.u32(cycle);
+        b.u64(h);
+        std::lock_guard l2(g_mu);
+        if (g_st.state == State::Connected) send_peer(b);
+    }
+}
+}  // namespace
+
+namespace {
+void on_sync(Type t, Reader& r) {  // (g_mu held)
+    std::lock_guard lk(g_sy_mu);
+    if (t != kSyncHash) g_peer_started = true;
+    if (t == kSyncIn) {
+        const uint32_t newest = r.u32(), count = r.u8();
+        if (!r.ok || count == 0 || count > newest + 1) return;
+        for (uint32_t f = newest + 1 - count; f <= newest; ++f) {
+            const io::PadFrame p = get_pad(r);
+            if (!r.ok) return;
+            g_theirs[f % kRing] = PadSlot{f, p};
+            if (f == newest) g_theirs_latest = p;
+        }
+    } else if (t == kSyncAuth) {
+        const uint32_t newest = r.u32(), count = r.u8();
+        if (!r.ok || count == 0 || count > newest + 1) return;
+        for (uint32_t f = newest + 1 - count; f <= newest; ++f) {
+            PairSlot s{f, {get_pad(r), get_pad(r)}};
+            if (!r.ok) return;
+            g_auth[f % kRing] = s;
+        }
+    } else if (t == kSyncHash) {
+        const uint32_t cycle = r.u32();
+        const uint64_t h = r.u64();
+        if (!r.ok) return;
+        g_fp_theirs[cycle] = h;
+        check_fingerprints();
+    }
+    g_sy_cv.notify_all();
+}
+
+void sync_lost(const char* why) {  // (g_mu held)
+    std::lock_guard lk(g_sy_mu);
+    if (g_end_msg.empty()) g_end_msg = why;
+    g_sy_cv.notify_all();
+}
+}  // namespace
+
+void force_game_settings() {
+    const Lobby l = g_game_lobby;
+    platform::set_env("HOTD3_CHEAT_AMMO", (l.cheats & kCheatAmmo) ? "1" : "0");
+    platform::set_env("HOTD3_CHEAT_LIVES", (l.cheats & kCheatLives) ? "1" : "0");
+    platform::set_env("HOTD3_CHEAT_OFFSCREEN_RELOAD", (l.cheats & kCheatOffscreenReload) ? "1" : "0");
+    platform::set_env("HOTD3_CHEAT_SHOW_SCORE", (l.cheats & kCheatShowScore) ? "1" : "0");
+    platform::set_env("HOTD3_CHEAT_FAST_FORWARD", "0");
+    platform::set_env("HOTD3_CHEAT_TURBO", "0");
+    static const char* const ws[] = {"0", "16:9", "16:10", "21:9"};
+    platform::set_env("HOTD3_WIDESCREEN", ws[l.widescreen & 3]);
+    platform::set_env("HOTD3_WIDE_AIM", l.wide_aim ? "1" : "0");
+    platform::set_env("HOTD3_WIDE_HUD", l.wide_hud ? "1" : "0");
+    platform::set_env("HOTD3_CUTSCENE_ZOOM", std::to_string(l.cutscene_zoom).c_str());
+    platform::set_env("HOTD3_SUBTITLES", l.subtitles ? "1" : "0");
+    static const char* const rg[] = {"japan", "usa", "export", "auto"};
+    platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
+    static const char* const fp[] = {"auto", "on", "off"}, *const ch[] = {"auto", "common", "individual"};
+    platform::set_env("HOTD3_FREE_PLAY", fp[std::min<int>(l.free_play, 2)]);
+    platform::set_env("HOTD3_COIN_CHUTE", ch[std::min<int>(l.coin_chute, 2)]);
+    platform::set_env("HOTD3_TEST_MODE", "");
+}
+
+void sync_begin() {
+    if (!det::g_on || game_role() == Role::None) return;
+    // A fresh save folder for the session on both PCs (the game starts from the same saves; this
+    // PC's own saves are left alone). (Here, right before the game: not for helper runs before it.)
+    std::error_code ec;
+    std::filesystem::remove_all("work/netplay_hdd", ec);
+    std::filesystem::create_directories("work/netplay_hdd", ec);
+    platform::set_env("HOTD3_HDD_DIR", "work/netplay_hdd");
+    std::lock_guard lk(g_sy_mu);
+    g_sync_on = true;
+    g_hia = g_game_lobby.buffer == Buffer::HostInputAuthority;
+    g_delay = g_hia ? 0 : std::clamp<int>(g_game_lobby.delay_fixed, 1, 10);
+    std::fprintf(stderr, "[netplay] lockstep: %s, input delay %d frames; you are Player %d\n",
+                 g_hia ? "Host Input Authority" : "Fair Input Delay", g_delay, g_my_player + 1);
+}
+
+bool sync_active() { return g_sync_on; }
+
+std::string sync_end_message() {
+    std::lock_guard lk(g_sy_mu);
+    if (!g_end_msg.empty()) return g_end_msg;
+    return "";
+}
+
+std::string sync_desync_note() {
+    std::lock_guard lk(g_sy_mu);
+    return g_desync_cycle == kNone ? "" : "desync at frame " + std::to_string((g_desync_cycle + 1) * 128);
+}
+
+void sync_frame(uint64_t frame64, io::PadFrame* pads) {
+    const uint32_t n = uint32_t(frame64);
+    const int me = g_my_player, other = me ^ 1;
+    const io::PadFrame local = pads[me], neutral{};
+    std::unique_lock lk(g_sy_mu);
+    if (!g_end_msg.empty()) { pads[0] = pads[1] = neutral; return; }  // (the session is over: the game closes)
+    const bool host = game_role() == Role::Host;
+    auto wait_for = [&](auto ready, auto resend) {
+        auto last_send = Clock::now();
+        while (!ready()) {
+            if (!g_end_msg.empty()) return false;
+            g_sy_cv.wait_for(lk, std::chrono::milliseconds(5));
+            if (Clock::now() - last_send > std::chrono::milliseconds(30)) {  // (the other side may be waiting on a lost packet)
+                resend();
+                last_send = Clock::now();
+            }
+        }
+        return true;
+    };
+    // The synced start: the first frame waits until the other PC's game has started too (whoever loads
+    // faster waits), so both play from the same moment.
+    if (!g_peer_started) {
+        if (g_mine_newest == kNone) {  // (something for the other side to see: our first frame)
+            g_mine[n % kRing] = PadSlot{n, neutral};
+            g_mine_newest = n;
+        }
+        send_mine();
+        if (!wait_for([&] { return g_peer_started; }, [&] { send_mine(); })) { pads[0] = pads[1] = neutral; return; }
+        std::fprintf(stderr, "[netplay] both games started (frame %u)\n", n);
+    }
+    if (g_hia && host) {
+        pads[me] = local;
+        pads[other] = g_theirs_latest;
+        g_auth[n % kRing] = PairSlot{n, {pads[0], pads[1]}};
+        g_auth_newest = n;
+        send_auth();
+    } else if (g_hia) {
+        g_mine[n % kRing] = PadSlot{n, local};
+        g_mine_newest = n;
+        send_mine();
+        if (!wait_for([&] { return g_auth[n % kRing].frame == n; }, [&] { send_mine(); })) { pads[0] = pads[1] = neutral; return; }
+        pads[0] = g_auth[n % kRing].pad[0];
+        pads[1] = g_auth[n % kRing].pad[1];
+    } else {
+        const uint32_t at = n + uint32_t(g_delay);
+        g_mine[at % kRing] = PadSlot{at, local};
+        g_mine_newest = at;
+        send_mine();
+        if (n < uint32_t(g_delay)) {
+            pads[0] = pads[1] = neutral;
+        } else {
+            if (!wait_for([&] { return g_theirs[n % kRing].frame == n; }, [&] { send_mine(); })) { pads[0] = pads[1] = neutral; return; }
+            pads[me] = g_mine[n % kRing].pad;
+            pads[other] = g_theirs[n % kRing].pad;
+        }
+    }
+    if ((pads[0].bits | pads[1].bits) & io::kPadStart) g_played = true;
+    lk.unlock();
+    fingerprint_step(n);
+}
+
+bool sync_played() {
+    static const bool test = std::getenv("HOTD3_NETPLAY_TEST_PLAYED") != nullptr;  // (testing: as if played from the start)
+    std::lock_guard lk(g_sy_mu);
+    return g_played || test;
+}
+
+void return_to_lobby() {
+    // Both PCs reach the logo screen on the same frame and come back on their own: the host hosts
+    // again (its lobby settings kept), the guest joins it again.
+    const Lobby l = g_game_lobby;
+    char lobby[64];
+    std::snprintf(lobby, sizeof lobby, "%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats, l.quality);
+    platform::set_env("HOTD3_NETPLAY_LOBBY", lobby);
+    platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
+    std::fprintf(stderr, "[netplay] the game is back at the logo screen: back to the Netplay lobby\n");
+    {
+        std::lock_guard lk(g_mu);
+        if (g_sock != kNoSock) { close_sock(g_sock); g_sock = kNoSock; }  // (frees the port for the new run; no goodbye)
+    }
+    platform::relaunch_launcher();
+}
+
+void apply_resumed_lobby() {
+    const char* e = std::getenv("HOTD3_NETPLAY_LOBBY");
+    if (!e) return;
+    unsigned v[6] = {0, 0, 1, 2, 0, 0};
+    if (std::sscanf(e, "%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) return;
+    Lobby want = status().lobby;
+    want.host_slot = uint8_t(v[0] & 1);
+    want.buffer = Buffer(v[1] & 1);
+    want.delay_auto = uint8_t(v[2] & 1);
+    want.delay_frames = uint8_t(std::min(v[3], 10u));
+    want.cheats = uint8_t(v[4] & 15);
+    want.quality = uint8_t(std::min(v[5], 3u));
+    change_settings(want);
+    platform::unset_env("HOTD3_NETPLAY_LOBBY");
+}
+
+}  // namespace hotd3::netplay
+

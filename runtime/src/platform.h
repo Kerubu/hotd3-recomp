@@ -49,6 +49,7 @@ void wait_event(void* e, unsigned ms);
 void set_args(int argc, char** argv);
 std::vector<std::string> args();
 void relaunch(bool test_mode);
+void relaunch_launcher();  // the same, into the launcher (netplay: back to the lobby)
 // Run this program again with `args` and wait for it (at most timeout_ms; then it is ended).
 // Its exit code, or -1 if it couldn't start or was ended.
 int run_self_and_wait(const std::vector<std::string>& args, unsigned timeout_ms);

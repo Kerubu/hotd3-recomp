@@ -12,6 +12,7 @@
 #endif
 #include "io/jvs.h"
 #include "io/ohci.h"
+#include "det.h"
 
 #include <atomic>
 #include <chrono>
@@ -453,6 +454,11 @@ dev::Tex bind_zeta(const Surface& s, int gw, int gh) {
 
 // Bind the render target for `s`; returns the colour surface (nullptr if none).
 ColorSurface* bind_target(const Surface& s, bool any_layout = false) {
+    // (render targets: renderer-dependent memory, out of the netplay desync fingerprint)
+    if (s.width > 0 && s.height > 0) {
+        det::mark_gpu(s.color_base, s.swizzled ? u32(s.width * s.height * s.color_bpp()) : s.color_pitch * u32(s.height));
+        if (s.zeta_base) det::mark_gpu(s.zeta_base, s.swizzled ? u32(s.width * s.height * 4) : std::max(s.zeta_pitch, u32(s.width * 4)) * u32(s.height));
+    }
     if (s.width <= 0 || s.height <= 0) return nullptr;
     ColorSurface& cs = bind_color(s, any_layout);
     const dev::Tex z = bind_zeta(s, cs.gw, cs.gh);
@@ -2496,6 +2502,7 @@ bool title_logo_draw(const DrawState& d) {
     return (g_draw_tex0_hash == 0x65ee154827241727ull || g_draw_tex0_hash == 0x991770a46be62a92ull) && d.surf.width == 640;
 }
 
+std::atomic<u64> g_board_id_draws{0};
 bool board_id_hiding() {
     static const bool on = [] { const char* e = std::getenv("HOTD3_HIDE_BOARD_ID"); return e && (!std::strcmp(e, "1") || !std::strcmp(e, "on")); }();
     return on;
@@ -2505,8 +2512,10 @@ bool hidden_board_id(const DrawState& d) {
         std::fprintf(stderr, "[bdid] box %.0f,%.0f-%.0f,%.0f w %d\n", d.bx0, d.by0, d.bx1, d.by1, d.surf.width);
     // (Its place is measured in 4:3 too -- small draws' bounds were only measured in widescreen, so in 4:3 the
     // setting did nothing.)
-    return board_id_hiding() && g_draw_tex0_hash == kSystemFont && d.surf.width == 640 && d.bx0 >= 205.0f && d.bx0 <= 213.0f &&
-           d.by0 >= 365.0f && d.by1 <= 405.0f && d.by1 - d.by0 <= 20.0f;
+    const bool bdid = g_draw_tex0_hash == kSystemFont && d.surf.width == 640 && d.bx0 >= 205.0f && d.bx0 <= 213.0f &&
+                      d.by0 >= 365.0f && d.by1 <= 405.0f && d.by1 - d.by0 <= 20.0f;
+    if (bdid) g_board_id_draws.fetch_add(1, std::memory_order_relaxed);  // (netplay: the SEGA / WOW logo screen is up)
+    return board_id_hiding() && bdid;
 }
 
 // Zoomed cutscenes: the letterbox bars aren't drawn (the zoomed picture fills their place).
@@ -2554,7 +2563,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // recognised in 4:3 and the crosshair never showed -- an F9 capture.)
     if (!tris.empty()) note_layer(tris.front().w, tris.front().z);
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
-        (smaa::enabled() && small) || (small && board_id_hiding())) {
+        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on))) {  // (netplay: the logo screen's board ID lines)
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
@@ -3631,6 +3640,7 @@ bool instructions_shown(u64 start_ns) {
     const u64 cut = g_cutscene_epoch.load(std::memory_order_relaxed);
     return (cut == ~0ull || cut <= at) && now <= at + 90 * 60 && start_ns < g_instructions_ns.load(std::memory_order_relaxed);
 }
+u64 board_id_draws() { return g_board_id_draws.load(std::memory_order_relaxed); }
 bool ranking_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_four3_epoch.load(std::memory_order_relaxed);
     return at != ~0ull && now <= at + 8;

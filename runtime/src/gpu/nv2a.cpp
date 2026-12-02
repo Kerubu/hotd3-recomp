@@ -253,6 +253,8 @@ const bool g_flip_stall = !(std::getenv("HOTD3_FLIP_STALL") && !std::strcmp(std:
 // carries on; the vblank handler frees it, and the next drain runs on).
 std::condition_variable_any g_drain_cv;  // (with g.m)
 bool g_det_flip_parked = false;
+bool g_det_draining = false;  // (under g.m) the GPU may run only while a drain waits for it
+bool g_det_trap_parked = false;  // (under g.m) stalled at a software method until the ISR acknowledges
 s64 gpu_clock_ns() {
     return det::g_on ? det::now_ns() : s64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - g_epoch).count());
 }
@@ -281,7 +283,7 @@ void kelvin_method(u32 method, u32 data) {
                 if (g.flip_read == g.flip_write) {
                     g_det_flip_parked = true;
                     g_drain_cv.notify_all();
-                    g.cv.wait(lk, [] { return g.flip_read != g.flip_write; });
+                    g.cv.wait(lk, [] { return g.flip_read != g.flip_write && g_det_draining; });
                     g_det_flip_parked = false;
                 }
             } else if (g.flip_modulo && g_flip_stall) {
@@ -355,7 +357,15 @@ void method(int subch, u32 m, u32 data) {
         g.regs[PGRAPH + 0x108] = 1;                        // NSOURCE: notification
         g.pgraph_intr |= 1u << 20;                         // INTR_ERROR
         update_irq();
-        g.cv.wait(lk, [] { return !(g.pgraph_intr & (1u << 20)) && g.fifo_access; });
+        auto acked = [] { return !(g.pgraph_intr & (1u << 20)) && g.fifo_access; };
+        if (det::g_on && !acked()) {  // (deterministic mode: parked until the ISR answers and a drain lets it go on)
+            g_det_trap_parked = true;
+            g_drain_cv.notify_all();
+            g.cv.wait(lk, [&] { return acked() && g_det_draining; });
+            g_det_trap_parked = false;
+        } else {
+            g.cv.wait(lk, acked);
+        }
         return;
     }
     // Context DMA handles are resolved to instances when set (methods 0x180-0x1FC).
@@ -436,7 +446,8 @@ void gpu_thread() {
         {
             std::unique_lock lk(g.m);
             // Wake at least every millisecond to finish pending surface write-backs.
-            while (!g.cv.wait_for(lk, std::chrono::milliseconds(1), [] { return g.dma_get.load() != g.dma_put.load(); })) {
+            while (!g.cv.wait_for(lk, std::chrono::milliseconds(1), [] { return g.dma_get.load() != g.dma_put.load() && (!det::g_on || g_det_draining); })) {
+                if (det::g_on) continue;  // (deterministic mode: write-backs finish inside a drain, below)
                 lk.unlock();
                 pgraph::glb::poll();
                 lk.lock();
@@ -456,6 +467,7 @@ void gpu_thread() {
         const auto t0 = Clock::now();
         g_pusher_busy = true;
         run_pusher(base);
+        if (det::g_on) pgraph::glb::poll();  // (pending surface write-backs to guest memory: at a fixed point)
         g_pusher_busy = false;
         if (det::g_on) { std::lock_guard lk(g.m); g_drain_cv.notify_all(); }
         const u64 busy_ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t0).count());
@@ -542,13 +554,24 @@ void vblank_tick();
 void det_drain() {
     std::unique_lock lk(g.m);
     if (g.dma_get.load() == g.dma_put.load() && !g_pusher_busy) return;
+    auto stalled = [] {  // (waiting on the guest: the vblank handler's flip, or the ISR's answer to a trap)
+        return (g_det_flip_parked && g.flip_read == g.flip_write) || (g_det_trap_parked && ((g.pgraph_intr & (1u << 20)) || !g.fifo_access));
+    };
+    if (stalled()) return;
+    g_det_draining = true;
     g.cv.notify_all();
-    g_drain_cv.wait(lk, [] { return (g.dma_get.load() == g.dma_put.load() && !g_pusher_busy) || g_det_flip_parked; });
+    // (a parked FLIP_STALL that can go on first leaves the parked state, then runs to PUT or the next stall)
+    auto done = [&] { return (g.dma_get.load() == g.dma_put.load() && !g_pusher_busy) || stalled(); };
+    while (!g_drain_cv.wait_for(lk, std::chrono::seconds(2), done))
+        std::fprintf(stderr, "[det] GPU drain waiting: get %08x put %08x busy %d parked %d read %u write %u modulo %u\n", g.dma_get.load(),
+                     g.dma_put.load(), int(g_pusher_busy.load()), int(g_det_flip_parked), g.flip_read, g.flip_write, g.flip_modulo);
+    g_det_draining = false;
 }
 void det_drain_hook() { det_drain(); }
 void det_vblank(u64 n) {  // vblank n at n/60 s of virtual time
     det::schedule(s64(n * 1'000'000'000ull / 60), [n] {
         det_drain();
+        io::det_latch(n);  // the controls the game sees this frame (netplay: both players', may wait)
         vblank_tick();
         det_vblank(n + 1);
     });

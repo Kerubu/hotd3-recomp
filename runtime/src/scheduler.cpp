@@ -517,6 +517,7 @@ void det_switch(DetT* self, int requeue) {
         self->seq = requeue < 0 ? --g_dfront : g_dseq++;
         g_dready.push_back(self);
     }
+    g_drun = nullptr;  // (nobody runs guest code meanwhile: a blocked owner can be made ready again)
     for (;;) {
         if (g_dready.empty()) {
             lk.unlock();

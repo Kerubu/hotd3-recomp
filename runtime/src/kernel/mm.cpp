@@ -98,6 +98,10 @@ u32 pool_alloc(u32 bytes) {
         if (rest) g_pool_free[addr + bytes] = rest;
         g_pool_used[addr] = bytes;
         std::memset(host_ptr(addr), 0, bytes);
+        // HOTD3_TRACE_POOL=ADDR (hex, dev): which allocation covers that address, and where from.
+        if (static const u32 watch = std::getenv("HOTD3_TRACE_POOL") ? u32(std::strtoul(std::getenv("HOTD3_TRACE_POOL"), nullptr, 16)) : 0;
+            watch && watch >= addr && watch < addr + bytes)
+            std::fprintf(stderr, "[mm] pool %08x+%u covers %08x (from %p)\n", addr, bytes, watch, __builtin_return_address(0));
         return addr;
     }
     std::fprintf(stderr, "[mm] kernel pool exhausted (%u bytes)\n", bytes);

@@ -1,6 +1,7 @@
 #include "det.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstdio>
@@ -89,6 +90,16 @@ void service(bool deliver) {
     if (t_in_service) return;
     t_in_service = true;
     const int64_t now = now_ns();
+    // HOTD3_DET_TRACE=1: once a second, where the virtual clock is.
+    if (static const bool tr = std::getenv("HOTD3_DET_TRACE") != nullptr; tr) {
+        static int64_t last = 0;
+        if (wall_ns() - last > 1'000'000'000) {
+            last = wall_ns();
+            std::fprintf(stderr, "[det] wall %.1f s: virtual %.3f s, ticks %llu, jumps %.3f s, %zu events, next at %.3f s\n", double(last) / 1e9,
+                         double(now) / 1e9, (unsigned long long)g_ticks, double(g_jump_ns) / 1e9, g_events.size(),
+                         g_events.empty() ? -1.0 : double(g_events.begin()->first.first) / 1e9);
+        }
+    }
     pace(now);
     while (!g_events.empty() && g_events.begin()->first.first <= now) {
         auto it = g_events.begin();
@@ -128,5 +139,16 @@ void tick(Cpu& c) {
     service(!raised);
     if (!raised) sched::det_tick();
 }
+
+namespace {
+std::atomic<uint8_t> g_gpu_pages[mem::kRamSize >> 12];
+}
+void mark_gpu(uint32_t addr, uint32_t bytes) {
+    if (!bytes) return;
+    addr &= mem::kRamSize - 1;
+    const uint32_t last = std::min<uint64_t>(uint64_t(addr) + bytes - 1, mem::kRamSize - 1) >> 12;
+    for (uint32_t p = addr >> 12; p <= last; ++p) g_gpu_pages[p].store(1, std::memory_order_relaxed);
+}
+bool gpu_page(uint32_t page) { return page < (mem::kRamSize >> 12) && g_gpu_pages[page].load(std::memory_order_relaxed); }
 
 }  // namespace hotd3::det

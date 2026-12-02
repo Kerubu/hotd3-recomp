@@ -12,5 +12,7 @@ void init();  // loads EEPROM dumps, attaches both functions to USB0
 // Launcher, "Reset Aim Calibration to Default": the saved base board EEPROM (work/hdd) gets the default gun
 // adjustment for both guns again (the rest of the game's settings block kept). False: the file couldn't be written.
 bool reset_gun_adjustment();
+// The region "From your system" picks on this PC: "japan", "usa" or "export".
+const char* system_region();
 
 }  // namespace hotd3::io::baseboard
