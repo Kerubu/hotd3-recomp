@@ -1608,6 +1608,22 @@ bool hud_enabled(const DrawState& d) {
             route_map_epoch = g_epoch;
         if (route_map_epoch != ~0ull && route_map_epoch + 120 >= g_epoch && !prompt) HUD_NO;
     }
+    // The same prompt sits at the bottom of the PLAYER RANKING screen after the last chapter, y about 408-432:
+    // there its lower slices reached the bottom band and went to the right edge as player 2's lives -- a
+    // screenshot. Known by its first tile there (any layer), with no shells up; while it is up, nothing in its
+    // corner of the bottom band moves.
+    {
+        static u64 ranking_skip_epoch = ~0ull;
+        static float skip_y0 = 0;
+        if (d.flat2d && std::fabs(d.bx0 - 352.0f) <= 1.0f && d.by0 >= 396.0f && d.by0 <= 424.0f && std::fabs(d.bx1 - 416.0f) <= 1.0f &&
+            std::fabs(d.by1 - d.by0 - 16.0f) <= 1.0f && !shells_lately(30)) {
+            ranking_skip_epoch = g_epoch;
+            skip_y0 = d.by0;
+        }
+        if (ranking_skip_epoch != ~0ull && ranking_skip_epoch + 120 >= g_epoch && d.by0 >= skip_y0 - 2.0f && d.by1 <= skip_y0 + 40.0f &&
+            d.bx0 >= 340.0f && d.bx1 <= 620.0f)
+            HUD_NO;
+    }
     if (!g_wide_hud || d.full_screen_2d || g_draw_vertices == 0) HUD_NO;
     // The shotgun shells are small 3D models in front of everything (w about 1000-1300, depth about
     // 8e6 where the scene is at 1.67e7), in a column at each player's side: they move out with the
@@ -2570,14 +2586,15 @@ bool hidden_bar(const DrawState& d) {
 }
 
 // Subtitles off (HOTD3_SUBTITLES=0): the cutscenes' subtitle lines and their dark shadow box aren't drawn.
-// The lines are text-layer draws in the band above the bottom HUD (y about 360-412), the box is the w 0.5
+// The lines are text-layer draws in the band above the bottom HUD (y about 360-412; the ending's sit higher,
+// 310-342, above the credits: an F9 capture of the ending), the box is the w 0.5
 // layer; both only while a cutscene is up (letterbox bars or a movie this frame or the last two).
 bool hidden_subtitle(const DrawState& d) {
     static const bool off = [] { const char* e = std::getenv("HOTD3_SUBTITLES"); return e && (!std::strcmp(e, "0") || !std::strcmp(e, "off")); }();
     if (!off || !d.flat2d || d.surf.width != 640 || d.surf.height != 480 || g_cutscene_epoch == ~0ull || g_epoch > g_cutscene_epoch + 2) return false;
     if (std::fabs(d.bw0 - 0.5f) < 1e-5f && d.by0 >= 300.0f) return true;  // the shadow box
     // (Under 418: PRESS START / INSERT COIN, on the 0.1001 layer, sit just below at y 412-432.)
-    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 340.0f && d.by1 <= 418.0f &&
+    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 300.0f && d.by1 <= 418.0f &&
            d.bx0 >= 24.0f && d.bx1 <= 616.0f;
 }
 
