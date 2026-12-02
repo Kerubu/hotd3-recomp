@@ -881,7 +881,9 @@ void lobby_screen(float ui) {
         static const char* const kViolence[3] = {"Gratuitous", "Medium", "Mild"};
         static const char* const kBloodNames[8] = {"Red", "Green", "Blue", "Dark", "Light", "Orange", "Purple", "Yellow"};
         static const char* const kOnOff[2] = {"Off", "On"};
-        const float cw = 160.0f * ImGui::GetIO().FontGlobalScale;
+        // (The label column as wide as the longest label at this text size, so labels never run under the boxes.)
+        const float lw = ImGui::CalcTextSize("Advertise sound").x + ImGui::GetStyle().ItemSpacing.x * 3;
+        const float cw = std::max(160.0f * ImGui::GetIO().FontGlobalScale, lw);
         auto combo = [&](const char* label, const char* id, uint8_t& v, const char* const* names, int n) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(label);
