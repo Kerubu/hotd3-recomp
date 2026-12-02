@@ -402,8 +402,49 @@ static void load_trace(Cpu& c, uint32_t entry) {
                        kernel::ps::current_kthread(), rd<uint32_t>(c.esp), rd<uint32_t>(c.esp + 4));
 }
 
+// Model trace (final chapter lift): which models the game's event objects ask for and copy, and
+// whether the model was there yet (a null one gives an object with nothing to draw).
+// On by default for the final chapter's st5_ models; HOTD3_MODEL_TRACE=all: every model, =0: off.
+static std::string model_name(uint32_t model) {
+    if (!model || model + 0x14 >= mem::kRamSize) return "(none)";
+    const uint32_t n = rd<uint32_t>(model + 0x10);
+    if (!n || n + 40 >= mem::kRamSize) return "?";
+    std::string s;
+    for (uint32_t i = 0; i < 40; ++i) {
+        const char ch = char(rd<uint8_t>(n + i));
+        if (!ch) break;
+        s += (ch >= 32 && ch < 127) ? ch : '?';
+    }
+    return s;
+}
+static void model_trace(Cpu& c, uint32_t entry) {
+    static const char* const e = std::getenv("HOTD3_MODEL_TRACE");
+    static const bool off = e && !std::strcmp(e, "0"), all = e && !std::strcmp(e, "all");
+    static int lines = 0;
+    if (off || lines >= 400) return;
+    const uint32_t ret = rd<uint32_t>(c.esp), arg = rd<uint32_t>(c.esp + 4);
+    if (entry == 0x00086450) {  // (model index)
+        const uint32_t slot = arg < 5000 ? 0x2FDF44u + 12 * arg : 0;
+        const uint32_t model = slot ? rd<uint32_t>(slot + 8) : 0;
+        const std::string nm = model_name(model);
+        if (!all && nm.rfind("st5_", 0) != 0 && model) return;
+        if (!all && !model && !(arg >= 2700 && arg <= 2800)) return;
+        ++lines;
+        std::fprintf(stderr, "[model] %.1f s: object asks for model %u: %s (flags %08x) from %08x\n", log::uptime(), arg, nm.c_str(),
+                     slot ? rd<uint32_t>(slot + 4) : 0, ret);
+    } else {  // 0x109AB0 (model, ?, ?)
+        const std::string nm = model_name(arg);
+        if (!all && nm.rfind("st5_", 0) != 0 && arg) return;
+        ++lines;
+        std::fprintf(stderr, "[model] %.1f s: copy of %s (%08x) from %08x\n", log::uptime(), nm.c_str(), arg, ret);
+    }
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x00086450: case 0x00109ab0:
+            model_trace(c, entry);
+            return;
         case 0x0007a480:  // the loader thread's pass over its jobs: remember which thread it is
             g_loader_thread.store(kernel::ps::current_kthread(), std::memory_order_relaxed);
             load_trace(c, entry);

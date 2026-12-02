@@ -13,3 +13,5 @@ replace 0x000f9560  # dword copy (dst, src, n bytes)
 0x00117d10  # (load trace) decompress
 replace 0x00119070  # inflate (dst, dst size, src, src size): the loader's decompression, done natively (checked)
 replace 0x000bbcd7  # heap free (heap, flags, block): a pointer outside RAM is refused and logged, not a crash
+0x00086450  # (model trace) an event object asks for a model by index (HOTD3_MODEL_TRACE)
+0x00109ab0  # (model trace) copy a loaded model for an object (HOTD3_MODEL_TRACE)
