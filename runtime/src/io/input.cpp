@@ -1111,7 +1111,7 @@ bool crosshair(int p, float& x, float& y) {
     // this PC's Player 2 controls (a gamepad that wasn't there) and never showed -- Harry, as P2.
     if (netplay::sync_active()) {
         aim_point(p & 1, x, y);
-        if ((p & 1) != netplay::my_player()) return true;
+        if ((p & 1) != netplay::my_player()) return false;  // (each player sees only their own crosshair)
         const Player& me = g_p[0];
         if (me.aim == "none" || offscreen_reload_area(0)) return false;
         if (pad_aim(me)) return player_pad(me) != nullptr || takes_system_mouse(0);

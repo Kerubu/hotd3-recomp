@@ -49,6 +49,7 @@ static void close_sock(sock_t s) { ::close(s); }
 #endif
 
 namespace hotd3::netplay {
+static void load_game_assignments(Lobby& l);  // (below: the host's saved lobby settings)
 namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
@@ -230,6 +231,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
                 g_st.peer_address = addr_text(from);
                 g_st.message = g_st.peer_name + " joined";
                 g_st.lobby = Lobby{};
+                load_game_assignments(g_st.lobby);  // (the host's saved settings: they were reset to the defaults here)
                 g_st.lobby.seq = 1;
                 g_st.lobby.settings_seq = 1;
             }
@@ -714,7 +716,7 @@ static void load_game_assignments(Lobby& l) {
     l.initial_life = uint8_t(std::clamp(v[1], 1u, 9u));
     l.max_life = uint8_t(std::clamp(v[2], unsigned(l.initial_life), 9u));
     l.violence = uint8_t(std::min(v[3], 2u));
-    l.blood = uint8_t(std::min(v[4], 7u));
+    l.blood = uint8_t(std::min(v[4], 1u));  // (the game has red and green only)
     l.advertise = uint8_t(std::min(v[5], 1u));
     // The host's other lobby settings from last time: side, input buffer, delay, cheats, synced pause.
     unsigned o[6] = {0, 0, 1, 2, 0, 1};

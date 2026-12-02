@@ -904,7 +904,7 @@ void lobby_screen(float ui) {
         combo("Game difficulty", "##ga_diff", w2.difficulty, kDiff, 5);
         lives("Initial life", "##ga_life", w2.initial_life, 1);
         lives("Max life", "##ga_max", w2.max_life, 1);
-        combo("Blood color", "##ga_blood", w2.blood, kBloodNames, 8);
+        combo("Blood color", "##ga_blood", w2.blood, kBloodNames, 2);  // (the game has red and green only)
         combo("Violence", "##ga_violence", w2.violence, kViolence, 3);
         combo("Advertise sound", "##ga_adv", w2.advertise, kOnOff, 2);
         if (changed) {
