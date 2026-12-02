@@ -867,6 +867,49 @@ void lobby_screen(float ui) {
     }
     ImGui::EndDisabled();
 
+    ImGui::SeparatorText(host_only ? "Game assignments (set by the host)" : "Game assignments");
+    ImGui::BeginDisabled(host_only);
+    {
+        // The test menu's GAME ASSIGNMENTS, for this game on both PCs (from the host's saved ones; the saves
+        // themselves are left alone).
+        np::Lobby w2 = l;
+        bool changed = false;
+        static const char* const kDiff[5] = {"Very easy", "Medium easy", "Normal", "Medium hard", "Very hard"};
+        static const char* const kViolence[3] = {"Gratuitous", "Medium", "Mild"};
+        static const char* const kBloodNames[8] = {"Red", "Green", "Blue", "Dark", "Light", "Orange", "Purple", "Yellow"};
+        const float cw = 160.0f * ImGui::GetIO().FontGlobalScale;
+        auto combo = [&](const char* label, const char* id, uint8_t& v, const char* const* names, int n) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(label);
+            ImGui::SameLine(cw);
+            ImGui::SetNextItemWidth(cw);
+            int i = std::min<int>(v, n - 1);
+            if (ImGui::Combo(id, &i, names, n) && i != v) { v = uint8_t(i); changed = true; }
+        };
+        auto lives = [&](const char* label, const char* id, uint8_t& v, int lo) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(label);
+            ImGui::SameLine(cw);
+            ImGui::SetNextItemWidth(cw);
+            int i = v;
+            if (ImGui::SliderInt(id, &i, lo, 9) && i != v) { v = uint8_t(i); changed = true; }
+        };
+        combo("Game difficulty", "##ga_diff", w2.difficulty, kDiff, 5);
+        lives("Initial life", "##ga_life", w2.initial_life, 1);
+        lives("Max life", "##ga_max", w2.max_life, 1);
+        combo("Violence", "##ga_violence", w2.violence, kViolence, 3);
+        combo("Blood color", "##ga_blood", w2.blood, kBloodNames, 8);
+        if (changed) {
+            if (w2.max_life < w2.initial_life) {
+                if (w2.initial_life != l.initial_life) w2.max_life = w2.initial_life;
+                else w2.initial_life = w2.max_life;
+            }
+            np::change_settings(w2);
+        }
+        ImGui::TextColored(kMuted, "As in the test menu's Game Assignments. Your own saved settings aren't changed.");
+    }
+    ImGui::EndDisabled();
+
     ImGui::SeparatorText(host_only ? "Picture quality (set by the host)" : "Picture quality");
     {
         static const char* const kQ[4] = {"Automatic", "Low", "Medium", "High"};
@@ -1086,7 +1129,7 @@ bool run() {
         {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             ImGui::PushFont(g_fonts.title, ImGui::GetStyle().FontSizeBase * 1.9f);
-            ImGui::TextColored(kBlood, "THE HOUSE OF THE DEAD III");
+            ImGui::TextColored(kBloodHover, "THE HOUSE OF THE DEAD III");
             ImGui::PopFont();
             ImGui::PushFont(g_fonts.bold, 0.0f);
             ImGui::TextColored(kMuted, "PC RECOMPILATION");

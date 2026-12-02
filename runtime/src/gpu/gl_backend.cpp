@@ -2258,7 +2258,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     u.shift_y = hud ? g_profile_shift_y : 0.0f;
     // The game's widened projection (hooks.cpp) narrowed its 3D draws already; 2D layers (the
     // game's own screen coordinates) still take the renderer's narrowing.
-    if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_screen())
+    // (On the 4:3 screens -- name entry, rankings -- not for their picture layers, quads the CPU placed in screen
+    // coordinates, which the widened projection never touched. Their 3D letters do go through it: narrowed
+    // again here, they came out squeezed to three quarters of their width -- Harry's F9 capture.)
+    const bool four3_layer = four3_screen() && std::strcmp(g_trace_path, "ff") != 0;
+    if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_layer)
         u.wide_shift = hud ? 4.0f : 3.0f;
     // The title logo's fade-in copies (the logo and the copyright line flying in) are 3D quads the
     // game lines up with its 2D title layer, so they take the same narrowing as that layer.

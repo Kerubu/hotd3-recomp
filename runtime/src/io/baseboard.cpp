@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "baseboard.h"
 
 #include <cstdio>
@@ -40,6 +41,7 @@ size_t ic11_at(size_t a) { a &= 0xFF; return a < 0x80 ? 0x2000 + a : kIc11Hi + (
 void apply_region();
 void apply_default_gun_adjustment();
 void apply_coin();
+void apply_game_assignments();
 
 void load_eeproms() {
     const char* dir = std::getenv("HOTD3_BIOS_DIR");
@@ -57,6 +59,7 @@ void load_eeproms() {
     apply_default_gun_adjustment();
     apply_region();
     apply_coin();
+    apply_game_assignments();
 }
 
 // ---- Battery-backed storage the game writes: the AN2131QC's external memory (a 128 KiB SRAM on the
@@ -176,6 +179,55 @@ void apply_coin() {
     said = true;
 }
 
+// HOTD3_GAME_ASSIGN (netplay: the host's game assignments, the same on both PCs) = "difficulty,initial life,
+// max life,violence,blood colour": the test menu's GAME ASSIGNMENTS. They live in the "HOD4EEP0" block (see
+// apply_default_gun_adjustment) at data+52: difficulty 0-4 (VERY EASY .. VERY HARD), initial and max life minus
+// one, violence 0-2 (GRATUITOUS, MEDIUM, MILD), blood colour 0-7 (RED, GREEN, BLUE, DARK, LIGHT, ORANGE, PURPLE,
+// YELLOW) -- found by setting each and reading the test menu.
+// The game only takes the block with data[0] 1 (the block written at first start has 4, and the game ignores it
+// and uses its own defaults): one it would ignore is replaced by the game's own defaults first (from a block the
+// game wrote), so nothing but the assignments differs from what the game would use.
+void apply_game_assignments() {
+    const char* e = std::getenv("HOTD3_GAME_ASSIGN");
+    if (!e || !*e) return;
+    int v[5] = {2, 2, 4, 1, 1};  // the game's defaults: NORMAL, 3, 5, MEDIUM, GREEN
+    {
+        int n = 0;
+        for (const char* q = e; *q && n < 5;) {
+            char* end = nullptr;
+            const long x = std::strtol(q, &end, 10);
+            if (end == q) break;
+            v[n++] = int(x);
+            q = *end == ',' ? end + 1 : end;
+        }
+    }
+    v[0] = std::clamp(v[0], 0, 4);
+    v[1] = std::clamp(v[1], 1, 9) - 1;
+    v[2] = std::clamp(v[2], v[1] + 1, 9) - 1;
+    v[3] = std::clamp(v[3], 0, 2);
+    v[4] = std::clamp(v[4], 0, 7);
+    static const uint8_t kGameDefault[64] = {1, 1, 1, 0, 2, 0, 0, 0, 118, 0, 0, 0, 220, 0, 0, 0, 27, 0, 0, 0, 136, 0, 0, 0,
+                                             227, 0, 0, 0, 18, 0, 0, 0, 136, 0, 0, 0, 243, 0, 0, 0, 18, 0, 0, 0, 128, 0, 0, 0,
+                                             229, 0, 0, 0, 2, 2, 4, 1, 1, 0, 2, 128, 2, 128, 0, 0};
+    const size_t base = 0x80;  // (the first copy: the game goes by it)
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    bool ok = at(12) == 1 && at(8) == 0x10 && at(9) == 0;
+    for (size_t i = 0; i < 8; ++i) ok = ok && at(i) == uint8_t("HOD4EEP0"[i]);
+    if (!ok) {
+        for (size_t i = 0; i < 8; ++i) at(i) = uint8_t("HOD4EEP0"[i]);
+        at(8) = 0x10; at(9) = 0;
+        for (size_t i = 0; i < 64; ++i) at(12 + i) = kGameDefault[i];
+    }
+    for (int i = 0; i < 5; ++i) at(12 + 52 + size_t(i)) = uint8_t(v[i]);
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum);
+    at(11) = uint8_t(sum >> 8);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[baseboard] game assignments: %s\n", e);
+    said = true;
+}
+
 void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
@@ -197,6 +249,7 @@ void ensure_backup() {
     }
     apply_region();
     apply_coin();
+    apply_game_assignments();
 }
 
 void save_file(const std::string& path, const std::vector<uint8_t>& data) {
@@ -680,6 +733,28 @@ bool reset_gun_adjustment() {
     std::fclose(f);
     std::fprintf(stderr, "[baseboard] gun adjustment reset to default (both guns)\n");
     return ok;
+}
+
+void saved_game_assignments(int out[5]) {
+    const int def[5] = {2, 3, 5, 1, 1};  // NORMAL, 3, 5, MEDIUM, GREEN
+    for (int i = 0; i < 5; ++i) out[i] = def[i];
+    std::vector<uint8_t> v(0x4100, 0);
+    std::FILE* f = std::fopen(kEepromFile.c_str(), "rb");
+    if (!f) return;
+    const size_t n = std::fread(v.data(), 1, v.size(), f);
+    std::fclose(f);
+    if (n < kIc11Hi + 76) return;
+    const uint8_t* b = &v[kIc11Hi];
+    if (std::memcmp(b, "HOD4EEP0", 8) || b[12] != 1) return;  // (a block the game ignores: it uses its defaults)
+    unsigned sum = 0;
+    for (int i = 0; i < 64; ++i) sum += b[12 + i];
+    if (b[10] != uint8_t(sum) || b[11] != uint8_t(sum >> 8)) return;
+    const uint8_t* a = b + 12 + 52;
+    out[0] = std::min<int>(a[0], 4);
+    out[1] = std::clamp<int>(a[1] + 1, 1, 9);
+    out[2] = std::clamp<int>(a[2] + 1, out[1], 9);
+    out[3] = std::min<int>(a[3], 2);
+    out[4] = std::min<int>(a[4], 7);
 }
 
 const char* system_region() { return region_from_system(); }

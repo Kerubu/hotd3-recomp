@@ -30,6 +30,11 @@ struct Lobby {
     uint8_t cheats = 0;         // Cheat bits
     uint8_t quality = 0;        // stream picture: 0 automatic (adapts to the connection), 1 low, 2 medium, 3 high
     uint8_t synced_pause = 1;   // a player's pause menu freezes both games (else the game goes on under it)
+    // The test menu's GAME ASSIGNMENTS for this game (the host's; it starts from the host's saved ones):
+    uint8_t difficulty = 2;     // 0 VERY EASY .. 4 VERY HARD
+    uint8_t initial_life = 3, max_life = 5;  // 1..9 (initial at most max)
+    uint8_t violence = 1;       // 0 GRATUITOUS, 1 MEDIUM, 2 MILD
+    uint8_t blood = 1;          // 0 RED, 1 GREEN, 2 BLUE, 3 DARK, 4 LIGHT, 5 ORANGE, 6 PURPLE, 7 YELLOW
     uint8_t host_ready = 0, guest_ready = 0;
     uint8_t starting = 0;       // the host pressed Start with both ready
     // Fixed by the host at START (the game must see the same on both PCs):
