@@ -852,6 +852,21 @@ void lobby_screen(float ui) {
         ImGui::TextColored(kMuted, "In use: %d frame%s (%.0f ms)", d, d == 1 ? "" : "s", d * 16.6667);
     }
 
+    ImGui::SeparatorText(host_only ? "Pause (set by the host)" : "Pause");
+    ImGui::BeginDisabled(host_only);
+    {
+        bool sp = l.synced_pause;
+        if (ImGui::Checkbox("Synced pause", &sp)) {
+            np::Lobby w2 = l;
+            w2.synced_pause = sp;
+            np::change_settings(w2);
+        }
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%s", sp ? "Either player's pause menu freezes both games until they resume."
+                                            : "The pause menu opens over the game, which goes on for both players.");
+    }
+    ImGui::EndDisabled();
+
     ImGui::SeparatorText(host_only ? "Picture quality (set by the host)" : "Picture quality");
     {
         static const char* const kQ[4] = {"Automatic", "Low", "Medium", "High"};

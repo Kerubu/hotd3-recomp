@@ -52,7 +52,7 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 4;
+constexpr uint8_t kProto = 5;
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
                     kSyncIn, kSyncAuth, kSyncHash };
 
@@ -82,11 +82,13 @@ uint32_t g_ready_for = 0;  // the settings_seq the Ready mark was given for
 
 bool same_settings(const Lobby& a, const Lobby& b) {
     return a.host_slot == b.host_slot && a.buffer == b.buffer && a.delay_auto == b.delay_auto &&
-           a.delay_frames == b.delay_frames && a.cheats == b.cheats && a.quality == b.quality;
+           a.delay_frames == b.delay_frames && a.cheats == b.cheats && a.quality == b.quality &&
+           a.synced_pause == b.synced_pause;
 }
 void copy_settings(Lobby& to, const Lobby& from) {
     to.host_slot = from.host_slot; to.buffer = from.buffer; to.delay_auto = from.delay_auto;
     to.delay_frames = from.delay_frames; to.cheats = from.cheats; to.quality = from.quality;
+    to.synced_pause = from.synced_pause;
 }
 
 struct Buf {
@@ -122,7 +124,7 @@ void put_lobby(Buf& b, const Lobby& l) {
     b.u32(l.seq); b.u32(l.settings_seq); b.u8(l.host_slot); b.u8(uint8_t(l.buffer)); b.u8(l.delay_auto); b.u8(l.delay_frames);
     b.u8(l.cheats); b.u8(l.quality); b.u8(l.host_ready); b.u8(l.guest_ready); b.u8(l.starting);
     b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
-    b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute);
+    b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute); b.u8(l.synced_pause);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
@@ -132,6 +134,7 @@ Lobby get_lobby(Reader& r) {
     l.delay_fixed = std::min<uint8_t>(r.u8(), 10); l.widescreen = std::min<uint8_t>(r.u8(), 3); l.wide_aim = r.u8() & 1;
     l.wide_hud = r.u8() & 1; l.cutscene_zoom = std::min<uint8_t>(r.u8(), 2); l.subtitles = r.u8() & 1;
     l.region = std::min<uint8_t>(r.u8(), 3); l.free_play = std::min<uint8_t>(r.u8(), 2); l.coin_chute = std::min<uint8_t>(r.u8(), 2);
+    l.synced_pause = r.u8() & 1;
     return l;
 }
 
@@ -1320,7 +1323,7 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         const bool rise0 = pz[0] && !g_last_pause[0], rise1 = pz[1] && !g_last_pause[1];
         g_last_pause[0] = pz[0];
         g_last_pause[1] = pz[1];
-        if (rise0 || rise1) {
+        if ((rise0 || rise1) && g_game_lobby.synced_pause) {
             g_frozen_at = n;
             g_paused_by = rise0 ? 0 : 1;
             std::fprintf(stderr, "[netplay] frame %u: paused by Player %d\n", n, g_paused_by + 1);
@@ -1383,7 +1386,8 @@ void return_to_lobby() {
     // again (its lobby settings kept), the guest joins it again.
     const Lobby l = g_game_lobby;
     char lobby[64];
-    std::snprintf(lobby, sizeof lobby, "%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats, l.quality);
+    std::snprintf(lobby, sizeof lobby, "%u,%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats, l.quality,
+                  l.synced_pause);
     platform::set_env("HOTD3_NETPLAY_LOBBY", lobby);
     platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
     std::fprintf(stderr, "[netplay] the game is back at the logo screen: back to the Netplay lobby\n");
@@ -1397,8 +1401,8 @@ void return_to_lobby() {
 void apply_resumed_lobby() {
     const char* e = std::getenv("HOTD3_NETPLAY_LOBBY");
     if (!e) return;
-    unsigned v[6] = {0, 0, 1, 2, 0, 0};
-    if (std::sscanf(e, "%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) return;
+    unsigned v[7] = {0, 0, 1, 2, 0, 0, 1};
+    if (std::sscanf(e, "%u,%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) < 6) return;
     Lobby want = status().lobby;
     want.host_slot = uint8_t(v[0] & 1);
     want.buffer = Buffer(v[1] & 1);
@@ -1406,6 +1410,7 @@ void apply_resumed_lobby() {
     want.delay_frames = uint8_t(std::min(v[3], 10u));
     want.cheats = uint8_t(v[4] & 15);
     want.quality = uint8_t(std::min(v[5], 3u));
+    want.synced_pause = uint8_t(v[6] & 1);
     change_settings(want);
     platform::unset_env("HOTD3_NETPLAY_LOBBY");
 }

@@ -29,6 +29,7 @@ struct Lobby {
     uint8_t delay_frames = 2;   // the delay when not automatic (0..10 frames)
     uint8_t cheats = 0;         // Cheat bits
     uint8_t quality = 0;        // stream picture: 0 automatic (adapts to the connection), 1 low, 2 medium, 3 high
+    uint8_t synced_pause = 1;   // a player's pause menu freezes both games (else the game goes on under it)
     uint8_t host_ready = 0, guest_ready = 0;
     uint8_t starting = 0;       // the host pressed Start with both ready
     // Fixed by the host at START (the game must see the same on both PCs):
