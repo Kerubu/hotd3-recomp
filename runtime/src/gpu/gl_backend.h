@@ -104,6 +104,7 @@ bool toggle_no_alpha_test();
 bool toggle_no_depth_test();
 // HUD in widescreen (HOTD3_WIDE_HUD) while playing (the pause menu).
 void set_wide_hud(bool on);
+bool wide_hud();
 bool debug_no_depth();
 bool debug_no_alpha();
 // Complete finished asynchronous write-backs (GPU thread, when otherwise idle).

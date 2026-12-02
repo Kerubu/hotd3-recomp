@@ -1969,7 +1969,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
             static std::set<u64> done;
             char hx[24];
             std::snprintf(hx, sizeof hx, "%016llx", (unsigned long long)g_draw_tex0_hash);
-            const bool all = !std::strncmp(dt, "all", 3) && t.w >= 128 && t.h >= 32;  // (all: every big one)
+            const bool all = (!std::strncmp(dt, "all", 3) && t.w >= 128 && t.h >= 32) ||  // (all: every big one; text: the text layer's)
+                             (!std::strncmp(dt, "text", 4) && std::fabs(d.bw0 - 0.1001f) < 0.0008f && d.surf.width == 640);
             if ((all || std::strstr(dt, hx)) && done.insert(g_draw_tex0_hash).second) {
                 std::vector<uint8_t> px(size_t(t.w) * t.h * 4);
                 g_dev->read(tex, int(t.w), int(t.h), px.data());
@@ -2125,8 +2126,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
         d.bx1 - d.bx0 <= 300.0f && std::fabs((d.bx0 + d.bx1) * 0.5f - 312.0f) <= 16.0f && std::fabs((d.by0 + d.by1) * 0.5f - 240.0f) <= 16.0f)
         g_rescue_epoch = g_epoch;
-    if (d.flat2d && !d.full_screen_2d && d.surf.width == 640 && d.bx1 - d.bx0 >= 150.0f && d.bx1 - d.bx0 <= 420.0f &&
-        d.by1 - d.by0 >= 200.0f && d.by1 - d.by0 <= 470.0f) {
+    // (Or a tall piece of one: the WEAK POINT card is drawn in columns 128, 64, 16 and 8 wide, 256 high, so it never
+    // counted, and the corner brackets that slide over it after the boss's intro went off to the left edge as a
+    // shot rating -- seen in an F9 capture, the Fool's card at x 56-272.)
+    if (d.flat2d && !d.full_screen_2d && d.surf.width == 640 && d.bx1 - d.bx0 <= 420.0f && d.by1 - d.by0 <= 470.0f &&
+        ((d.bx1 - d.bx0 >= 150.0f && d.by1 - d.by0 >= 200.0f) || (d.bx1 - d.bx0 >= 48.0f && d.by1 - d.by0 >= 240.0f))) {
         std::erase_if(g_panels, [](const Panel& p) { return p.epoch + 1 < g_epoch; });
         if (g_panels.size() < 32) g_panels.push_back({d.bx0, d.by0, d.bx1, d.by1, g_epoch});
     }
@@ -3623,6 +3627,7 @@ void shader_warmup_progress(int& done, int& total) { done = dev::shader_store::w
 void shader_stats(u64& n, u64& ns) { n = dev::shader_store::compile_n.load(); ns = dev::shader_store::compile_ns.load(); }
 
 void set_wide_hud(bool on) { g_wide_hud = on; }
+bool wide_hud() { return g_wide_hud; }
 u64 ram_writes() { return g_ram_writes.load(std::memory_order_acquire); }
 std::mutex& ram_write_mutex() { return g_ram_write_m; }
 

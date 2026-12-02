@@ -1208,10 +1208,9 @@ void force_game_settings() {
     platform::set_env("HOTD3_SUBTITLES", l.subtitles ? "1" : "0");
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
     platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
-    static const char* const fp[] = {"auto", "on", "off"}, *const ch[] = {"auto", "common", "individual"};
-    (void)fp;
-    platform::set_env("HOTD3_FREE_PLAY", "on");  // (netplay: always free play)
-    platform::set_env("HOTD3_COIN_CHUTE", ch[std::min<int>(l.coin_chute, 2)]);
+    // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
+    platform::set_env("HOTD3_FREE_PLAY", "on");
+    platform::set_env("HOTD3_COIN_CHUTE", "common");
     platform::set_env("HOTD3_TEST_MODE", "");
 }
 

@@ -33,6 +33,7 @@
 #include "pause.h"
 #include "pause_menu.h"
 #include "gpu/crosshair_image.h"
+#include "gpu/name_tags.h"
 #include "io/jvs.h"
 #include "kernel/ke.h"
 #include "mmio.h"
@@ -1252,6 +1253,7 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
 // moves the system mouse over the whole screen, which maps to the game like any mouse.
 std::vector<OverlayRect> overlay_rects(int w, int h, float x, float y, float pw, float ph, std::vector<OverlayImage>& images) {
     std::vector<OverlayRect> out = crosshair_rects(h, x, y, pw, ph, images);
+    if (!pause::active()) name_tags::add(x, y, pw, ph, images);  // netplay: names under the lives
     if (const OverlayImage* menu = pause_menu::image()) images.push_back(*menu);  // the pause menu, over everything
     static const float pct = [] {
         const char* e = std::getenv("HOTD3_SINDEN_BORDER");
@@ -1337,11 +1339,11 @@ void draw_picture() {
     glDisable(GL_SCISSOR_TEST);
     // Custom crosshair images: uploaded once per change, then each run of drawn pixels in a row
     // copied 1:1 into the window (no blending: see crosshair_image.h).
-    static GLuint tex[3] = {};
-    static int tex_w[3] = {}, tex_h[3] = {};
-    static uint64_t tex_version[3] = {};
+    static GLuint tex[5] = {};
+    static int tex_w[5] = {}, tex_h[5] = {};
+    static uint64_t tex_version[5] = {};
     for (const OverlayImage& im : images) {
-        const int sl = im.slot % 3;  // crosshairs 0/1, the pause menu 2
+        const int sl = im.slot % 5;  // crosshairs 0/1, the pause menu 2, netplay names 3/4
         if (!tex[sl] || tex_w[sl] != im.w || tex_h[sl] != im.h) {
             if (tex[sl]) glDeleteTextures(1, &tex[sl]);
             glCreateTextures(GL_TEXTURE_2D, 1, &tex[sl]);
