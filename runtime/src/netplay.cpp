@@ -1293,7 +1293,9 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         static uint64_t last_draws = gpu::pgraph::glb::board_id_draws();
         static uint32_t quiet_frames = 0;
         static const bool test_played = std::getenv("HOTD3_NETPLAY_TEST_PLAYED") != nullptr;
-        const uint64_t d = gpu::pgraph::glb::board_id_draws();
+        uint64_t d = gpu::pgraph::glb::board_id_draws();
+        static const uint32_t test_logo_at = std::getenv("HOTD3_NETPLAY_TEST_LOGO_AT") ? uint32_t(std::atoi(std::getenv("HOTD3_NETPLAY_TEST_LOGO_AT"))) : 0;
+        if (test_logo_at && n == test_logo_at) d = last_draws + 1, quiet_frames = 300;  // (testing: as if the logos came up now)
         if (d != last_draws) {
             last_draws = d;
             if (quiet_frames >= 300) std::fprintf(stderr, "[netplay] board ID lines again at frame %u (after %u frames without)\n", n, quiet_frames);
