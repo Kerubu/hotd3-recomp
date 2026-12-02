@@ -56,12 +56,33 @@ void destroy() {
     g_surf = nullptr;
 }
 
-void style(float scale) {  // the launcher's look, framed in red
+// The game's own green (its HUD's player badges and menus), for the pause menu.
+const ImVec4 kGreen(0.75f, 0.97f, 0.63f, 1.0f);
+const ImVec4 kGreenMid(0.38f, 0.62f, 0.30f, 1.0f);
+const ImVec4 kGreenDim(0.22f, 0.40f, 0.17f, 1.0f);
+
+void style(float scale) {  // the launcher's layout, in the game's green
     ui::apply_style(scale);
     ImGuiStyle& s = ImGui::GetStyle();
     s.WindowBorderSize = 2 * scale;
-    s.Colors[ImGuiCol_Border] = ui::theme::kBloodDim;
-    s.Colors[ImGuiCol_WindowBg] = ImVec4(0.05f, 0.045f, 0.045f, 1.0f);
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_Border] = kGreenMid;
+    c[ImGuiCol_WindowBg] = ImVec4(0.035f, 0.05f, 0.035f, 1.0f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.06f, 0.09f, 0.06f, 0.98f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.10f, 0.14f, 0.10f, 1.0f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.14f, 0.21f, 0.13f, 1.0f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.17f, 0.26f, 0.15f, 1.0f);
+    c[ImGuiCol_Header] = ImVec4(kGreenDim.x, kGreenDim.y, kGreenDim.z, 0.75f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(kGreenMid.x, kGreenMid.y, kGreenMid.z, 0.85f);
+    c[ImGuiCol_HeaderActive] = kGreenMid;
+    c[ImGuiCol_Button] = ImVec4(0.11f, 0.16f, 0.10f, 1.0f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.18f, 0.28f, 0.16f, 1.0f);
+    c[ImGuiCol_ButtonActive] = kGreenDim;
+    c[ImGuiCol_CheckMark] = kGreen;
+    c[ImGuiCol_SliderGrab] = kGreenMid;
+    c[ImGuiCol_SliderGrabActive] = kGreen;
+    c[ImGuiCol_Separator] = kGreenDim;
+    c[ImGuiCol_NavCursor] = kGreen;
 }
 
 void ensure(int w, int h, float scale) {
@@ -267,7 +288,7 @@ void frame(SDL_Window* win) {
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("pause", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), remote >= 0 || g_page == Page::kMain ? "PAUSED" : "OPTIONS");
+    ImGui::TextColored(kGreen, remote >= 0 || g_page == Page::kMain ? "PAUSED" : "OPTIONS");
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Spacing();
     ImGui::Separator();
