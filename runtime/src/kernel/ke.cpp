@@ -17,6 +17,7 @@
 #include "objects.h"
 #include "ps.h"
 #include "scheduler.h"
+#include "det.h"
 
 namespace hotd3::kernel::ke {
 
@@ -49,11 +50,16 @@ const Clock::time_point g_boot = Clock::now();
 std::atomic<int64_t> g_paused_total_ns{0}, g_pause_began_ns{0};
 std::atomic<bool> g_clock_paused{false};
 int64_t host_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count(); }
-Clock::time_point guest_now() { return Clock::now() - std::chrono::nanoseconds(paused_ns()); }
+Clock::time_point guest_now() {
+    if (det::g_on) return g_boot + std::chrono::nanoseconds(det::now_ns());
+    return Clock::now() - std::chrono::nanoseconds(paused_ns());
+}
+// Timer deadlines are on this clock (the virtual one in deterministic mode).
+Clock::time_point timer_now() { return det::g_on ? guest_now() : Clock::now(); }
 
 Clock::time_point due_from(s64 due100ns) {
     const s64 rel = due100ns < 0 ? -due100ns : std::max<s64>(0, due100ns - system_time_100ns());
-    return Clock::now() + std::chrono::nanoseconds(rel * 100);
+    return timer_now() + std::chrono::nanoseconds(rel * 100);
 }
 
 void queue_dpc(u32 dpc, u32 arg1, u32 arg2) {
@@ -64,6 +70,60 @@ void queue_dpc(u32 dpc, u32 arg1, u32 arg2) {
     g_cv.notify_all();
 }
 
+void det_arm(Clock::time_point due);
+// Expire due timers: signal them, queue their DPCs, re-arm periodic ones (g_m held).
+void expire_timers(Clock::time_point now) {
+for (auto it = g_timers.begin(); it != g_timers.end();) {
+        if (it->second > now) { ++it; continue; }
+        const u32 t = it->first;
+        signal_object(t, 1);
+        const s32 period = rd<s32>(t + kTimerPeriod);
+        if (const u32 dpc = rd<u32>(t + kTimerDpc); dpc && !rd<u8>(dpc + kDpcInserted)) {
+            const s64 st = system_time_100ns();
+            queue_dpc(dpc, u32(st), u32(st >> 32));
+        }
+        if (period > 0) {
+            it->second = now + std::chrono::milliseconds(period);
+            ++it;
+        } else {
+            wr<u8>(t + kTimerInserted, 0);
+            it = g_timers.erase(it);
+        }
+    }
+
+}
+
+// Deterministic mode: an event at the timer's due time runs the expiry.
+void det_arm(Clock::time_point due) {
+    det::schedule(std::chrono::duration_cast<std::chrono::nanoseconds>(due - g_boot).count(), [] {
+        std::lock_guard lk(g_m);
+        expire_timers(guest_now());
+    });
+}
+
+// Deterministic mode: deliver one queued interrupt or DPC inline on the guest-lock owner's thread.
+bool det_deliver() {
+    u32 irq = 0, dpc = 0;
+    {
+        std::lock_guard lk(g_m);
+        if (!g_irqs.empty()) { irq = g_irqs.front(); g_irqs.pop_front(); g_irq_raised.erase(irq); }
+        else if (!g_dpcs.empty()) { dpc = g_dpcs.front(); g_dpcs.pop_front(); }
+    }
+    if (irq) {
+        if (rd<u8>(irq + 0x10)) ps::call_guest_stdcall(rd<u32>(irq + 0x0), {irq, rd<u32>(irq + 0x4)}, u8(rd<u32>(irq + 0xC)));
+    } else if (dpc) {
+        wr<u8>(dpc + kDpcInserted, 0);
+        ps::call_guest_stdcall(rd<u32>(dpc + kDpcRoutine), {dpc, rd<u32>(dpc + kDpcContext), rd<u32>(dpc + kDpcArg1), rd<u32>(dpc + kDpcArg2)}, 2);
+    }
+    return irq || dpc;
+}
+
+void det_tick_count() {  // KeTickCount, every virtual millisecond
+    static const u32 tick = data_export_addr("KeTickCount");
+    wr<u32>(tick, u32(det::now_ns() / 1'000'000));
+    det::schedule((det::now_ns() / 1'000'000 + 1) * 1'000'000, det_tick_count);
+}
+
 void worker() {
     const u32 tick = data_export_addr("KeTickCount");
     std::unique_lock lk(g_m);
@@ -72,23 +132,7 @@ void worker() {
         wr<u32>(tick, u32(std::chrono::duration_cast<std::chrono::milliseconds>(guest_now() - g_boot).count()));
 
         // Expire timers (not while paused: pause_clock moves them on afterwards).
-        for (auto it = g_clock_paused.load() ? g_timers.end() : g_timers.begin(); it != g_timers.end();) {
-            if (it->second > now) { ++it; continue; }
-            const u32 t = it->first;
-            signal_object(t, 1);
-            const s32 period = rd<s32>(t + kTimerPeriod);
-            if (const u32 dpc = rd<u32>(t + kTimerDpc); dpc && !rd<u8>(dpc + kDpcInserted)) {
-                const s64 st = system_time_100ns();
-                queue_dpc(dpc, u32(st), u32(st >> 32));
-            }
-            if (period > 0) {
-                it->second = now + std::chrono::milliseconds(period);
-                ++it;
-            } else {
-                wr<u8>(t + kTimerInserted, 0);
-                it = g_timers.erase(it);
-            }
-        }
+        if (!g_clock_paused.load()) expire_timers(now);
 
         // Deliver interrupts, then DPCs, under the guest lock.
         while (!g_irqs.empty() || !g_dpcs.empty()) {
@@ -182,6 +226,11 @@ void pause_clock(bool paused) {
 }
 
 void start_worker() {
+    if (det::g_on) {  // no worker: timers, interrupts and DPCs run from det events (above)
+        det::set_deliver_hook(det_deliver);
+        det_tick_count();
+        return;
+    }
     static std::once_flag once;
     std::call_once(once, [] { std::thread(worker).detach(); });
 }
@@ -222,6 +271,7 @@ KEXPORT(KeQueryPerformanceCounter) {
 KEXPORT(KeQueryPerformanceFrequency) { c.edx = 0; return u32(kAcpiFrequency); }
 
 KEXPORT(KeStallExecutionProcessor) {
+    if (det::g_on) { det::stall(s64(a[0]) * 1000); return 0; }
     const auto until = Clock::now() + std::chrono::microseconds(a[0]);
     while (Clock::now() < until) {}
     return 0;
@@ -272,6 +322,7 @@ static u32 set_timer(u32 timer, s64 due, s32 period, u32 dpc) {
     wr<u8>(timer + kTimerInserted, 1);
     wr<s64>(timer + kTimerDue, due);
     g_timers[timer] = due_from(due);
+    if (det::g_on) det_arm(g_timers[timer]);
     g_cv.notify_all();
     return was;
 }

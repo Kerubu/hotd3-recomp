@@ -1,0 +1,132 @@
+#include "det.h"
+
+#include <algorithm>
+#include <chrono>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <thread>
+#include <unordered_map>
+
+#include "hotd3/memory.h"
+#include "hotd3/recomp.h"
+#include "platform.h"
+#include "scheduler.h"
+
+namespace hotd3::det {
+
+bool g_on = false;
+uint64_t g_ticks = 0;
+uint64_t g_next = UINT64_MAX;
+
+namespace {
+// Virtual time = ticks * ns-per-tick + idle jumps. HOTD3_DET_NS_PER_TICK overrides.
+int64_t g_ns_per_tick = 20;
+int64_t g_jump_ns = 0;
+constexpr uint64_t kCheckTicks = 512;  // how often a running thread looks at the clock
+
+using Key = std::pair<int64_t, uint64_t>;  // (time, id): same-time events in scheduling order
+std::map<Key, std::function<void()>> g_events;
+std::unordered_map<uint64_t, int64_t> g_event_time;
+uint64_t g_next_id = 1;
+
+bool (*g_deliver)() = nullptr;
+bool (*g_gate)() = nullptr;
+void (*g_post)() = nullptr;
+thread_local bool t_in_service = false;
+
+const auto g_wall0 = std::chrono::steady_clock::now();
+int64_t wall_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - g_wall0).count(); }
+
+// Keep virtual time from running ahead of the wall clock (by more than a little).
+void pace(int64_t target) {
+    for (;;) {
+        const int64_t ahead = target - wall_ns();
+        if (ahead <= 2'000'000) return;
+        platform::sleep_for(std::chrono::nanoseconds(std::min<int64_t>(ahead - 1'000'000, 5'000'000)));
+    }
+}
+void wait_gate() {
+    if (!g_gate) return;
+    while (!g_gate()) platform::sleep_for(std::chrono::milliseconds(1));
+}
+}  // namespace
+
+void init() {
+    const char* e = std::getenv("HOTD3_DETERMINISTIC");
+    g_on = e && std::atoi(e) != 0;
+    if (const char* n = std::getenv("HOTD3_DET_NS_PER_TICK")) g_ns_per_tick = std::max(1, std::atoi(n));
+    if (g_on) {
+        g_next = kCheckTicks;
+        std::fprintf(stderr, "[det] deterministic mode on (%lld ns per back-edge)\n", (long long)g_ns_per_tick);
+    }
+}
+
+int64_t now_ns() { return int64_t(g_ticks) * g_ns_per_tick + g_jump_ns; }
+
+uint64_t schedule(int64_t at, std::function<void()> fn) {
+    const uint64_t id = g_next_id++;
+    g_events.emplace(Key{at, id}, std::move(fn));
+    g_event_time[id] = at;
+    return id;
+}
+
+void cancel(uint64_t id) {
+    auto it = g_event_time.find(id);
+    if (it == g_event_time.end()) return;
+    g_events.erase(Key{it->second, id});
+    g_event_time.erase(it);
+}
+
+int64_t next_event() { return g_events.empty() ? INT64_MAX : g_events.begin()->first.first; }
+bool in_service() { return t_in_service; }
+void set_deliver_hook(bool (*hook)()) { g_deliver = hook; }
+void set_gate(bool (*ready)()) { g_gate = ready; }
+void set_post_hook(void (*hook)()) { g_post = hook; }
+
+void service(bool deliver) {
+    if (t_in_service) return;
+    t_in_service = true;
+    const int64_t now = now_ns();
+    pace(now);
+    while (!g_events.empty() && g_events.begin()->first.first <= now) {
+        auto it = g_events.begin();
+        auto fn = std::move(it->second);
+        g_event_time.erase(it->first.second);
+        g_events.erase(it);
+        fn();
+    }
+    if (deliver && g_deliver)
+        while (g_deliver()) {}
+    if (g_post) g_post();
+    t_in_service = false;
+}
+
+void idle_step() {
+    const int64_t at = next_event();
+    if (at == INT64_MAX) {  // nothing will ever happen: a deadlock (or every thread exited)
+        platform::sleep_for(std::chrono::milliseconds(10));
+        return;
+    }
+    if (at > now_ns()) g_jump_ns += at - now_ns();
+    service(true);
+}
+
+void stall(int64_t ns) {
+    g_jump_ns += std::max<int64_t>(0, ns);
+    service(false);
+}
+
+void tick(Cpu& c) {
+    g_next = g_ticks + kCheckTicks;
+    if (t_in_service) return;
+    wait_gate();
+    // Interrupts and DPCs only at IRQL < DISPATCH_LEVEL (fs:[0x24]); device events always
+    // (the USB driver spins at raised IRQL waiting for the next USB frame).
+    const bool raised = c.fs_base && rd<uint8_t>(c.fs_base + 0x24) >= 2;
+    service(!raised);
+    if (!raised) sched::det_tick();
+}
+
+}  // namespace hotd3::det

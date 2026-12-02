@@ -15,6 +15,7 @@
 #include "mm.h"
 #include "objects.h"
 #include "scheduler.h"
+#include "det.h"
 
 namespace hotd3::kernel::ps {
 
@@ -42,6 +43,8 @@ struct GuestThread {
     std::atomic<int> priority{8};
     int increment = 0;
     int cs_held = 0;  // critical sections currently owned (a suspension waits for 0)
+    void* det = nullptr;      // deterministic mode: the scheduler's handle (sched::det_*)
+    bool det_parked = false;  // deterministic mode: parked while suspended (NtResumeThread readies it)
 };
 
 thread_local GuestThread* t_self = nullptr;
@@ -89,6 +92,7 @@ GuestThread& create_thread(u32 stack_size, u32 tls_size, u32 start, u32 context,
     t.context = context;
     t.system_routine = system_routine;
     t.suspend_count = suspended ? 1 : 0;
+    if (det::g_on) t.det = sched::det_new_thread(&t.priority);
     ++g_live;
     return t;
 }
@@ -104,6 +108,7 @@ void thread_main(GuestThread* t) {
     t_self = t;
     sched::set_priority_source(&t->priority);
     sched::set_thread_tag(t->kthread);
+    if (t->det) sched::det_attach(t->det);
     sched::gil_acquire();  // parks here while created suspended (acquire hook)
     _mm_setcsr(0x1F80);  // host MXCSR = guest reset value
 
@@ -132,7 +137,8 @@ void thread_main(GuestThread* t) {
 
     wr<u32>(t->kthread + kExitStatus, status);  // (before the object is signalled: GetExitCodeThread)
     signal_object(t->kthread, 1);
-    sched::gil_release();
+    if (det::g_on) sched::det_exit();
+    else sched::gil_release();
     std::lock_guard lk(g_threads_m);
     --g_live;
     g_threads_cv.notify_all();
@@ -156,6 +162,13 @@ void park_if_suspended() {
     in_park = true;
     if (g_trace_threads && t->suspend_count > 0) std::fprintf(stderr, "[thr] %u parks (count %d)\n", t->id, t->suspend_count);
     struct Reset { ~Reset() { in_park = false; } } reset;
+    if (det::g_on) {  // (no pause menu in deterministic mode)
+        while (t->suspend_count > 0) {
+            t->det_parked = true;
+            sched::det_block();  // NtResumeThread makes it ready again
+        }
+        return;
+    }
     std::unique_lock lk(g_threads_m);
     while (t->suspend_count > 0 || g_paused.load()) {
         lk.unlock();
@@ -256,6 +269,10 @@ KEXPORT(NtResumeThread) {
     // A resumed thread that outranks us runs right away on the real kernel. CRI
     // relies on it: it boosts a new thread, resumes it and suspends it again, which
     // must not catch the thread halfway through XAPI's startup (holding its lock).
+    if (resumed && t->det_parked) {
+        t->det_parked = false;
+        sched::det_ready(t->det);
+    }
     if (resumed && t != t_self) sched::preempt_for(t->priority.load());
     return STATUS_SUCCESS;
 }
@@ -291,6 +308,10 @@ KEXPORT(KeDelayExecutionThread) {
     if (current_caller3() == 0x0007B020u)  // (the main thread waiting for its loads: see objects.cpp)
         g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000, std::memory_order_relaxed);
     if (fast_media && current_caller3() == 0x0011C9ABu && wait > 10000) wait = 10000;
+    if (det::g_on) {  // a wait on nothing, on the virtual clock
+        wait_for_objects({}, false, s64(-wait));
+        return STATUS_SUCCESS;
+    }
     sched::Unlocked unlocked;
     const auto t0 = std::chrono::steady_clock::now();
     platform::sleep_for(std::chrono::nanoseconds(wait * 100));

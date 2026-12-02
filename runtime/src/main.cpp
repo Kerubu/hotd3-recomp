@@ -45,6 +45,7 @@
 #include "privacy.h"
 #include "launcher.h"
 #include "netplay.h"
+#include "det.h"
 #include "loader.h"
 #include "settings.h"
 #include "mmio.h"
@@ -154,6 +155,7 @@ int main(int argc, char** argv) {
     hwwatch::init();  // HOTD3_HW_WATCH (dev): before any guest thread exists
     kernel::init();
     mmio::install();
+    det::init();
     io::ohci::init();
     io::baseboard::init();
     io::mediaboard::init();

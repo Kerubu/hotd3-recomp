@@ -21,6 +21,7 @@
 
 #include "hotd3/recomp.h"
 #include "hotd3/memory.h"
+#include "det.h"
 
 namespace hotd3 {
 
@@ -174,13 +175,17 @@ static void acquire_raw(bool front = false) {
     note_owner();
 }
 
+static bool det_acquire();
+static void det_run_hook();
 void gil_acquire() {
+    if (det::g_on && det_acquire()) return;
     acquire_raw();
     if (g_hook) g_hook();
 }
 
 // Hand the lock to a higher-priority waiter and get it back ahead of our equals.
 void yield_preempted() {
+    if (det::g_on) { det_check_preempt(); return; }
     gil_release();
     acquire_raw(true);
     if (g_hook) g_hook();
@@ -257,6 +262,7 @@ void start_sampler() {
     static std::once_flag once;
     std::call_once(once, [] {
         if (std::getenv("HOTD3_SAMPLE") && !std::strcmp(std::getenv("HOTD3_SAMPLE"), "0")) return;
+        if (det::g_on) return;
         std::thread([] {
             for (;;) {
                 platform::sleep_for(std::chrono::milliseconds(1));  // (sleep_for below 1 ms spins on MinGW)
@@ -344,6 +350,7 @@ void take_max_hold(uint64_t& ns, int& priority) {
 }
 
 void gil_release() {
+    if (det::g_on) return;  // deterministic mode: the lock changes hands only through det_* (below)
 #ifdef _WIN32
     void* wake_after = nullptr;
 #endif
@@ -406,6 +413,7 @@ void take_handoff_stats(double& avg_us, double& max_us, unsigned long long& coun
 void start_preemption() {
     static std::once_flag once;
     std::call_once(once, [] {
+        if (det::g_on) return;  // no wall-clock time slices (det_tick counts back-edges instead)
         g_fifo = std::getenv("HOTD3_SCHED_FIFO") != nullptr;
         g_trace = std::getenv("HOTD3_TRACE_SCHED") != nullptr;
         // Time slice for round-robin among equal-priority threads: about the Xbox
@@ -434,6 +442,7 @@ void start_preemption() {
 // is a host thread that must first queue for the lock, so wait briefly for that
 // and then hand over.
 void preempt_for(int prio) {
+    if (det::g_on) { det_check_preempt(); return; }
     if (g_fifo || prio <= my_priority()) return;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(5);
     while (g_best_waiting.load(std::memory_order_relaxed) < prio) {
@@ -453,12 +462,164 @@ bool should_yield() {
 }
 
 void yield_to_equals() {
+    if (det::g_on) { det_yield(); return; }
     if (preempted()) {
         yield_preempted();
     } else if (should_yield()) {
         gil_release();
         gil_acquire();
     }
+}
+
+
+// ================================================================ deterministic mode
+// The lock is handed over only by its owner, at points fixed by guest progress: blocking (det_block),
+// yielding, a time slice counted in back-edges, or a thread it made ready outranking it. The ready
+// queue order comes from the owner's own actions, so both PCs pick the same thread every time.
+namespace {
+struct DetT {
+    const std::atomic<int>* prio = nullptr;
+    int64_t seq = 0;
+    bool granted = false;
+    std::condition_variable cv;
+    int priority() const { return prio ? prio->load(std::memory_order_relaxed) : kHostPriority; }
+};
+std::mutex g_dm;
+std::vector<DetT*> g_dready;
+DetT* g_drun = nullptr;
+int64_t g_dseq = 0, g_dfront = 0;
+uint64_t g_dslice_start = 0;
+bool g_dpreempt = false;
+thread_local DetT* t_det = nullptr;
+// About the Xbox kernel's ~20 ms quantum at the default 20 ns per back-edge.
+const uint64_t kDetSlice = std::getenv("HOTD3_DET_SLICE") ? std::strtoull(std::getenv("HOTD3_DET_SLICE"), nullptr, 10) : 1'000'000;
+
+size_t det_best() {  // (g_dm held, queue not empty)
+    size_t best = 0;
+    for (size_t i = 1; i < g_dready.size(); ++i) {
+        const int pa = g_dready[i]->priority(), pb = g_dready[best]->priority();
+        if (pa > pb || (pa == pb && g_dready[i]->seq < g_dready[best]->seq)) best = i;
+    }
+    return best;
+}
+int det_best_priority() {  // (g_dm held)
+    int b = INT_MIN;
+    for (const DetT* t : g_dready) b = std::max(b, t->priority());
+    return b;
+}
+
+// The owner gives up the lock (`requeue`: back = 1, front = -1, not at all = 0) and returns once it has
+// it again. With nobody ready, the owner's host thread moves virtual time on itself (idle_step), which
+// may make a thread ready, the owner included.
+void det_switch(DetT* self, int requeue) {
+    std::unique_lock lk(g_dm);
+    if (requeue) {
+        self->seq = requeue < 0 ? --g_dfront : g_dseq++;
+        g_dready.push_back(self);
+    }
+    for (;;) {
+        if (g_dready.empty()) {
+            lk.unlock();
+            det::idle_step();
+            lk.lock();
+            continue;
+        }
+        const size_t i = det_best();
+        DetT* next = g_dready[i];
+        g_dready.erase(g_dready.begin() + std::ptrdiff_t(i));
+        g_dslice_start = det::g_ticks;
+        g_drun = next;
+        if (next == self) return;
+        next->granted = true;
+        next->cv.notify_one();
+        break;
+    }
+    if (!self) return;  // (an exiting thread)
+    self->granted = false;
+    self->cv.wait(lk, [&] { return self->granted; });
+}
+}  // namespace
+
+void* det_new_thread(const std::atomic<int>* prio) {
+    DetT* t = new DetT;  // (lives as long as the thread; a few dozen at most)
+    t->prio = prio;
+    std::lock_guard lk(g_dm);
+    if (!g_drun && g_dready.empty()) {  // the boot thread: nobody owns the lock yet
+        g_drun = t;
+        t->granted = true;
+        return t;
+    }
+    t->seq = g_dseq++;
+    g_dready.push_back(t);
+    if (g_drun && t->priority() > g_drun->priority()) { g_dpreempt = true; det::g_next = det::g_ticks; }
+    return t;
+}
+
+void det_attach(void* h) { t_det = static_cast<DetT*>(h); }
+void* det_self() { return t_det; }
+
+static bool det_acquire() {
+    if (!t_det) {
+        std::fprintf(stderr, "[det] a host thread without a guest thread took the guest lock\n");
+        std::abort();
+    }
+    std::unique_lock lk(g_dm);
+    if (g_drun == t_det) return true;  // (already the owner: a release/acquire pair is a no-op here)
+    t_det->cv.wait(lk, [] { return t_det->granted; });
+    lk.unlock();
+    det_run_hook();
+    return true;
+}
+static void det_run_hook() { if (g_hook) g_hook(); }
+
+void det_block() {
+    det_switch(t_det, 0);
+    det_run_hook();
+}
+
+void det_ready(void* h) {
+    DetT* t = static_cast<DetT*>(h);
+    std::lock_guard lk(g_dm);
+    if (t == g_drun || std::find(g_dready.begin(), g_dready.end(), t) != g_dready.end()) return;
+    t->seq = g_dseq++;
+    g_dready.push_back(t);
+    if (g_drun && t->priority() > g_drun->priority()) { g_dpreempt = true; det::g_next = det::g_ticks; }
+}
+
+void det_exit() { det_switch(nullptr, 0); }
+
+void det_check_preempt() {
+    if (det::in_service() || !t_det) return;
+    bool go;
+    {
+        std::lock_guard lk(g_dm);
+        go = det_best_priority() > t_det->priority();
+        g_dpreempt = false;
+    }
+    if (go) { det_switch(t_det, -1); det_run_hook(); }
+}
+
+void det_yield() {
+    if (det::in_service() || !t_det) return;
+    bool go;
+    {
+        std::lock_guard lk(g_dm);
+        go = det_best_priority() >= t_det->priority();
+    }
+    if (go) { det_switch(t_det, 1); det_run_hook(); }
+}
+
+void det_tick() {
+    if (det::in_service() || !t_det) return;
+    int requeue = 0;
+    {
+        std::lock_guard lk(g_dm);
+        const int best = det_best_priority(), mine = t_det->priority();
+        if (best > mine) requeue = -1;
+        else if (best == mine && det::g_ticks - g_dslice_start >= kDetSlice) requeue = 1;
+        g_dpreempt = false;
+    }
+    if (requeue) { det_switch(t_det, requeue); det_run_hook(); }
 }
 
 }  // namespace sched

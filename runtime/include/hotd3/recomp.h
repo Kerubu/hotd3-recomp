@@ -101,10 +101,18 @@ void yield_point(Cpu& c);
 }  // namespace hotd3
 
 #define HOTD3_UNIMPLEMENTED(c, addr) ::hotd3::unimplemented((c), (addr), __FILE__, __LINE__)
+// Deterministic mode (runtime/src/det.h): every back-edge counts; det::tick runs every few hundred
+// (g_next stays at UINT64_MAX when the mode is off, so the compare never fires).
+namespace hotd3::det {
+extern uint64_t g_ticks, g_next;
+void tick(Cpu& c);
+}
 #define HOTD3_BACKEDGE(c)                                                                  \
     do {                                                                                 \
         if (__builtin_expect(::hotd3::g_yield_request.load(std::memory_order_relaxed), 0)) \
             ::hotd3::yield_point(c);                                                       \
+        if (__builtin_expect(++::hotd3::det::g_ticks >= ::hotd3::det::g_next, 0))          \
+            ::hotd3::det::tick(c);                                                         \
     } while (0)
 
 // Provided by the generated code (or runtime/src/generated_stub.cpp).

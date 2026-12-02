@@ -10,6 +10,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "det.h"
+
 namespace hotd3::kernel {
 
 namespace {
@@ -195,6 +197,8 @@ s64 now_100ns() {
 
 s64 system_time_100ns() {
     using namespace std::chrono;
+    // Deterministic mode: a fixed date (1 Jan 2026) plus virtual time, the same on both PCs.
+    if (det::g_on) return 134116992000000000LL + det::now_ns() / 100;
     const s64 unix_100ns = duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count() / 100;
     return unix_100ns + 116444736000000000LL;
 }

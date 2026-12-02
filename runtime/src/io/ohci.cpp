@@ -22,6 +22,7 @@
 #include "mmio.h"
 #include "scheduler.h"
 #include "hotd3/helpers.h"
+#include "det.h"
 
 namespace hotd3::io::ohci {
 
@@ -352,6 +353,11 @@ void init() {
     for (auto& h : g_hc) h.reset();
     mmio::register_range(0xFED00000, 0x1000, "usb0", read, write, &g_hc[0]);
     mmio::register_range(0xFED08000, 0x1000, "usb1", read, write, &g_hc[1]);
+    if (det::g_on) {  // a USB frame every virtual millisecond
+        struct F { static void at(uint64_t n) { det::schedule(int64_t(n) * 1'000'000, [n] { for (auto& h : g_hc) h.run_frame(); at(n + 1); }); } };
+        F::at(1);
+        return;
+    }
     std::thread([] {
         // The game's USB driver expects a frame every millisecond; a starved controller thread makes
         // its transfers time out, and the clean-up then races the controller (rare crash on Windows).

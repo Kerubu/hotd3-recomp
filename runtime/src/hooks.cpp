@@ -217,6 +217,21 @@ void per_vblank() {
             std::fprintf(stderr, "[watch] vblank %lu %#x: %d -> %d\n", vb, watch[i], last[i], b);
             last[i] = b;
         }
+    // HOTD3_RAM_HASH=N (netplay determinism work): every N vblanks, a hash of guest RAM in the log, per
+    // 4 MiB block, to compare two runs and find the first frame (and region) where they differ.
+    if (static const long hash_every = std::getenv("HOTD3_RAM_HASH") ? std::atol(std::getenv("HOTD3_RAM_HASH")) : 0;
+        hash_every > 0 && vb % static_cast<unsigned long>(hash_every) == 0) {
+        std::string line = "[det] vblank " + std::to_string(vb) + ":";
+        for (uint32_t blk = 0; blk < mem::kRamSize; blk += 4u << 20) {
+            uint64_t h = 1469598103934665603ull;
+            const auto* w = reinterpret_cast<const uint64_t*>(host_ptr(blk));
+            for (size_t i = 0; i < (4u << 20) / 8; ++i) h = (h ^ w[i]) * 1099511628211ull;
+            char b[24];
+            std::snprintf(b, sizeof b, " %08x", uint32_t(h ^ (h >> 32)));
+            line += b;
+        }
+        std::fprintf(stderr, "%s\n", line.c_str());
+    }
     // HOTD3_RAM_DUMP=N,N,...: save guest RAM (first HOTD3_RAM_DUMP_MB MiB, default 16) at those
     // vblanks to work/ramdump/N.bin (dev: diff two dumps to find a variable).
     static const char* dump = std::getenv("HOTD3_RAM_DUMP");

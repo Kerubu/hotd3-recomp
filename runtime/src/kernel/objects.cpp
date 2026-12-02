@@ -13,6 +13,7 @@
 #include "mm.h"
 #include "ps.h"
 #include "scheduler.h"
+#include "det.h"
 
 namespace hotd3::kernel {
 
@@ -40,7 +41,9 @@ std::mutex& kmutex() { return g_kmutex; }
 // and a changed generation satisfies them.
 std::unordered_map<u32, u64> g_pulse_gen;
 std::unordered_map<u32, int> g_blocked;  // threads currently blocked on each object
+static void det_rescan();
 void notify_waiters() {
+    if (det::g_on) { det_rescan(); return; }
 #ifdef _WIN32
     void* wake[64];
     size_t n = 0;
@@ -138,8 +141,101 @@ static void note_signal(u32 obj) {
     g_last_signal[obj] = LastSignal{t, t ? current_caller() : 0};
 }
 
+// ---- deterministic mode: blocked threads are released by whoever signals, in the order they blocked
+namespace {
+struct DetWaiter {
+    std::vector<u32> objs;
+    bool wait_all = false;
+    std::vector<u64> gen0;
+    u32 me = 0;
+    std::optional<u32> result;
+    void* thread = nullptr;
+    uint64_t timer = 0;
+};
+std::vector<DetWaiter*> g_det_waiters;  // under g_kmutex, in blocking order
+
+std::optional<u32> det_try(DetWaiter& w) {  // (g_kmutex held)
+    if (w.wait_all) {
+        if (w.objs.empty()) return std::nullopt;
+        for (u32 o : w.objs)
+            if (!is_signaled(o, w.me)) return std::nullopt;
+        for (u32 o : w.objs) satisfy(o, w.me);
+        return STATUS_SUCCESS;
+    }
+    for (size_t i = 0; i < w.objs.size(); ++i)
+        if (is_signaled(w.objs[i], w.me)) {
+            satisfy(w.objs[i], w.me);
+            return u32(i);
+        }
+    for (size_t i = 0; i < w.objs.size(); ++i)
+        if (g_pulse_gen[w.objs[i]] != w.gen0[i]) return u32(i);
+    return std::nullopt;
+}
+void det_release(DetWaiter* w, u32 result) {  // (g_kmutex held)
+    w->result = result;
+    std::erase(g_det_waiters, w);
+    for (u32 o : w->objs) if (--g_blocked[o] <= 0) g_blocked.erase(o);
+    if (w->timer) det::cancel(w->timer);
+    sched::det_ready(w->thread);
+}
+}  // namespace
+
+static void det_rescan() {
+    bool any = false;
+    {
+        std::lock_guard lk(g_kmutex);
+        for (size_t i = 0; i < g_det_waiters.size();) {
+            DetWaiter* w = g_det_waiters[i];
+            if (auto r = det_try(*w)) { det_release(w, *r); any = true; }
+            else ++i;
+        }
+    }
+    if (any) sched::det_check_preempt();
+}
+
+static u32 det_wait(const std::vector<u32>& objs, bool wait_all, std::optional<s64> timeout, std::unique_lock<std::mutex>& lk) {
+    DetWaiter w;
+    w.objs = objs;
+    w.wait_all = wait_all;
+    w.me = ps::current_kthread();
+    w.thread = sched::det_self();
+    for (u32 o : objs) { w.gen0.push_back(g_pulse_gen[o]); ++g_blocked[o]; }
+    if (timeout) {
+        s64 rel = *timeout < 0 ? -*timeout : *timeout - system_time_100ns();
+        if (rel < 0) rel = 0;
+        DetWaiter* pw = &w;
+        w.timer = det::schedule(det::now_ns() + rel * 100, [pw] {
+            std::lock_guard l(g_kmutex);
+            pw->timer = 0;
+            if (!pw->result) det_release(pw, STATUS_TIMEOUT);
+        });
+    }
+    g_det_waiters.push_back(&w);
+    lk.unlock();
+    sched::det_block();
+    lk.lock();
+    return *w.result;
+}
+
 u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<s64> timeout) {
     using namespace std::chrono;
+    if (det::g_on) {
+        std::unique_lock lk(g_kmutex);
+        DetWaiter probe;
+        probe.objs = objs;
+        probe.wait_all = wait_all;
+        probe.me = ps::current_kthread();
+        probe.gen0.resize(objs.size());
+        for (size_t i = 0; i < objs.size(); ++i) probe.gen0[i] = g_pulse_gen[objs[i]];
+        if (auto r = det_try(probe)) return *r;
+        if (timeout && (*timeout < 0 ? -*timeout : *timeout - system_time_100ns()) <= 0) {
+            lk.unlock();
+            sched::yield_to_equals();
+            return STATUS_TIMEOUT;
+        }
+        const u32 r = det_wait(objs, wait_all, timeout, lk);
+        return r;
+    }
     const u32 me = ps::current_kthread();
     std::optional<steady_clock::time_point> deadline;
     if (timeout) {

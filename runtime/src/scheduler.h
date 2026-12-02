@@ -69,6 +69,25 @@ uint64_t take_total_hold();
 // (yield_point), and the acquire hook parks it (kernel::ps::pause_threads).
 extern std::atomic<bool> g_pause_request;
 
+// Deterministic mode (det.h): the lock changes hands only through these, at points fixed by guest progress.
+// Each guest thread gets a handle from its creator (det_new_thread, made ready at once) and attaches it on
+// its own host thread before gil_acquire (which then waits for its turn).
+void* det_new_thread(const std::atomic<int>* priority);
+void det_attach(void* handle);
+void* det_self();
+// The owner blocks: hands the lock over (or runs virtual time on until someone is ready) and returns once
+// another thread made it ready (det_ready) and its turn came.
+void det_block();
+void det_ready(void* handle);
+// The owner's thread ends: hand the lock over for good.
+void det_exit();
+// Pending preemption: hand over if a ready thread outranks the owner.
+void det_check_preempt();
+// Sleep(0): hand over to a ready thread of equal or higher priority.
+void det_yield();
+// From det::tick: preemption or the end of a time slice.
+void det_tick();
+
 // RAII: release the guest lock around a blocking host operation.
 struct Unlocked {
     Unlocked() { gil_release(); }
