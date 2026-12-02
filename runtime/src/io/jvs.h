@@ -21,6 +21,9 @@ struct CabinetState {
 
 // Where gun 0/1 is aimed, in 640x480 screen pixels.
 void aim_point(int gun, float& x, float& y);
+// Netplay: when each player last pressed start / reloaded, from the controls both games get (SDL ns).
+Uint64 net_start_ns(int p);
+Uint64 net_reload_ns(int p);
 // Widescreen shooting: how far (game pixels) a gun may aim beyond each side of the 4:3 screen -- the
 // widescreen side areas (0 without widescreen, or with HOTD3_WIDE_AIM=0). The aim point (aim_point)
 // keeps the real place; the game is told about it through a hook (hooks.cpp, wide_aim).

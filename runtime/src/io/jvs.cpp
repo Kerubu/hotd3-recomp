@@ -347,6 +347,12 @@ static PadFrame det_local(int p) {
     return f;
 }
 
+// Netplay: each player's start and reload presses as both games get them (the crosshair shows for a person
+// playing: as Player 2 this PC's own presses came in as Player 1's, so Player 2 was never seen as a person).
+static std::atomic<Uint64> g_net_start_ns[2]{0, 0}, g_net_reload_ns[2]{0, 0};
+Uint64 net_start_ns(int p) { return g_net_start_ns[p & 1].load(); }
+Uint64 net_reload_ns(int p) { return g_net_reload_ns[p & 1].load(); }
+
 void det_latch(uint64_t frame) {
     PadFrame f[2];
     {
@@ -363,6 +369,16 @@ void det_latch(uint64_t frame) {
             f[1].bits = uint8_t((f[1].bits & ~(kPadTest | kPadService)) | cab);
         }
         netplay::sync_frame(frame, f);  // (waits for the other player's)
+    }
+    if (netplay::sync_active()) {
+        static bool was_off[2] = {false, false};
+        const Uint64 now = SDL_GetTicksNS();
+        for (int p = 0; p < 2; ++p) {
+            if (f[p].bits & kPadStart) g_net_start_ns[p] = now;
+            const bool off = f[p].bits & kPadOffscreen;
+            if (off && !was_off[p]) g_net_reload_ns[p] = now;
+            was_off[p] = off;
+        }
     }
     static const bool padlog = std::getenv("HOTD3_PAD_LOG") != nullptr;
     if (padlog && frame < 400)

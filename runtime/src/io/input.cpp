@@ -1092,8 +1092,8 @@ double take_loop_gap_ms() {
     return ms;
 }
 
-Uint64 last_start_ns(int p) { return g_start_seen_ns[p & 1]; }
-Uint64 last_reload_ns(int p) { return g_reload_seen_ns[p & 1]; }
+Uint64 last_start_ns(int p) { return netplay::sync_active() ? net_start_ns(p) : g_start_seen_ns[p & 1]; }
+Uint64 last_reload_ns(int p) { return netplay::sync_active() ? net_reload_ns(p) : g_reload_seen_ns[p & 1]; }
 
 bool offscreen_reload_area(int p) {
     static const bool on = [] { const char* e = std::getenv("HOTD3_CHEAT_OFFSCREEN_RELOAD"); return e && !std::strcmp(e, "1"); }();
