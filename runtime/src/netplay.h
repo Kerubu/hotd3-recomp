@@ -35,6 +35,7 @@ struct Lobby {
     uint8_t initial_life = 3, max_life = 5;  // 1..9 (initial at most max)
     uint8_t violence = 1;       // 0 GRATUITOUS, 1 MEDIUM, 2 MILD
     uint8_t blood = 1;          // 0 RED, 1 GREEN, 2 BLUE, 3 DARK, 4 LIGHT, 5 ORANGE, 6 PURPLE, 7 YELLOW
+    uint8_t advertise = 1;      // ADVERTISE SOUND: 0 OFF, 1 ON
     uint8_t host_ready = 0, guest_ready = 0;
     uint8_t starting = 0;       // the host pressed Start with both ready
     // Fixed by the host at START (the game must see the same on both PCs):

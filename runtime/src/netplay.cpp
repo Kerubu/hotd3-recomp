@@ -52,7 +52,7 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 6;
+constexpr uint8_t kProto = 7;
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
                     kSyncIn, kSyncAuth, kSyncHash };
 
@@ -84,14 +84,15 @@ bool same_settings(const Lobby& a, const Lobby& b) {
     return a.host_slot == b.host_slot && a.buffer == b.buffer && a.delay_auto == b.delay_auto &&
            a.delay_frames == b.delay_frames && a.cheats == b.cheats && a.quality == b.quality &&
            a.synced_pause == b.synced_pause && a.difficulty == b.difficulty && a.initial_life == b.initial_life &&
-           a.max_life == b.max_life && a.violence == b.violence && a.blood == b.blood;
+           a.max_life == b.max_life && a.violence == b.violence && a.blood == b.blood &&
+           a.advertise == b.advertise;
 }
 void copy_settings(Lobby& to, const Lobby& from) {
     to.host_slot = from.host_slot; to.buffer = from.buffer; to.delay_auto = from.delay_auto;
     to.delay_frames = from.delay_frames; to.cheats = from.cheats; to.quality = from.quality;
     to.synced_pause = from.synced_pause;
     to.difficulty = from.difficulty; to.initial_life = from.initial_life; to.max_life = from.max_life;
-    to.violence = from.violence; to.blood = from.blood;
+    to.violence = from.violence; to.blood = from.blood; to.advertise = from.advertise;
 }
 
 struct Buf {
@@ -128,7 +129,7 @@ void put_lobby(Buf& b, const Lobby& l) {
     b.u8(l.cheats); b.u8(l.quality); b.u8(l.host_ready); b.u8(l.guest_ready); b.u8(l.starting);
     b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
     b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute); b.u8(l.synced_pause);
-    b.u8(l.difficulty); b.u8(l.initial_life); b.u8(l.max_life); b.u8(l.violence); b.u8(l.blood);
+    b.u8(l.difficulty); b.u8(l.initial_life); b.u8(l.max_life); b.u8(l.violence); b.u8(l.blood); b.u8(l.advertise);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
@@ -144,6 +145,7 @@ Lobby get_lobby(Reader& r) {
     l.max_life = std::clamp<uint8_t>(r.u8(), l.initial_life, 9);
     l.violence = std::min<uint8_t>(r.u8(), 2);
     l.blood = std::min<uint8_t>(r.u8(), 7);
+    l.advertise = std::min<uint8_t>(r.u8(), 1);
     return l;
 }
 
@@ -679,6 +681,29 @@ void adapt_stream(Clock::time_point now) {
 }
 }  // namespace
 
+// The netplay lobby's Game Assignments are kept apart from the single-player ones (the test menu's,
+// in the EEPROM): in the settings file as netplay_game_assign = "difficulty,initial life,max life,
+// violence,blood,advertise sound". Only the host's count (the guest gets them in the lobby).
+static void load_game_assignments(Lobby& l) {
+    unsigned v[6] = {2, 3, 5, 1, 1, 1};  // the game's defaults: NORMAL, 3, 5, MEDIUM, GREEN, ON
+    const std::string s = settings::get("netplay_game_assign");
+    if (!s.empty()) std::sscanf(s.c_str(), "%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+    l.difficulty = uint8_t(std::min(v[0], 4u));
+    l.initial_life = uint8_t(std::clamp(v[1], 1u, 9u));
+    l.max_life = uint8_t(std::clamp(v[2], unsigned(l.initial_life), 9u));
+    l.violence = uint8_t(std::min(v[3], 2u));
+    l.blood = uint8_t(std::min(v[4], 7u));
+    l.advertise = uint8_t(std::min(v[5], 1u));
+}
+
+static void save_game_assignments(const Lobby& l) {
+    char s[48];
+    std::snprintf(s, sizeof s, "%u,%u,%u,%u,%u,%u", l.difficulty, l.initial_life, l.max_life, l.violence, l.blood, l.advertise);
+    if (settings::get("netplay_game_assign") == s) return;
+    settings::set("netplay_game_assign", s);
+    settings::save();
+}
+
 bool host(const std::string& name, uint16_t port, std::string& err) {
     disconnect();
     if (!open_socket(port, err)) return false;
@@ -688,12 +713,7 @@ bool host(const std::string& name, uint16_t port, std::string& err) {
         g_st.state = State::Hosting;
         g_st.is_host = true;
         g_st.my_name = name.empty() ? "Host" : name;
-        {
-            int ga[5];
-            io::baseboard::saved_game_assignments(ga);
-            g_st.lobby.difficulty = uint8_t(ga[0]); g_st.lobby.initial_life = uint8_t(ga[1]); g_st.lobby.max_life = uint8_t(ga[2]);
-            g_st.lobby.violence = uint8_t(ga[3]); g_st.lobby.blood = uint8_t(ga[4]);
-        }
+        load_game_assignments(g_st.lobby);
         g_st.message = "Waiting for the other player on port " + std::to_string(port);
     }
     start_thread();
@@ -767,6 +787,7 @@ void change_settings(const Lobby& want) {
     if (same_settings(want, l)) return;
     if (g_st.is_host) {
         copy_settings(l, want);
+        save_game_assignments(l);  // (the host's own netplay ones, for next time)
         l.host_ready = l.guest_ready = 0;
         ++l.settings_seq;
         ++l.seq;
@@ -1228,7 +1249,7 @@ void force_game_settings() {
     platform::set_env("HOTD3_COIN_CHUTE", "common");
     platform::set_env("HOTD3_TEST_MODE", "");
     const std::string ga = std::to_string(l.difficulty) + "," + std::to_string(l.initial_life) + "," + std::to_string(l.max_life) + "," +
-                           std::to_string(l.violence) + "," + std::to_string(l.blood);
+                           std::to_string(l.violence) + "," + std::to_string(l.blood) + "," + std::to_string(l.advertise);
     platform::set_env("HOTD3_GAME_ASSIGN", ga.c_str());
 }
 
@@ -1403,9 +1424,9 @@ void return_to_lobby() {
     // Both PCs reach the logo screen on the same frame and come back on their own: the host hosts
     // again (its lobby settings kept), the guest joins it again.
     const Lobby l = g_game_lobby;
-    char lobby[96];
-    std::snprintf(lobby, sizeof lobby, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames,
-                  l.cheats, l.quality, l.synced_pause, l.difficulty, l.initial_life, l.max_life, l.violence, l.blood);
+    char lobby[112];
+    std::snprintf(lobby, sizeof lobby, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames,
+                  l.cheats, l.quality, l.synced_pause, l.difficulty, l.initial_life, l.max_life, l.violence, l.blood, l.advertise);
     platform::set_env("HOTD3_NETPLAY_LOBBY", lobby);
     platform::unset_env("HOTD3_GAME_ASSIGN");  // (the next game sets it again; a single-player game must not get it)
     platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
@@ -1421,9 +1442,9 @@ void apply_resumed_lobby() {
     const char* e = std::getenv("HOTD3_NETPLAY_LOBBY");
     if (!e) return;
     Lobby want = status().lobby;
-    unsigned v[12] = {0, 0, 1, 2, 0, 0, 1, want.difficulty, want.initial_life, want.max_life, want.violence, want.blood};
-    if (std::sscanf(e, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9],
-                    &v[10], &v[11]) < 6) return;
+    unsigned v[13] = {0, 0, 1, 2, 0, 0, 1, want.difficulty, want.initial_life, want.max_life, want.violence, want.blood, want.advertise};
+    if (std::sscanf(e, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9],
+                    &v[10], &v[11], &v[12]) < 6) return;
     want.host_slot = uint8_t(v[0] & 1);
     want.buffer = Buffer(v[1] & 1);
     want.delay_auto = uint8_t(v[2] & 1);
@@ -1436,6 +1457,7 @@ void apply_resumed_lobby() {
     want.max_life = uint8_t(std::clamp(v[9], unsigned(want.initial_life), 9u));
     want.violence = uint8_t(std::min(v[10], 2u));
     want.blood = uint8_t(std::min(v[11], 7u));
+    want.advertise = uint8_t(std::min(v[12], 1u));
     change_settings(want);
     platform::unset_env("HOTD3_NETPLAY_LOBBY");
 }

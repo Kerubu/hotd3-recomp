@@ -14,8 +14,5 @@ void init();  // loads EEPROM dumps, attaches both functions to USB0
 bool reset_gun_adjustment();
 // The region "From your system" picks on this PC: "japan", "usa" or "export".
 const char* system_region();
-// The GAME ASSIGNMENTS this PC's game last saved (work/hdd), as HOTD3_GAME_ASSIGN takes them: difficulty 0-4,
-// initial life, max life (1-9), violence 0-2, blood colour 0-7. The game's defaults if it never saved any.
-void saved_game_assignments(int out[5]);
 
 }  // namespace hotd3::io::baseboard
