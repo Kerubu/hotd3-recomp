@@ -715,7 +715,10 @@ void lobby_screen(float ui) {
     ImGui::SameLine();
     ImGui::TextColored(kMuted, "  %s %s  |  ping %s", st.is_host ? "hosting for" : "connected to", st.peer_name.c_str(),
                        st.ping_ms < 0 ? "..." : (std::to_string(st.ping_ms) + " ms").c_str());
-    ImGui::TextColored(kMuted, "Both players see the same lobby: a change on either side shows on both, and clears both Ready marks.");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kMuted, "Both players see the same lobby. The host sets the input buffer, delay and cheats; either player can "
+                               "swap sides. A change clears both Ready marks.");
+    ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, 6 * ui));
 
     const float footer = ImGui::GetFrameHeight() * 1.6f + ImGui::GetStyle().ItemSpacing.y * 3;
@@ -756,7 +759,10 @@ void lobby_screen(float ui) {
     }
 
     // Input buffer: how the two players' inputs are timed.
-    ImGui::SeparatorText("Input buffer");
+    // The input buffer, delay and cheats are the host's to set (shown to the other player as set).
+    const bool host_only = !st.is_host;
+    ImGui::SeparatorText(host_only ? "Input buffer (set by the host)" : "Input buffer");
+    ImGui::BeginDisabled(host_only);
     {
         static const char* const kNames[2] = {"Fair Input Delay", "Host Input Authority"};
         static const char* const kHelp[2] = {
@@ -778,7 +784,7 @@ void lobby_screen(float ui) {
         }
     }
 
-    ImGui::SeparatorText("Input delay");
+    ImGui::SeparatorText(host_only ? "Input delay (set by the host)" : "Input delay");
     {
         bool aut = l.delay_auto;
         if (ImGui::Checkbox("Automatic (from the ping)", &aut)) {
@@ -800,7 +806,7 @@ void lobby_screen(float ui) {
         ImGui::TextColored(kMuted, "In use: %d frame%s (%.0f ms)", d, d == 1 ? "" : "s", d * 16.6667);
     }
 
-    ImGui::SeparatorText("Cheats (the same for both players)");
+    ImGui::SeparatorText(host_only ? "Cheats (the same for both players, set by the host)" : "Cheats (the same for both players)");
     {
         struct C { uint8_t bit; const char* name; };
         static const C kCheats[] = {{np::kCheatAmmo, "Infinite ammo"}, {np::kCheatLives, "Infinite lives"},
@@ -816,6 +822,7 @@ void lobby_screen(float ui) {
             }
         }
     }
+    ImGui::EndDisabled();  // (host only)
     ImGui::EndDisabled();
     if (l.starting) {
         ImGui::Dummy(ImVec2(0, 8 * ui));

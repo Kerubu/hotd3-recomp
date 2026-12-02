@@ -188,8 +188,11 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
             const Lobby want = get_lobby(r);
             if (!r.ok) return;
             Lobby& l = g_st.lobby;
-            if (!same_settings(want, l)) {
-                copy_settings(l, want);
+            // (The input buffer, delay and cheats are the host's to set: the guest only swaps sides.)
+            Lobby merged = l;
+            merged.host_slot = want.host_slot;
+            if (!same_settings(merged, l)) {
+                copy_settings(l, merged);
                 l.host_ready = l.guest_ready = 0;
                 l.starting = 0;
                 ++l.settings_seq;
