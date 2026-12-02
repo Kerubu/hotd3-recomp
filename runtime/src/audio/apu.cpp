@@ -1170,7 +1170,30 @@ void det_chunk(uint64_t n) {
         }
         aci::tick(kFrame * kFramesPerChunk);
         // (the sound device's queue: drop a chunk rather than let latency build up)
-        if (!g_stream || SDL_GetAudioStreamQueued(g_stream) < 48000 * 4 * 150 / 1000) output(buf, kFrame * kFramesPerChunk);
+        const int queued = g_stream ? SDL_GetAudioStreamQueued(g_stream) : 48000 * 4 * 50 / 1000;
+        // While the game runs slower than real time (netplay: loading on the shared clock), the sound comes in
+        // bursts with gaps between them, which crackled: it fades out while the device's queue is nearly empty
+        // and back in once it holds enough again (Harry: "the audio cracks").
+        {
+            static float gain = 1.0f;
+            static bool starving = false;
+            if (queued < 48000 * 4 * 10 / 1000) starving = true;
+            else if (queued > 48000 * 4 * 40 / 1000) starving = false;
+            const float target = starving ? 0.0f : 1.0f;
+            if (static const bool tq = std::getenv("HOTD3_TRACE_AUDIO_QUEUE") != nullptr; tq) {
+                static int k = 0;
+                if (++k % 190 == 0) std::fprintf(stderr, "[apu] queued %.1f ms, gain %.2f\n", queued / (48000.0 * 4 / 1000), gain);
+            }
+            constexpr float kStep = 1.0f / (48000.0f * 0.03f);  // 30 ms ramps
+            const int n = kFrame * kFramesPerChunk;
+            if (gain != target || target < 1.0f)
+                for (int i = 0; i < n; ++i) {
+                    gain = target > gain ? std::min(target, gain + kStep) : std::max(target, gain - kStep);
+                    buf[2 * i] *= gain;
+                    buf[2 * i + 1] *= gain;
+                }
+        }
+        if (!g_stream || queued < 48000 * 4 * 150 / 1000) output(buf, kFrame * kFramesPerChunk);
         det_chunk(n + 1);
     });
 }

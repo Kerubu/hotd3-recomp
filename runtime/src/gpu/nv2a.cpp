@@ -571,9 +571,34 @@ void det_drain() {
 void det_drain_hook() { det_drain(); }
 void det_vblank(u64 n) {  // vblank n at n/60 s of virtual time
     det::schedule(s64(n * 1'000'000'000ull / 60), [n] {
+        // Timing report (every 600 vblanks, netplay or HOTD3_DET_TIMING): where the wall time went -- the
+        // GPU catching up, the other PC's controls, the vblank handler, sleeping to keep pace, and the rest
+        // (the game's own threads); and how far the game fell behind real time.
+        using C = std::chrono::steady_clock;
+        static int64_t drain_ns = 0, latch_ns = 0, tick_ns = 0;
+        static C::time_point since = C::now();
+        auto ns = [](C::time_point a, C::time_point b) { return std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count(); };
+        const auto t0 = C::now();
         det_drain();
+        const auto t1 = C::now();
         io::det_latch(n);  // the controls the game sees this frame (netplay: both players', may wait)
+        const auto t2 = C::now();
         vblank_tick();
+        const auto t3 = C::now();
+        drain_ns += ns(t0, t1); latch_ns += ns(t1, t2); tick_ns += ns(t2, t3);
+        if (n % 600 == 0) {
+            const bool report = std::getenv("HOTD3_DET_TIMING") != nullptr || netplay::sync_active();
+            int64_t sleep_ns = 0, behind_ns = 0;
+            det::take_timing(sleep_ns, behind_ns);
+            const int64_t wall = ns(since, t3);
+            if (report && n)
+                std::fprintf(stderr, "[det] vblanks %llu-%llu: %.1f s; GPU %.0f ms, controls %.0f ms, vblank %.0f ms, pacing sleep %.0f ms, game "
+                             "threads/other %.0f ms; fell behind %.0f ms\n",
+                             (unsigned long long)(n - 600), (unsigned long long)n, double(wall) / 1e9, drain_ns / 1e6, latch_ns / 1e6, tick_ns / 1e6,
+                             sleep_ns / 1e6, (wall - drain_ns - latch_ns - tick_ns - sleep_ns) / 1e6, behind_ns / 1e6);
+            drain_ns = latch_ns = tick_ns = 0;
+            since = t3;
+        }
         det_vblank(n + 1);
     });
 }
