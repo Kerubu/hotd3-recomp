@@ -61,6 +61,12 @@ Buf g_readback;
 Buf g_overlay[kFrames];  // overlay colour strips
 Buf g_overlay_img[kFrames];  // overlay images (custom crosshairs)
 Buf g_shot;              // HOTD3_WINDOW_SHOT readback
+// Netplay stream: the picture scaled down on the GPU inside each present's own submission, read
+// back a present later (nothing waits for it). Two slots, used in turn.
+struct StreamSlot { Img img; Buf buf; u64 value = 0; bool full = false; int w = 0, h = 0; };
+StreamSlot g_stream[2];
+int g_stream_next = 0;
+int g_stream_want_w = 0, g_stream_want_h = 0;
 std::string g_shot_path;  // a capture's window shot, waiting for the next present
 bool g_sc_readable = false;
 
@@ -477,6 +483,32 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
         b.dstOffsets[1] = {int(x + pw), int(y + ph), 1};
         vkCmdBlitImage(cb, src.img, VK_IMAGE_LAYOUT_GENERAL, sc, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
     }
+    StreamSlot* stream = nullptr;
+    if (src.img && g_stream_want_w > 0 && g_stream_want_h > 0) {
+        StreamSlot& st = g_stream[g_stream_next];
+        wait_presenter(st.value);  // (two presents ago: long done)
+        if (st.w != g_stream_want_w || st.h != g_stream_want_h || !st.img.img) {
+            destroy_img(st.img);
+            destroy_buf(st.buf);
+            st.w = g_stream_want_w;
+            st.h = g_stream_want_h;
+            st.img = make_img(st.w, st.h);
+            st.buf = make_buf(size_t(st.w) * size_t(st.h) * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        }
+        barrier(cb, st.img.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageBlit b{};
+        b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        b.srcOffsets[1] = {src.w, src.h, 1};
+        b.dstOffsets[1] = {st.w, st.h, 1};
+        vkCmdBlitImage(cb, src.img, VK_IMAGE_LAYOUT_GENERAL, st.img.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+        barrier(cb, st.img.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        VkBufferImageCopy c{};
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        c.imageExtent = {uint32_t(st.w), uint32_t(st.h), 1};
+        vkCmdCopyImageToBuffer(cb, st.img.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, st.buf.buf, 1, &c);
+        stream = &st;
+        g_stream_next ^= 1;
+    }
     // Overlay (crosshairs, Sinden border): each rectangle copied from a strip of its colour,
     // as many rows at a time as the strip holds.
     if (!overlay.empty()) {
@@ -583,6 +615,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
     VKCHECK(vkEndCommandBuffer(cb));
     const u64 value = ++g_value;
     g_cb_value[f] = value;
+    if (stream) { stream->value = value; stream->full = true; }
     VkSemaphoreSubmitInfo sig[2]{};
     sig[0].sType = sig[1].sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     sig[0].semaphore = g_done_sem[idx];
@@ -676,6 +709,29 @@ bool read_picture(std::vector<uint8_t>& bgra, int& w, int& h) {
     return true;
 }
 
+
+void stream_request(int w, int h) {
+    g_stream_want_w = w;
+    g_stream_want_h = h;
+}
+
+bool stream_take(std::vector<uint8_t>& bgra, int& w, int& h) {
+    // The older recorded slot first (the one the next present records into), if its copy is done.
+    for (int k = 0; k < 2; ++k) {
+        StreamSlot& st = g_stream[(g_stream_next + k) & 1];
+        if (!st.full) continue;
+        uint64_t done = 0;
+        if (vkGetSemaphoreCounterValue(g_dev, dev::vk::presenter_timeline(), &done) != VK_SUCCESS || done < st.value) return false;
+        st.full = false;
+        w = st.w;
+        h = st.h;
+        bgra.resize(size_t(w) * size_t(h) * 4);
+        std::memcpy(bgra.data(), st.buf.map, bgra.size());
+        return true;
+    }
+    return false;
+}
+
 void shutdown() {
     if (!g_active) return;
     queue_idle();
@@ -687,6 +743,7 @@ void shutdown() {
     for (auto& b : g_overlay) destroy_buf(b);
     for (auto& b : g_overlay_img) destroy_buf(b);
     destroy_buf(g_shot);
+    for (auto& st : g_stream) { destroy_img(st.img); destroy_buf(st.buf); }
     g_active = false;
 }
 

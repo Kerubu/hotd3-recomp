@@ -32,6 +32,7 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #include "gpu/nv2a.h"
 #include "io/jvs.h"
 #include "settings.h"
+#include "netplay.h"
 
 namespace hotd3::io::input {
 
@@ -935,6 +936,33 @@ void handle_event(const SDL_Event& e) {
 Uint64 g_reload_seen_ns[2] = {0, 0};  // a player's reload last pressed (SDL ns)
 Uint64 g_start_seen_ns[2] = {0, 0};  // a player's start button last pressed / held (SDL ns)
 
+// Netplay, Fair Input Delay: the host's own controls reach the game as late as the other player's
+// do (the lobby's input delay), so neither side's shots count first.
+struct Delayed { Uint64 at; float x, y; bool st[6]; int pr[6]; };
+void delay_local(Uint64 now, float& x, float& y, bool st[6], int pr[6]) {
+    static std::vector<Delayed> q;
+    static float out_x = 320, out_y = 240;
+    static bool out_st[6] = {};
+    static netplay::Status s0;
+    static Uint64 last_status = 0;
+    if (now - last_status > 500'000'000ull) { s0 = netplay::status(); last_status = now; }  // (the ping changes slowly)
+    const Uint64 delay = Uint64(netplay::input_delay_frames(s0)) * 16'666'667ull;
+    Delayed d{now, x, y, {}, {}};
+    for (int a = 0; a < 6; ++a) { d.st[a] = st[a]; d.pr[a] = pr[a]; pr[a] = 0; }
+    q.push_back(d);
+    size_t k = 0;
+    for (; k < q.size() && q[k].at + delay <= now; ++k) {
+        out_x = q[k].x;
+        out_y = q[k].y;
+        for (int a = 0; a < 6; ++a) { out_st[a] = q[k].st[a]; pr[a] += q[k].pr[a]; }
+    }
+    q.erase(q.begin(), q.begin() + std::ptrdiff_t(k));
+    if (q.size() > 2000) q.erase(q.begin(), q.end() - 2000);
+    x = out_x;
+    y = out_y;
+    for (int a = 0; a < 6; ++a) st[a] = out_st[a];
+}
+
 void update() {
     if (io::scripted()) return;  // scripted test input drives the cabinet
     const Uint64 now = SDL_GetTicksNS();
@@ -989,6 +1017,20 @@ void update() {
             for (const Input& in : p.bind[a]) {
                 st[a] = st[a] || held(p, in);
                 if (in.kind == Input::kMouse && p.raw && in.code < 16) pr[a] += raw_presses[i][in.code];
+            }
+        }
+        // Netplay host: the other player's slot is played from their PC (aim, held buttons, presses);
+        // with Fair Input Delay this side's own controls wait as long as theirs take to arrive.
+        if (netplay::game_role() == netplay::Role::Host) {
+            if (i == netplay::remote_player()) {
+                unsigned held = 0;
+                float rx = p.x, ry = p.y;
+                netplay::remote_input(rx, ry, held, pr);
+                p.x = std::clamp(rx, -io::aim_extent(), 640.0f + io::aim_extent());
+                p.y = std::clamp(ry, 0.0f, 480.0f);
+                for (int a = 0; a < 6; ++a) st[a] = (held >> a) & 1;
+            } else if (netplay::game_lobby().buffer == netplay::Buffer::FairInputDelay) {
+                delay_local(now, p.x, p.y, st, pr);
             }
         }
         // Reload = the shotgun's pump (HOTD3's cabinet gun; the JVS switch Virtua Cop 3 used for

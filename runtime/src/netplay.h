@@ -57,6 +57,36 @@ void start();
 // The input delay in frames the lobby settles on (automatic: half the round trip, rounded up, plus one).
 int input_delay_frames(const Status& s);
 
+// ---- In game (after START: the host runs the game and streams it; the guest watches and plays)
+enum class Role { None, Host, Guest };
+// The launcher closes into the game when the lobby starts: fixes this side's role for the session.
+void begin_game();
+Role game_role();
+int my_player();     // this side's player (0: P1, 1: P2)
+int remote_player(); // the other side's
+Lobby game_lobby();  // the lobby as it was at START
+bool peer_present(); // the other side is still there (heard from in the last few seconds)
+
+// Host: what the guest draws over each picture (its own crosshair is drawn locally from its aim).
+struct FrameMeta {
+    float aim_ext = 0;               // game x runs from -aim_ext to 640 + aim_ext across the picture
+    uint8_t cross_on[2] = {0, 0};    // each player's crosshair shown now
+    float cx[2] = {320, 320}, cy[2] = {240, 240};  // their aim (game pixels)
+};
+// The stream's picture size for the picture's aspect (w x h of the game's own picture).
+void stream_size(int pic_w, int pic_h, int& w, int& h);
+// Host: a new picture (BGRA rows) for the guest. Encoded and sent on its own thread (the newest wins).
+void host_frame(const uint8_t* bgra, int w, int h, const FrameMeta& m);
+// Host: the game's sound as played (48 kHz stereo).
+void host_audio(const int16_t* pcm, int frames);
+// Host: the guest's controls (their player): aim in game pixels, held buttons (bit per action:
+// trigger, reload, pedal, change, start, coin) and presses since the last call. False: none yet.
+bool remote_input(float& x, float& y, unsigned& held, int presses[6]);
+
+// Guest: the viewer window (picture, sound, own crosshair; aim and buttons go to the host) until
+// the session ends. Returns the process exit code.
+int run_viewer();
+
 // This PC's local network addresses (for the host to tell the other player), best first.
 std::string local_addresses();
 

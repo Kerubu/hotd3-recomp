@@ -40,6 +40,7 @@
 #include "scheduler.h"
 #include "hotd3/helpers.h"
 #include "hotd3/memory.h"
+#include "netplay.h"
 
 namespace hotd3::gpu {
 bool crosshair_wanted(int p);  // (below)
@@ -1187,6 +1188,49 @@ std::vector<OverlayRect> overlay_rects(int w, int h, float x, float y, float pw,
     return out;
 }
 
+// Netplay host: the picture for the other player (Vulkan: copied inside the present, read back once
+// done; OpenGL: blitted down and read here), with where the crosshairs are.
+void stream_picture(bool fresh, int sw, int sh) {
+    static std::vector<u8> px;
+    int w = 0, h = 0;
+    bool got = false;
+#ifdef HOTD3_HAVE_VULKAN
+    if (g_vulkan) got = vkp::stream_take(px, w, h);
+    else
+#endif
+    if (fresh && sw > 0 && sh > 0 && g_src_tex) {
+        static GLuint src_fb = 0, dst_fb = 0, dst_tex = 0;
+        static int dw = 0, dh = 0;
+        if (!src_fb) { glCreateFramebuffers(1, &src_fb); glCreateFramebuffers(1, &dst_fb); }
+        if (dw != sw || dh != sh) {
+            if (dst_tex) glDeleteTextures(1, &dst_tex);
+            glCreateTextures(GL_TEXTURE_2D, 1, &dst_tex);
+            glTextureStorage2D(dst_tex, 1, GL_RGBA8, sw, sh);
+            glNamedFramebufferTexture(dst_fb, GL_COLOR_ATTACHMENT0, dst_tex, 0);
+            dw = sw;
+            dh = sh;
+        }
+        glNamedFramebufferTexture(src_fb, GL_COLOR_ATTACHMENT0, g_src_tex, 0);
+        glBlitNamedFramebuffer(src_fb, dst_fb, 0, 0, g_src_w, g_src_h, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        px.resize(size_t(sw) * size_t(sh) * 4);
+        // (The picture texture's rows are top-down already, as read_picture gets them.)
+        glGetTextureImage(dst_tex, 0, GL_BGRA, GL_UNSIGNED_BYTE, GLsizei(px.size()), px.data());
+        w = sw;
+        h = sh;
+        got = true;
+    }
+    if (!got) return;
+    netplay::FrameMeta m;
+    m.aim_ext = io::aim_extent();
+    for (int p = 0; p < 2; ++p) {
+        float ax = 320, ay = 240;
+        m.cross_on[p] = g_crosshair_on && !pause::active() && io::input::crosshair(p, ax, ay) && crosshair_wanted(p);
+        m.cx[p] = ax;
+        m.cy[p] = ay;
+    }
+    netplay::host_frame(px.data(), w, h, m);
+}
+
 void draw_picture() {
     if (g_vulkan) return;  // vkp::present draws and presents in one go
     int w = 0, h = 0;
@@ -1414,7 +1458,15 @@ bool present() {
         ++uploads;
     }
     const auto t_pr = Clock::now();
+    // Netplay host: each new picture also goes to the other player (scaled down on the GPU).
+    const bool streaming = netplay::game_role() == netplay::Role::Host;
+    int stream_w = 0, stream_h = 0;
+    if (streaming && fresh) netplay::stream_size(g_src_w, g_src_h, stream_w, stream_h);
+#ifdef HOTD3_HAVE_VULKAN
+    if (streaming && g_vulkan) vkp::stream_request(stream_w, stream_h);  // (0: this present doesn't copy)
+#endif
     draw_picture();
+    if (streaming) stream_picture(fresh, stream_w, stream_h);
     // HOTD3_WINDOW_SHOT=from:to:step: save the picture (render resolution) every `step`
     // vblanks to work/wshots/VVVVV_fFFFFF.ppm (vblank, guest flip) -- for surveying a run.
     if (static const char* ws = std::getenv("HOTD3_WINDOW_SHOT"); ws && std::strchr(ws, ':') && fresh) {

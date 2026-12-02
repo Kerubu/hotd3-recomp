@@ -26,6 +26,10 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
 void request_shot(const std::string& path);
 // The current picture (BGRA rows) for screenshots.
 bool read_picture(std::vector<uint8_t>& bgra, int& w, int& h);
+// Netplay stream: each present also copies the picture scaled to w x h (0: off) for reading back.
+void stream_request(int w, int h);
+// The oldest such copy that's finished (BGRA), if any (never waits).
+bool stream_take(std::vector<uint8_t>& bgra, int& w, int& h);
 // A fresh window surface and swapchain, as at startup (nothing carried over from the old ones).
 void reset_surface();
 void shutdown();

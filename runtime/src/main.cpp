@@ -44,6 +44,7 @@
 #include "log.h"
 #include "privacy.h"
 #include "launcher.h"
+#include "netplay.h"
 #include "loader.h"
 #include "settings.h"
 #include "mmio.h"
@@ -181,8 +182,26 @@ int main(int argc, char** argv) {
             }
             // The launcher may have installed into, or picked, another folder: play from there.
             if (!settings::get("install_dir").empty()) install::use_location(settings::get("install_dir"));
+            // Netplay, the joining player: the host runs the game; this side shows it and plays along.
+            if (netplay::game_role() == netplay::Role::Guest) {
+                const int rc = netplay::run_viewer();
+                log::end("netplay session ended");
+                SDL_Quit();
+                return rc;
+            }
         }
         settings::apply();
+        // Netplay host: the lobby's cheats for this game (not saved), and no fast-forward.
+        if (netplay::game_role() == netplay::Role::Host) {
+            const netplay::Lobby l = netplay::game_lobby();
+            platform::set_env("HOTD3_CHEAT_AMMO", (l.cheats & netplay::kCheatAmmo) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_LIVES", (l.cheats & netplay::kCheatLives) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_OFFSCREEN_RELOAD", (l.cheats & netplay::kCheatOffscreenReload) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_SHOW_SCORE", (l.cheats & netplay::kCheatShowScore) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_FAST_FORWARD", "0");
+            std::fprintf(stderr, "[netplay] hosting: you are Player %d, the other player is Player %d\n", netplay::my_player() + 1,
+                         netplay::remote_player() + 1);
+        }
         // Launcher skipped: still look for an update (the window title tells about one).
         if (!headless && settings::get("check_updates") != "0") updater::start_check();
     }

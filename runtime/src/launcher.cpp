@@ -827,9 +827,7 @@ void lobby_screen(float ui) {
     if (l.starting) {
         ImGui::Dummy(ImVec2(0, 8 * ui));
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(kGood, "Both players are ready and the host pressed START.");
-        ImGui::TextColored(kMuted, "Starting the game over netplay (the host streams it to the other player) comes in the next "
-                                   "build. This build tests the connection and the lobby.");
+        ImGui::TextColored(kGood, "Both players are ready and the host pressed START: starting the game...");
         ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
@@ -1018,8 +1016,19 @@ bool run() {
             ImGui::Dummy(ImVec2(w, 18 * ui));
         }
 
-        // Two players connected: the Netplay lobby takes the whole window (its own menu).
-        const bool in_lobby = netplay::status().state == netplay::State::Connected;
+        // Two players connected: the Netplay lobby takes the whole window (its own menu). When the host
+        // starts, both launchers close into the game (the host's) or its picture (the other player's).
+        const netplay::Status np_status = netplay::status();
+        const bool in_lobby = np_status.state == netplay::State::Connected;
+        if (in_lobby && np_status.lobby.starting && !done) {
+            static Uint64 seen = 0;
+            if (!seen) seen = SDL_GetTicks();
+            if (SDL_GetTicks() - seen > 600) {  // (a moment for the guest to hear START too)
+                netplay::begin_game();
+                play = true;
+                done = true;
+            }
+        }
         if (in_lobby) {
             lobby_screen(ui);
         } else {
@@ -1287,6 +1296,14 @@ bool run() {
             if (const char* nh = std::getenv("HOTD3_NETPLAY_HOST")) netplay::host("Harry", uint16_t(std::atoi(nh)), e);
             if (const char* nj = std::getenv("HOTD3_NETPLAY_JOIN")) netplay::join("Tester", nj, e);
         }
+        // HOTD3_NETPLAY_AUTOSTART=1 (testing): ready as soon as connected; the host starts when both are.
+        if (std::getenv("HOTD3_NETPLAY_AUTOSTART")) {
+            const netplay::Status ns = netplay::status();
+            if (ns.state == netplay::State::Connected && ImGui::GetFrameCount() % 30 == 0) {
+                if (!(ns.is_host ? ns.lobby.host_ready : ns.lobby.guest_ready)) netplay::set_ready(true);
+                else if (ns.is_host && ns.lobby.guest_ready) netplay::start();
+            }
+        }
         // HOTD3_LAUNCHER_AUTOPLAY=N (testing): press PLAY after N frames, as a player would.
         if (const char* ap = std::getenv("HOTD3_LAUNCHER_AUTOPLAY"); ap && ImGui::GetFrameCount() >= std::atoi(ap) &&
                                                                   install::progress().state != 1 && install::installed()) {
@@ -1318,7 +1335,7 @@ bool run() {
         SDL_RenderPresent(ren);
     }
 
-    netplay::disconnect();
+    if (netplay::game_role() == netplay::Role::None) netplay::disconnect();  // (in a netplay game: kept)
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();

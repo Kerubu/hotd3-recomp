@@ -1,6 +1,12 @@
 #include "netplay.h"
 
 #include "updater.h"
+#include "netplay_internal.h"
+
+#include <SDL3/SDL.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBIW_WINDOWS_UTF8
+#include "stb_image_write.h"
 
 #include <algorithm>
 #include <atomic>
@@ -8,7 +14,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <condition_variable>
 #include <mutex>
+#include <vector>
 #include <thread>
 
 #ifdef _WIN32
@@ -35,7 +43,7 @@ namespace {
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
 constexpr uint8_t kProto = 1;
-enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye };
+enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput };
 
 constexpr auto kResend = std::chrono::milliseconds(400);    // hello / lobby / ping repeats
 constexpr auto kJoinTimeout = std::chrono::seconds(15);     // no answer from the host
@@ -70,7 +78,7 @@ void copy_settings(Lobby& to, const Lobby& from) {
 }
 
 struct Buf {
-    uint8_t b[512];
+    uint8_t b[1400];  // (a picture chunk: 1100 bytes plus headers)
     size_t n = 0;
     void u8(uint8_t v) { if (n < sizeof b) b[n++] = v; }
     void u32(uint32_t v) { for (int i = 0; i < 4; ++i) u8(uint8_t(v >> (8 * i))); }
@@ -133,6 +141,7 @@ void send_lobby_locked() {  // (host)
 }
 
 void lose(const char* why) {  // (locked)
+    std::fprintf(stderr, "[netplay] %s\n", why);
     g_st.message = why;
     g_st.state = g_st.is_host ? State::Hosting : State::Idle;
     g_st.peer_name.clear();
@@ -141,6 +150,10 @@ void lose(const char* why) {  // (locked)
     g_st.lobby = Lobby{};
     if (!g_st.is_host) g_run = false;  // a guest stops; a host goes on listening for the next player
 }
+
+void on_input(Reader& r);                 // (host, in game)
+void on_video(Reader& r);                 // (guest, in game)
+void on_audio(Reader& r);                 // (guest, in game)
 
 void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
     if (n < 6 || std::memcmp(p, kMagic, 4) || p[4] != kProto) return;
@@ -184,6 +197,10 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         }
         if (!from_peer) return;
         g_last_heard = Clock::now();
+        if (t == kInput) {
+            on_input(r);
+            return;
+        }
         if (t == kRequest) {
             const Lobby want = get_lobby(r);
             if (!r.ok) return;
@@ -236,6 +253,8 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         }
         if (g_st.state != State::Connected) return;
         g_last_heard = Clock::now();
+        if (t == kVideo) { on_video(r); return; }
+        if (t == kAudio) { on_audio(r); return; }
         if (t == kLobby) {
             const Lobby l = get_lobby(r);
             if (!r.ok || (l.seq < g_st.lobby.seq && l.seq != 1)) return;
@@ -275,7 +294,7 @@ void loop() {
         timeval tv{0, 10000};
         if (select(int(g_sock) + 1, &fds, nullptr, nullptr, &tv) > 0) {
             for (int k = 0; k < 32; ++k) {
-                uint8_t buf[600];
+                uint8_t buf[1500];
                 sockaddr_in from{};
                 socklen_t fl = sizeof from;
                 const int n = int(recvfrom(g_sock, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl));
@@ -285,6 +304,14 @@ void loop() {
             }
         }
         const auto now = Clock::now();
+        if (std::getenv("HOTD3_NETPLAY_TRACE")) {
+            static auto last = now;
+            if (now - last > std::chrono::seconds(2)) {
+                last = now;
+                std::fprintf(stderr, "[netplay] trace: state %d, heard %lld ms ago\n", int(g_st.state),
+                             (long long)std::chrono::duration_cast<std::chrono::milliseconds>(now - g_last_heard).count());
+            }
+        }
         std::lock_guard lk(g_mu);
         if (g_st.state == State::Connected && now - g_last_heard > kLostTimeout) {
             lose("Connection lost");
@@ -353,6 +380,10 @@ bool open_socket(uint16_t port, std::string& err) {
         err = port ? "Port " + std::to_string(port) + " is already in use on this PC" : "Couldn't open a network port";
         return false;
     }
+    // Room for a picture's worth of packets each way (a frame is dozens of them).
+    const int big = 4 << 20;
+    setsockopt(g_sock, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&big), sizeof big);
+    setsockopt(g_sock, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&big), sizeof big);
 #ifdef _WIN32
     u_long nb = 1;
     ioctlsocket(g_sock, FIONBIO, &nb);
@@ -372,6 +403,164 @@ void start_thread() {
     g_run = true;
     g_started = Clock::now();
     g_thread = std::thread(loop);
+}
+
+
+// ---- In game: shared state
+std::atomic<int> g_role{0};  // Role
+Lobby g_game_lobby;
+int g_my_player = 0;
+
+// Host: the guest's latest controls.
+struct RemoteIn { uint32_t seq = 0; float x = 320, y = 240; uint8_t held = 0; uint16_t count[6] = {}; bool any = false; };
+std::mutex g_in_mu;
+RemoteIn g_in;
+uint16_t g_in_taken[6] = {};
+
+void on_input(Reader& r) {
+    RemoteIn in;
+    in.seq = r.u32();
+    const uint32_t xb = r.u32(), yb = r.u32();
+    in.held = r.u8();
+    for (auto& c : in.count) c = uint16_t(r.u8() | (r.u8() << 8));
+    if (!r.ok) return;
+    std::memcpy(&in.x, &xb, 4);
+    std::memcpy(&in.y, &yb, 4);
+    if (!std::isfinite(in.x) || !std::isfinite(in.y)) return;
+    std::lock_guard lk(g_in_mu);
+    if (g_in.any && int32_t(in.seq - g_in.seq) <= 0) return;  // (an older packet, late)
+    if (std::getenv("HOTD3_NETPLAY_TRACE")) {
+        static uint32_t n = 0;
+        if (++n % 500 == 1 || std::memcmp(in.count, g_in.count, sizeof in.count))
+            std::fprintf(stderr, "[netplay] trace: input %u from the other player (start presses %u)\n", n, in.count[4]);
+    }
+    if (!g_in.any) std::memcpy(g_in_taken, in.count, sizeof g_in_taken);  // (presses from before don't count)
+    in.any = true;
+    g_in = in;
+}
+
+// Guest: pictures being put together from their packets, and the newest whole one.
+struct Assembly { uint32_t id = 0; uint16_t parts = 0, have = 0; std::vector<std::vector<uint8_t>> chunk; };
+std::mutex g_vid_mu;
+Assembly g_asm[2];
+std::vector<uint8_t> g_whole;  // the newest complete picture (meta + size + JPEG)
+uint32_t g_whole_id = 0;
+bool g_whole_new = false;
+uint64_t g_vid_frames = 0, g_vid_dropped = 0;
+
+void on_video(Reader& r) {
+    const uint32_t id = r.u32();
+    const uint16_t part = uint16_t(r.u8() | (r.u8() << 8)), parts = uint16_t(r.u8() | (r.u8() << 8));
+    if (!r.ok || parts == 0 || parts > 2000 || part >= parts) return;
+    std::lock_guard lk(g_vid_mu);
+    if (g_whole_id && int32_t(id - g_whole_id) <= 0) return;  // older than what's shown
+    Assembly* a = nullptr;
+    for (auto& x : g_asm)
+        if (x.parts && x.id == id) a = &x;
+    if (!a) {  // a new picture: in place of the oldest one being put together
+        a = !g_asm[0].parts ? &g_asm[0] : !g_asm[1].parts ? &g_asm[1]
+                                       : (int32_t(g_asm[0].id - g_asm[1].id) < 0 ? &g_asm[0] : &g_asm[1]);
+        if (a->parts && a->have < a->parts) ++g_vid_dropped;
+        a->id = id;
+        a->parts = parts;
+        a->have = 0;
+        a->chunk.assign(parts, {});
+    }
+    if (a->parts != parts || !a->chunk[part].empty()) return;
+    a->chunk[part].assign(r.p + r.at, r.p + r.n);
+    if (a->chunk[part].empty()) a->chunk[part].push_back(0);  // (never empty: marks it received)
+    if (++a->have < a->parts) return;
+    g_whole.clear();
+    for (auto& c : a->chunk) g_whole.insert(g_whole.end(), c.begin(), c.end());
+    g_whole_id = id;
+    g_whole_new = true;
+    ++g_vid_frames;
+    a->parts = 0;
+    a->chunk.clear();
+    for (auto& x : g_asm)  // (older pictures still being put together won't be shown)
+        if (x.parts && int32_t(x.id - id) < 0) { x.parts = 0; x.chunk.clear(); ++g_vid_dropped; }
+}
+
+// Guest: sound into the viewer's audio stream.
+std::atomic<SDL_AudioStream*> g_audio_out{nullptr};
+void on_audio(Reader& r) {
+    r.u32();  // (sequence: not needed, a late packet just plays late)
+    const size_t bytes = r.n - r.at;
+    SDL_AudioStream* as = g_audio_out.load();
+    if (!r.ok || !as || bytes % 4) return;
+    // Keep the delay down: more than 150 ms waiting (the network bunched packets up) starts over.
+    if (SDL_GetAudioStreamQueued(as) > 48000 * 4 * 150 / 1000) SDL_ClearAudioStream(as);
+    SDL_PutAudioStreamData(as, r.p + r.at, int(bytes));
+}
+
+// Host: the picture encoder (its own thread; the newest picture wins).
+std::mutex g_enc_mu;
+std::condition_variable g_enc_cv;
+std::vector<uint8_t> g_enc_pic;  // BGRA
+int g_enc_w = 0, g_enc_h = 0;
+FrameMeta g_enc_meta;
+bool g_enc_new = false;
+std::thread g_enc_thread;
+std::atomic<bool> g_enc_run{false};
+
+void put_f32(Buf& b, float f) { uint32_t u; std::memcpy(&u, &f, 4); b.u32(u); }
+
+void encoder() {
+    std::vector<uint8_t> rgb, jpg, pic;
+    uint32_t id = 0;
+    while (g_enc_run) {
+        int w, h;
+        FrameMeta m;
+        {
+            std::unique_lock lk(g_enc_mu);
+            g_enc_cv.wait_for(lk, std::chrono::milliseconds(100), [] { return g_enc_new || !g_enc_run; });
+            if (!g_enc_new) continue;
+            g_enc_new = false;
+            pic.swap(g_enc_pic);
+            w = g_enc_w;
+            h = g_enc_h;
+            m = g_enc_meta;
+        }
+        rgb.resize(size_t(w) * size_t(h) * 3);
+        for (size_t i = 0, n = size_t(w) * size_t(h); i < n; ++i) {
+            rgb[i * 3] = pic[i * 4 + 2];
+            rgb[i * 3 + 1] = pic[i * 4 + 1];
+            rgb[i * 3 + 2] = pic[i * 4];
+        }
+        // The blob: what the guest draws over it, the size, then the JPEG.
+        Buf head;
+        put_f32(head, m.aim_ext);
+        head.u8(m.cross_on[0]);
+        head.u8(m.cross_on[1]);
+        for (int p = 0; p < 2; ++p) { put_f32(head, m.cx[p]); put_f32(head, m.cy[p]); }
+        head.u8(uint8_t(w)); head.u8(uint8_t(w >> 8)); head.u8(uint8_t(h)); head.u8(uint8_t(h >> 8));
+        jpg.assign(head.b, head.b + head.n);
+        stbi_write_jpg_to_func([](void* ctx, void* data, int size) {
+            auto* v = static_cast<std::vector<uint8_t>*>(ctx);
+            v->insert(v->end(), static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + size);
+        }, &jpg, w, h, 3, rgb.data(), 60);
+        // Out in packets of up to 1100 bytes (under any internet path's packet size).
+        constexpr size_t kChunk = 1100;
+        const size_t parts = (jpg.size() + kChunk - 1) / kChunk;
+        if (parts > 2000) continue;
+        ++id;
+        sockaddr_in to;
+        {
+            std::lock_guard lk(g_mu);
+            if (g_st.state != State::Connected) continue;
+            to = g_peer;
+        }
+        for (size_t i = 0; i < parts; ++i) {
+            Buf b = packet(kVideo);
+            b.u32(id);
+            b.u8(uint8_t(i)); b.u8(uint8_t(i >> 8));
+            b.u8(uint8_t(parts)); b.u8(uint8_t(parts >> 8));
+            const size_t at = i * kChunk, k = std::min(kChunk, jpg.size() - at);
+            std::memcpy(b.b + b.n, jpg.data() + at, k);
+            b.n += k;
+            send_to(b, to);
+        }
+    }
 }
 
 }  // namespace
@@ -503,6 +692,93 @@ void start() {
     send_lobby_locked();
 }
 
+// ---- In game
+
+void begin_game() {
+    std::lock_guard lk(g_mu);
+    if (g_st.state != State::Connected || !g_st.lobby.starting) return;
+    g_game_lobby = g_st.lobby;
+    const bool host_p1 = g_game_lobby.host_slot == 0;
+    g_my_player = g_st.is_host == host_p1 ? 0 : 1;
+    g_role = int(g_st.is_host ? Role::Host : Role::Guest);
+    if (g_st.is_host && !g_enc_run) {
+        g_enc_run = true;
+        g_enc_thread = std::thread(encoder);
+    }
+}
+
+Role game_role() { return Role(g_role.load()); }
+int my_player() { return g_my_player; }
+int remote_player() { return g_my_player ^ 1; }
+Lobby game_lobby() { return g_game_lobby; }
+bool peer_present() {
+    std::lock_guard lk(g_mu);
+    return g_st.state == State::Connected;
+}
+
+void stream_size(int pic_w, int pic_h, int& w, int& h) {
+    // 480 lines (the arcade's own), as wide as the picture's shape, even sizes for the JPEG.
+    h = std::min(480, pic_h > 0 ? pic_h : 480);
+    w = pic_h > 0 ? int(std::lround(double(pic_w) * h / pic_h)) : 640;
+    w &= ~1;
+    h &= ~1;
+}
+
+void host_frame(const uint8_t* bgra, int w, int h, const FrameMeta& m) {
+    if (game_role() != Role::Host || w <= 0 || h <= 0) return;
+    {
+        std::lock_guard lk(g_enc_mu);
+        g_enc_pic.assign(bgra, bgra + size_t(w) * size_t(h) * 4);
+        g_enc_w = w;
+        g_enc_h = h;
+        g_enc_meta = m;
+        g_enc_new = true;
+    }
+    g_enc_cv.notify_one();
+}
+
+void host_audio(const int16_t* pcm, int frames) {
+    if (game_role() != Role::Host) return;
+    // 5 ms packets (240 frames: 960 bytes).
+    static int16_t acc[240 * 2];
+    static int have = 0;
+    static uint32_t seq = 0;
+    sockaddr_in to;
+    {
+        std::lock_guard lk(g_mu);
+        if (g_st.state != State::Connected) return;
+        to = g_peer;
+    }
+    for (int i = 0; i < frames; ++i) {
+        acc[have * 2] = pcm[i * 2];
+        acc[have * 2 + 1] = pcm[i * 2 + 1];
+        if (++have == 240) {
+            Buf b = packet(kAudio);
+            b.u32(++seq);
+            std::memcpy(b.b + b.n, acc, sizeof acc);
+            b.n += sizeof acc;
+            send_to(b, to);
+            have = 0;
+        }
+    }
+}
+
+bool remote_input(float& x, float& y, unsigned& held, int presses[6]) {
+    std::lock_guard lk(g_in_mu);
+    for (int a = 0; a < 6; ++a) presses[a] = 0;
+    if (!g_in.any || !peer_present()) { held = 0; return false; }
+    x = g_in.x;
+    y = g_in.y;
+    held = g_in.held;
+    for (int a = 0; a < 6; ++a) {
+        presses[a] = std::min(5, int(uint16_t(g_in.count[a] - g_in_taken[a])));
+        g_in_taken[a] = g_in.count[a];
+        if (presses[a] && std::getenv("HOTD3_NETPLAY_TRACE"))
+            std::fprintf(stderr, "[netplay] trace: the other player pressed action %d (aim %.0f,%.0f)\n", a, x, y);
+    }
+    return true;
+}
+
 int input_delay_frames(const Status& s) {
     if (!s.lobby.delay_auto) return s.lobby.delay_frames;
     if (s.ping_ms < 0) return 2;
@@ -534,3 +810,40 @@ std::string local_addresses() {
 }
 
 }  // namespace hotd3::netplay
+
+namespace hotd3::netplay::detail {
+
+bool take_picture(std::vector<uint8_t>& blob, uint64_t* frames, uint64_t* dropped) {
+    std::lock_guard lk(g_vid_mu);
+    if (frames) *frames = g_vid_frames;
+    if (dropped) *dropped = g_vid_dropped;
+    if (!g_whole_new) return false;
+    g_whole_new = false;
+    blob.swap(g_whole);
+    return true;
+}
+
+void set_audio_out(SDL_AudioStream* s) { g_audio_out = s; }
+
+void send_input(float x, float y, unsigned held, const uint16_t counts[6]) {
+    static uint32_t seq = 0;
+    Buf b = packet(kInput);
+    b.u32(++seq);
+    put_f32(b, x);
+    put_f32(b, y);
+    b.u8(uint8_t(held));
+    for (int a = 0; a < 6; ++a) { b.u8(uint8_t(counts[a])); b.u8(uint8_t(counts[a] >> 8)); }
+    std::lock_guard lk(g_mu);
+    if (g_st.state == State::Connected) send_peer(b);
+}
+
+std::string peer_name() {
+    std::lock_guard lk(g_mu);
+    return g_st.peer_name;
+}
+int ping_ms() {
+    std::lock_guard lk(g_mu);
+    return g_st.ping_ms;
+}
+
+}  // namespace hotd3::netplay::detail
