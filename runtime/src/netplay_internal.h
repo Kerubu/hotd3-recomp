@@ -10,6 +10,8 @@ namespace hotd3::netplay::detail {
 
 // Guest: the newest whole picture since the last call (meta + size + JPEG), and its counters.
 bool take_picture(std::vector<uint8_t>& blob, uint64_t* frames = nullptr, uint64_t* dropped = nullptr);
+// Guest: pictures put together and lost so far.
+void picture_counts(uint64_t& frames, uint64_t& dropped);
 // Guest: the sound goes into this stream (nullptr: none).
 void set_audio_out(SDL_AudioStream* s);
 // Guest: this side's controls, sent to the host (counts: presses so far, per action).

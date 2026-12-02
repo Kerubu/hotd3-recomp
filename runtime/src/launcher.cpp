@@ -806,6 +806,26 @@ void lobby_screen(float ui) {
         ImGui::TextColored(kMuted, "In use: %d frame%s (%.0f ms)", d, d == 1 ? "" : "s", d * 16.6667);
     }
 
+    ImGui::SeparatorText(host_only ? "Picture quality (set by the host)" : "Picture quality");
+    {
+        static const char* const kQ[4] = {"Automatic", "Low", "Medium", "High"};
+        static const char* const kQHelp[4] = {
+            "Adapts to the connection: lower when pictures get lost or delayed, higher when there's room.",
+            "360 lines, 30 pictures a second (about 3 Mbit/s of the host's upload).",
+            "Up to 480 lines, 30 pictures a second (about 6 Mbit/s).",
+            "480 lines, up to 60 pictures a second (15 Mbit/s or more): for a fast connection or the same network."};
+        int q = l.quality;
+        ImGui::SetNextItemWidth(220 * ui);
+        if (ImGui::Combo("##quality", &q, kQ, 4) && q != l.quality) {
+            np::Lobby w2 = l;
+            w2.quality = uint8_t(q);
+            np::change_settings(w2);
+        }
+        ImGui::SameLine();
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(kMuted, "%s", kQHelp[std::clamp(int(l.quality), 0, 3)]);
+        ImGui::PopTextWrapPos();
+    }
     ImGui::SeparatorText(host_only ? "Cheats (the same for both players, set by the host)" : "Cheats (the same for both players)");
     {
         struct C { uint8_t bit; const char* name; };

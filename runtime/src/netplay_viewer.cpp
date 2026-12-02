@@ -87,8 +87,9 @@ int run_viewer() {
     const SDL_AudioSpec spec{SDL_AUDIO_S16LE, 2, 48000};
     SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (audio) {
-        const float vol = std::clamp(float(std::atof(settings::get("volume").c_str())) / 100.0f, 0.0f, 1.0f);
-        if (!settings::get("volume").empty()) SDL_SetAudioStreamGain(audio, vol);
+        // (The master volume setting is 0..1; the host's sound comes at the host's own level.)
+        const std::string v = settings::get("volume");
+        if (!v.empty()) SDL_SetAudioStreamGain(audio, std::clamp(float(std::atof(v.c_str())), 0.0f, 1.0f));
         detail::set_audio_out(audio);
     } else {
         std::fprintf(stderr, "[netplay] no audio device: %s\n", SDL_GetError());
@@ -106,6 +107,9 @@ int run_viewer() {
     uint16_t counts[6] = {};  // presses so far: trigger, reload, pedal, change, start, coin
     Uint64 last_send = 0, last_pic = 0, leave_asked = 0, lost_at = 0;
     bool done = false;
+    bool stats = false;  // F1: the connection's numbers in a corner
+    int stream_step = 0, pics_this_second = 0, pics_per_second = 0;
+    Uint64 second_start = 0;
     Uint64 tick = SDL_GetTicksNS();
     std::fprintf(stderr, "[netplay] viewer: Player %d, host %s\n", me + 1, detail::peer_name().c_str());
 
@@ -177,6 +181,10 @@ int run_viewer() {
                         else leave_asked = SDL_GetTicksNS();
                         break;
                     }
+                    if (e.key.key == SDLK_F1 && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+                        stats = !stats;
+                        break;
+                    }
                     if ((e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) &&
                         e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
                         SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
@@ -243,19 +251,22 @@ int run_viewer() {
         }
 
         // The newest picture.
-        if (detail::take_picture(blob) && blob.size() > 26) {
+        constexpr size_t kHead = 28;  // ext, two crosshair marks, step, pad, two aims, width, height
+        if (detail::take_picture(blob) && blob.size() > kHead) {
             const uint8_t* p = blob.data();
             Meta m;
             m.ext = get_f32(p);
             m.on[0] = p[4];
             m.on[1] = p[5];
-            for (int k = 0; k < 2; ++k) { m.cx[k] = get_f32(p + 6 + k * 8); m.cy[k] = get_f32(p + 10 + k * 8); }
+            stream_step = p[6];
+            for (int k = 0; k < 2; ++k) { m.cx[k] = get_f32(p + 8 + k * 8); m.cy[k] = get_f32(p + 12 + k * 8); }
+            ++pics_this_second;
             if (!std::isfinite(m.ext) || m.ext < 0 || m.ext > 400) m.ext = 0;
             meta = m;
             int w = 0, h = 0, n = 0;
             if (const char* dj = std::getenv("HOTD3_NETPLAY_DUMP_JPG"))  // (testing: the last picture as sent)
-                if (std::FILE* f = std::fopen(dj, "wb")) { std::fwrite(p + 26, 1, blob.size() - 26, f); std::fclose(f); }
-            if (stbi_uc* px = stbi_load_from_memory(p + 26, int(blob.size() - 26), &w, &h, &n, 4)) {
+                if (std::FILE* f = std::fopen(dj, "wb")) { std::fwrite(p + kHead, 1, blob.size() - kHead, f); std::fclose(f); }
+            if (stbi_uc* px = stbi_load_from_memory(p + kHead, int(blob.size() - kHead), &w, &h, &n, 4)) {
                 if (!tex || tex_w != w || tex_h != h) {
                     if (tex) SDL_DestroyTexture(tex);
                     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
@@ -298,6 +309,19 @@ int run_viewer() {
         } else if (!tex || now - last_pic > 2'000'000'000ull) {
             text(ren, 16 * ts, 16 * ts, tex ? "Waiting for the picture from the host..." : "Waiting for the host's game to start...", ts);
         }
+        if (now - second_start >= 1'000'000'000ull) {
+            pics_per_second = pics_this_second;
+            pics_this_second = 0;
+            second_start = now;
+        }
+        if (stats) {
+            uint64_t fr = 0, dr = 0;
+            detail::picture_counts(fr, dr);
+            char line[160];
+            std::snprintf(line, sizeof line, "ping %d ms | %d pictures/s | step %d | lost %llu of %llu | F1 hides", detail::ping_ms(),
+                          pics_per_second, stream_step, (unsigned long long)dr, (unsigned long long)(fr + dr));
+            text(ren, 16 * ts, float(oh) - 52 * ts, line, ts);
+        }
         if (leave_asked && now - leave_asked < 3'000'000'000ull)
             text(ren, 16 * ts, float(oh) - 28 * ts, "Press Esc again to leave the game", ts);
         // HOTD3_NETPLAY_SHOT=file.ppm (testing): save the viewer 8 s after the first picture, then close.
@@ -316,8 +340,7 @@ int run_viewer() {
                     SDL_DestroySurface(sf);
                 }
                 uint64_t frames = 0, dropped = 0;
-                std::vector<uint8_t> none;
-                detail::take_picture(none, &frames, &dropped);
+                detail::picture_counts(frames, dropped);
                 std::fprintf(stderr, "[netplay] viewer test: %llu pictures, %llu dropped, audio queued %d bytes\n",
                              (unsigned long long)frames, (unsigned long long)dropped, audio ? SDL_GetAudioStreamQueued(audio) : -1);
                 done = true;

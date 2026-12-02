@@ -42,12 +42,12 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 1;
+constexpr uint8_t kProto = 2;
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput };
 
 constexpr auto kResend = std::chrono::milliseconds(400);    // hello / lobby / ping repeats
 constexpr auto kJoinTimeout = std::chrono::seconds(15);     // no answer from the host
-constexpr auto kLostTimeout = std::chrono::seconds(6);      // nothing heard while connected
+constexpr auto kLostTimeout = std::chrono::seconds(10);      // nothing heard while connected
 using Clock = std::chrono::steady_clock;
 
 // What both sides must match: this build's version and when it was compiled.
@@ -55,6 +55,7 @@ std::string build_id() { return updater::current_version() + " " __DATE__ " " __
 
 std::mutex g_mu;
 Status g_st;
+std::atomic<int> g_role{0};  // Role (in game)
 sockaddr_in g_peer{};
 sock_t g_sock = kNoSock;
 std::thread g_thread;
@@ -70,11 +71,11 @@ uint32_t g_ready_for = 0;  // the settings_seq the Ready mark was given for
 
 bool same_settings(const Lobby& a, const Lobby& b) {
     return a.host_slot == b.host_slot && a.buffer == b.buffer && a.delay_auto == b.delay_auto &&
-           a.delay_frames == b.delay_frames && a.cheats == b.cheats;
+           a.delay_frames == b.delay_frames && a.cheats == b.cheats && a.quality == b.quality;
 }
 void copy_settings(Lobby& to, const Lobby& from) {
     to.host_slot = from.host_slot; to.buffer = from.buffer; to.delay_auto = from.delay_auto;
-    to.delay_frames = from.delay_frames; to.cheats = from.cheats;
+    to.delay_frames = from.delay_frames; to.cheats = from.cheats; to.quality = from.quality;
 }
 
 struct Buf {
@@ -108,12 +109,12 @@ Buf packet(Type t) {
 }
 void put_lobby(Buf& b, const Lobby& l) {
     b.u32(l.seq); b.u32(l.settings_seq); b.u8(l.host_slot); b.u8(uint8_t(l.buffer)); b.u8(l.delay_auto); b.u8(l.delay_frames);
-    b.u8(l.cheats); b.u8(l.host_ready); b.u8(l.guest_ready); b.u8(l.starting);
+    b.u8(l.cheats); b.u8(l.quality); b.u8(l.host_ready); b.u8(l.guest_ready); b.u8(l.starting);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
     l.seq = r.u32(); l.settings_seq = r.u32(); l.host_slot = r.u8() & 1; l.buffer = Buffer(r.u8() & 1); l.delay_auto = r.u8() & 1;
-    l.delay_frames = std::min<uint8_t>(r.u8(), 10); l.cheats = r.u8() & 15; l.host_ready = r.u8() & 1;
+    l.delay_frames = std::min<uint8_t>(r.u8(), 10); l.cheats = r.u8() & 15; l.quality = std::min<uint8_t>(r.u8(), 3); l.host_ready = r.u8() & 1;
     l.guest_ready = r.u8() & 1; l.starting = r.u8() & 1;
     return l;
 }
@@ -284,6 +285,8 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
     }
 }
 
+void adapt_stream(Clock::time_point now);  // (host, in game; below)
+
 void loop() {
     auto next_send = Clock::now();
     while (g_run) {
@@ -323,6 +326,7 @@ void loop() {
             g_run = false;
             break;
         }
+        if (g_st.state == State::Connected && g_role.load() == int(Role::Host)) adapt_stream(now);
         if (now < next_send) continue;
         next_send = now + kResend;
         if (g_st.state == State::Joining) {
@@ -406,10 +410,25 @@ void start_thread() {
 }
 
 
-// ---- In game: shared state
-std::atomic<int> g_role{0};  // Role
+
+// ---- In game: shared state (g_role: above)
 Lobby g_game_lobby;
 int g_my_player = 0;
+
+// Host: the stream's picture steps (lines, JPEG quality, pictures a second), lowest first. Automatic
+// quality moves between them by what reaches the other player: pictures lost, or the round trip
+// growing (the connection's queue filling up), step down; a clean while steps back up.
+struct Level { int lines, q, fps; };
+constexpr Level kLevels[] = {{360, 40, 30}, {360, 55, 30}, {480, 50, 30}, {480, 60, 45}, {480, 65, 60}};
+constexpr int kLevelCount = int(sizeof kLevels / sizeof kLevels[0]);
+std::atomic<int> g_level{2};
+int level_max() {  // the lobby's quality: the highest step allowed
+    switch (g_game_lobby.quality) { case 1: return 1; case 2: return 2; default: return kLevelCount - 1; }
+}
+int level_min() { return g_game_lobby.quality == 3 ? 2 : 0; }
+// Feedback (from the other player's control packets): pictures put together, and lost, so far.
+std::atomic<uint32_t> g_fb_frames{0}, g_fb_dropped{0};
+std::atomic<uint64_t> g_sent_bytes{0}, g_sent_pics{0};
 
 // Host: the guest's latest controls.
 struct RemoteIn { uint32_t seq = 0; float x = 320, y = 240; uint8_t held = 0; uint16_t count[6] = {}; bool any = false; };
@@ -423,7 +442,10 @@ void on_input(Reader& r) {
     const uint32_t xb = r.u32(), yb = r.u32();
     in.held = r.u8();
     for (auto& c : in.count) c = uint16_t(r.u8() | (r.u8() << 8));
+    const uint32_t fb_frames = r.u32(), fb_dropped = r.u32();
     if (!r.ok) return;
+    g_fb_frames = fb_frames;
+    g_fb_dropped = fb_dropped;
     std::memcpy(&in.x, &xb, 4);
     std::memcpy(&in.y, &yb, 4);
     if (!std::isfinite(in.x) || !std::isfinite(in.y)) return;
@@ -521,6 +543,7 @@ void encoder() {
             h = g_enc_h;
             m = g_enc_meta;
         }
+        const int level = g_level.load();
         rgb.resize(size_t(w) * size_t(h) * 3);
         for (size_t i = 0, n = size_t(w) * size_t(h); i < n; ++i) {
             rgb[i * 3] = pic[i * 4 + 2];
@@ -532,13 +555,15 @@ void encoder() {
         put_f32(head, m.aim_ext);
         head.u8(m.cross_on[0]);
         head.u8(m.cross_on[1]);
+        head.u8(uint8_t(level));
+        head.u8(0);
         for (int p = 0; p < 2; ++p) { put_f32(head, m.cx[p]); put_f32(head, m.cy[p]); }
         head.u8(uint8_t(w)); head.u8(uint8_t(w >> 8)); head.u8(uint8_t(h)); head.u8(uint8_t(h >> 8));
         jpg.assign(head.b, head.b + head.n);
         stbi_write_jpg_to_func([](void* ctx, void* data, int size) {
             auto* v = static_cast<std::vector<uint8_t>*>(ctx);
             v->insert(v->end(), static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + size);
-        }, &jpg, w, h, 3, rgb.data(), 60);
+        }, &jpg, w, h, 3, rgb.data(), kLevels[level].q);
         // Out in packets of up to 1100 bytes (under any internet path's packet size).
         constexpr size_t kChunk = 1100;
         const size_t parts = (jpg.size() + kChunk - 1) / kChunk;
@@ -559,10 +584,63 @@ void encoder() {
             std::memcpy(b.b + b.n, jpg.data() + at, k);
             b.n += k;
             send_to(b, to);
+            // Spread out a little (8 packets a millisecond): a whole picture at once overflows the
+            // small queues of home routers and relays, which then lose the end of it.
+            if (i % 8 == 7 && i + 1 < parts) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        g_sent_bytes += jpg.size();
+        ++g_sent_pics;
     }
 }
 
+
+// (Locked: g_mu.) Once a second: step the stream down on loss or a growing round trip, up after a
+// clean five seconds; every ten, a line in the log.
+void adapt_stream(Clock::time_point now) {
+    static Clock::time_point next = now, hold_until = now, next_log = now + std::chrono::seconds(10);
+    static uint32_t last_frames = 0, last_dropped = 0;
+    static int clean = 0, base_rtt = -1;
+    static uint64_t log_bytes = 0, log_pics = 0;
+    static double last_loss = 0;
+    if (now < next) return;
+    next = now + std::chrono::seconds(1);
+    const uint32_t f = g_fb_frames, d = g_fb_dropped;
+    const uint32_t df = f - last_frames, dd = d - last_dropped;
+    last_frames = f;
+    last_dropped = d;
+    const double loss = df + dd ? double(dd) / double(df + dd) : 0.0;
+    last_loss = loss;
+    const int rtt = g_st.ping_ms;
+    if (rtt >= 0) base_rtt = base_rtt < 0 ? rtt : std::min(base_rtt + 1, std::max(rtt, 0)) ;  // (lowest seen, creeping up)
+    if (rtt >= 0 && rtt < base_rtt) base_rtt = rtt;
+    const bool queueing = rtt >= 0 && base_rtt >= 0 && rtt > base_rtt * 2 + 40;
+    int lv = g_level.load();
+    if ((loss > 0.08 || queueing) && lv > level_min()) {
+        --lv;
+        hold_until = now + std::chrono::seconds(4);
+        clean = 0;
+        std::fprintf(stderr, "[netplay] stream down to step %d (%dp, %d/s): %.0f%% of pictures lost, round trip %d ms (best %d)\n",
+                     lv, kLevels[lv].lines, kLevels[lv].fps, loss * 100, rtt, base_rtt);
+    } else if (loss == 0 && !queueing && df > 0) {
+        if (++clean >= 5 && now >= hold_until && lv < level_max()) {
+            ++lv;
+            clean = 0;
+            std::fprintf(stderr, "[netplay] stream up to step %d (%dp, %d/s)\n", lv, kLevels[lv].lines, kLevels[lv].fps);
+        }
+    } else {
+        clean = 0;
+    }
+    lv = std::clamp(lv, level_min(), level_max());
+    g_level = lv;
+    if (now >= next_log) {
+        next_log = now + std::chrono::seconds(10);
+        const uint64_t b = g_sent_bytes.load(), p = g_sent_pics.load();
+        std::fprintf(stderr, "[netplay] stream: step %d, %.0f pictures/s, %.1f Mbit/s, %.0f%% lost, round trip %d ms\n", lv,
+                     double(p - log_pics) / 10.0, double(b - log_bytes) * 8 / 10.0 / 1e6, last_loss * 100, rtt);
+        log_bytes = b;
+        log_pics = p;
+    }
+}
 }  // namespace
 
 bool host(const std::string& name, uint16_t port, std::string& err) {
@@ -701,6 +779,7 @@ void begin_game() {
     const bool host_p1 = g_game_lobby.host_slot == 0;
     g_my_player = g_st.is_host == host_p1 ? 0 : 1;
     g_role = int(g_st.is_host ? Role::Host : Role::Guest);
+    g_level = g_game_lobby.quality == 1 ? 1 : g_game_lobby.quality == 3 ? kLevelCount - 1 : 2;
     if (g_st.is_host && !g_enc_run) {
         g_enc_run = true;
         g_enc_thread = std::thread(encoder);
@@ -718,7 +797,7 @@ bool peer_present() {
 
 void stream_size(int pic_w, int pic_h, int& w, int& h) {
     // 480 lines (the arcade's own), as wide as the picture's shape, even sizes for the JPEG.
-    h = std::min(480, pic_h > 0 ? pic_h : 480);
+    h = std::min(kLevels[g_level.load()].lines, pic_h > 0 ? pic_h : 480);
     w = pic_h > 0 ? int(std::lround(double(pic_w) * h / pic_h)) : 640;
     w &= ~1;
     h &= ~1;
@@ -726,6 +805,14 @@ void stream_size(int pic_w, int pic_h, int& w, int& h) {
 
 void host_frame(const uint8_t* bgra, int w, int h, const FrameMeta& m) {
     if (game_role() != Role::Host || w <= 0 || h <= 0) return;
+    // The step's pictures a second (the game makes 60): the rest aren't sent.
+    {
+        static auto next = Clock::now();
+        const auto now = Clock::now();
+        if (now < next) return;
+        const auto step = std::chrono::microseconds(1'000'000 / kLevels[g_level.load()].fps);
+        next = std::max(next + step, now + step - std::chrono::milliseconds(4));
+    }
     {
         std::lock_guard lk(g_enc_mu);
         g_enc_pic.assign(bgra, bgra + size_t(w) * size_t(h) * 4);
@@ -825,6 +912,12 @@ bool take_picture(std::vector<uint8_t>& blob, uint64_t* frames, uint64_t* droppe
 
 void set_audio_out(SDL_AudioStream* s) { g_audio_out = s; }
 
+void picture_counts(uint64_t& frames, uint64_t& dropped) {
+    std::lock_guard lk(g_vid_mu);
+    frames = g_vid_frames;
+    dropped = g_vid_dropped;
+}
+
 void send_input(float x, float y, unsigned held, const uint16_t counts[6]) {
     static uint32_t seq = 0;
     Buf b = packet(kInput);
@@ -833,6 +926,11 @@ void send_input(float x, float y, unsigned held, const uint16_t counts[6]) {
     put_f32(b, y);
     b.u8(uint8_t(held));
     for (int a = 0; a < 6; ++a) { b.u8(uint8_t(counts[a])); b.u8(uint8_t(counts[a] >> 8)); }
+    {
+        std::lock_guard vk(g_vid_mu);
+        b.u32(uint32_t(g_vid_frames));
+        b.u32(uint32_t(g_vid_dropped));
+    }
     std::lock_guard lk(g_mu);
     if (g_st.state == State::Connected) send_peer(b);
 }
