@@ -1106,6 +1106,17 @@ bool offscreen_reload_area(int p) {
 }
 
 bool crosshair(int p, float& x, float& y) {
+    // Lockstep netplay: both players' aim as the game gets it (the other PC's player too). This PC's player
+    // plays with this PC's Player 1 controls, whichever side they took: as Player 2, the crosshair went by
+    // this PC's Player 2 controls (a gamepad that wasn't there) and never showed -- Harry, as P2.
+    if (netplay::sync_active()) {
+        aim_point(p & 1, x, y);
+        if ((p & 1) != netplay::my_player()) return true;
+        const Player& me = g_p[0];
+        if (me.aim == "none" || offscreen_reload_area(0)) return false;
+        if (pad_aim(me)) return player_pad(me) != nullptr || takes_system_mouse(0);
+        return true;
+    }
     const Player& pl = g_p[p & 1];
     x = pl.x;
     y = pl.y;
