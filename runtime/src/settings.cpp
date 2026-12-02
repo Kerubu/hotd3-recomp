@@ -146,7 +146,7 @@ const std::vector<Option> kOptions = {
     {"sfx_3d_level", "HOTD3_3D_GAIN", "Audio", "Positioned sounds",
      "Level of the sounds the game places around you (bosses, the chapter title cards, enemies) against "
      "the music, guns and voices. Balanced matches them to the gunshots.",
-     {{"0.18", "Quieter"}, {"0.25", "Balanced"}, {"0.4", "Louder"}, {"0.586", "As in v3"}, {"1", "Original (very loud)"}}, "0.25"},
+     {{"0.18", "Quieter"}, {"0.25", "Balanced"}, {"0.4", "Louder"}, {"0.586", "As in v3"}, {"1", "Original (very loud)"}}, "0.586"},
     {"check_updates", "HOTD3_CHECK_UPDATES", "Updates", "Check for updates",
      "When the program starts, look on GitHub for a newer version. If there is one, its changes are shown "
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
@@ -168,6 +168,13 @@ const std::vector<Option> kOptions = {
      "Common: both players share one credit count. Individual: each player has their own coin chute "
      "and credits.",
      {{"auto", "From the board dump"}, {"common", "Common"}, {"individual", "Individual"}}, "auto"},
+    // (Shown only with Free play off.) The game's own table of coin/credit settings 1-9.
+    {"coin_rate", "HOTD3_COIN_RATE", "Coin settings", "Coin to credit rate",
+     "How many coins buy how many credits (the Chihiro's COIN CHUTE COIN TO CREDIT RATE). With individual "
+     "chutes it is the same for both chutes.",
+     {{"1", "1 coin, 1 credit"}, {"2", "2 coins, 1 credit"}, {"3", "3 coins, 1 credit"}, {"4", "4 coins, 1 credit"},
+      {"5", "5 coins, 1 credit"}, {"6", "1 coin, 2 credits"}, {"7", "1 coin, 3 credits"}, {"8", "1 coin, 4 credits"},
+      {"9", "1 coin, 5 credits"}}, "1"},
     {"cheat_fast_forward", "HOTD3_CHEAT_FAST_FORWARD", "Cheats", "Fast-forward",
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
@@ -217,6 +224,12 @@ const std::vector<Option> kOptions = {
     {"install_dir", nullptr, "Files", "", "", {}, ""},
     {"calibration_prompted", nullptr, "Files", "", "", {}, "0"},
     {"gunmarks_tried", nullptr, "Files", "", "", {}, "0"},  // 1: the gun marks were taken (or tried) from the Test Menu  // 1: the first-run gun calibration question was asked  // game data folder (empty: per-user data folder)
+    // Netplay page (kept from one time to the next; not written to the log).
+    {"netplay_name", nullptr, "Netplay", "", "", {}, ""},
+    {"netplay_address", nullptr, "Netplay", "", "", {}, ""},
+    {"netplay_port", nullptr, "Netplay", "", "", {}, ""},
+    {"netplay_game_assign", nullptr, "Netplay", "", "", {}, ""},  // the host's game assignments
+    {"netplay_lobby", nullptr, "Netplay", "", "", {}, ""},        // the host's other lobby settings
     {"skip_launcher", nullptr, "Launcher", "Show this launcher",
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
 };
@@ -233,6 +246,14 @@ const Option* find(const char* key) {
 }  // namespace
 
 const std::vector<Option>& options() { return kOptions; }
+
+// Positioned sounds: fixed at "As in v3" for now (Harry's choice), the other levels kept for later.
+bool hidden(const Option& o) { return !std::strcmp(o.key, "sfx_3d_level"); }
+bool shown(const Option& o) {
+    if (hidden(o)) return false;
+    if (!std::strcmp(o.key, "coin_rate")) return get("free_play") == "off";
+    return true;
+}
 
 // Where everything lives: the data folder is wherever settings.ini is. The default is the per-user
 // data folder. A folder of the player's own ("Install to") holds everything instead -- the game
@@ -282,6 +303,7 @@ void load() {
         const std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
         const Option* o = find(k.c_str());
         if (!o) continue;
+        if (hidden(*o)) continue;  // (a hidden choice stays at its default: an older visible value is not kept)
         if (o->choices.empty()) g_values[k] = v;  // free-form (control bindings)
         for (const auto& c : o->choices)  // only values the option offers
             if (v == c.value) g_values[k] = v;

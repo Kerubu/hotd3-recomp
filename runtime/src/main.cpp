@@ -78,7 +78,8 @@ void capture() {
     }
     if (std::FILE* f = std::fopen((dir + "/settings.txt").c_str(), "w")) {
         for (const auto& o : hotd3::settings::options())
-            std::fprintf(f, "%s = %s\n", o.key, hotd3::settings::get(o.key).c_str());
+            if (std::strncmp(o.key, "netplay_", 8))  // (a name and an address)
+                std::fprintf(f, "%s = %s\n", o.key, hotd3::settings::get(o.key).c_str());
         std::fprintf(f, "debug: depth test %s (F6), alpha test %s (F7), face culling %s (F8)\n",
                      hotd3::gpu::pgraph::glb::debug_no_depth() ? "OFF" : "on", hotd3::gpu::pgraph::glb::debug_no_alpha() ? "OFF" : "on",
                      hotd3::gpu::pgraph::glb::no_cull() ? "OFF" : "on");

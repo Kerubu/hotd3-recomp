@@ -167,9 +167,18 @@ void apply_coin() {
         }
         uint8_t* coin = b + 12 + 0x10;
         if (chute >= 0) coin[3] = uint8_t(chute);
+        // Free play off: the launcher's Coin to credit rate (HOTD3_COIN_RATE, the game's settings 1-9; its table
+        // at 0x1C50E8, 4 values each: 2-5 are 2-5 coins for 1 credit, 6-9 1 coin for 2-5 credits -- tried in the game).
+        int rate = 1;
+        if (const char* r = std::getenv("HOTD3_COIN_RATE"); r && std::atoi(r) >= 1 && std::atoi(r) <= 9) rate = std::atoi(r);
         if (free_play == 1) { coin[6] = 10; coin[7] = 1; }
-        else if (free_play == 0 && (coin[7] || coin[6] == 10 || coin[6] == 0)) { coin[6] = 1; coin[7] = 0; }
-        if (free_play >= 0) { coin[8] = 1; coin[9] = 1; coin[10] = 0; coin[11] = 1; }  // settings 1 and 10: 1 coin, 1 credit
+        else if (free_play == 0) { coin[6] = uint8_t(rate); coin[7] = 0; }
+        if (free_play == 1) { coin[8] = 1; coin[9] = 1; coin[10] = 0; coin[11] = 1; }  // setting 10: as setting 1
+        else if (free_play == 0) {
+            coin[8] = uint8_t(rate >= 6 ? rate - 4 : 1);  // (as the game's table: credits)
+            coin[9] = 1; coin[10] = 0;
+            coin[11] = uint8_t(rate >= 2 && rate <= 5 ? rate : 1);  // (coins)
+        }
         unsigned sum = 0;
         for (int i = 0; i < 0x34; ++i) sum += b[12 + i];
         b[10] = uint8_t(sum); b[11] = uint8_t(sum >> 8);

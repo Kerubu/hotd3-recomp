@@ -259,6 +259,7 @@ void header() {
     if (const char* v = SDL_GetCurrentVideoDriver()) std::fprintf(stderr, "[log] video: %s\n", v);
     std::string s;
     for (const auto& o : settings::options()) {
+        if (!std::strncmp(o.key, "netplay_", 8)) continue;  // (a name and an address)
         std::string v = settings::get(o.key);
         if (!std::strcmp(o.key, "install_dir")) v = v.empty() ? "default" : "custom";  // (no paths)
         if (!std::strncmp(o.key, "crosshair_image", 15)) v = v.empty() ? "none" : "custom";

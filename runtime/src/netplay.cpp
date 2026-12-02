@@ -716,13 +716,26 @@ static void load_game_assignments(Lobby& l) {
     l.violence = uint8_t(std::min(v[3], 2u));
     l.blood = uint8_t(std::min(v[4], 7u));
     l.advertise = uint8_t(std::min(v[5], 1u));
+    // The host's other lobby settings from last time: side, input buffer, delay, cheats, synced pause.
+    unsigned o[6] = {0, 0, 1, 2, 0, 1};
+    const std::string t = settings::get("netplay_lobby");
+    if (!t.empty()) std::sscanf(t.c_str(), "%u,%u,%u,%u,%u,%u", &o[0], &o[1], &o[2], &o[3], &o[4], &o[5]);
+    l.host_slot = uint8_t(std::min(o[0], 1u));
+    l.buffer = o[1] ? Buffer::HostInputAuthority : Buffer::FairInputDelay;
+    l.delay_auto = uint8_t(std::min(o[2], 1u));
+    l.delay_frames = uint8_t(std::min(o[3], 10u));
+    l.cheats = uint8_t(o[4] & 0x0F);
+    l.synced_pause = uint8_t(std::min(o[5], 1u));
 }
 
 static void save_game_assignments(const Lobby& l) {
     char s[48];
     std::snprintf(s, sizeof s, "%u,%u,%u,%u,%u,%u", l.difficulty, l.initial_life, l.max_life, l.violence, l.blood, l.advertise);
-    if (settings::get("netplay_game_assign") == s) return;
+    char t[48];
+    std::snprintf(t, sizeof t, "%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats, l.synced_pause);
+    if (settings::get("netplay_game_assign") == s && settings::get("netplay_lobby") == t) return;
     settings::set("netplay_game_assign", s);
+    settings::set("netplay_lobby", t);
     settings::save();
 }
 

@@ -674,7 +674,7 @@ void netplay_page(float label_w) {
     ImGui::TextUnformatted("Your name");
     ImGui::SameLine(label_w);
     ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##npname", "up to 12 characters, shown to the other player", name, sizeof name);
+    if (ImGui::InputTextWithHint("##npname", "up to 12 characters, shown to the other player", name, sizeof name)) save();
     ImGui::EndDisabled();
 
     ImGui::SeparatorText("Host a game");
@@ -683,7 +683,7 @@ void netplay_page(float label_w) {
     ImGui::TextUnformatted("Port (UDP)");
     ImGui::SameLine(label_w);
     ImGui::SetNextItemWidth(140);
-    if (ImGui::InputInt("##npport", &port, 0, 0)) port = std::clamp(port, 1, 65535);
+    if (ImGui::InputInt("##npport", &port, 0, 0)) port = std::clamp(port, 1, 65535), save();
     ImGui::SameLine();
     if (ImGui::Button("Host")) {
         save();
@@ -711,6 +711,7 @@ void netplay_page(float label_w) {
     ImGui::SameLine(label_w);
     ImGui::SetNextItemWidth(-90);
     const bool enter = ImGui::InputTextWithHint("##npaddr", "IP, or IP:port", address, sizeof address, ImGuiInputTextFlags_EnterReturnsTrue);
+    if (ImGui::IsItemDeactivatedAfterEdit()) save();
     ImGui::SameLine();
     if (ImGui::Button("Join", ImVec2(-1, 0)) || enter) {
         save();
@@ -961,7 +962,7 @@ void lobby_screen(float ui) {
     if (l.starting) {
         ImGui::Dummy(ImVec2(0, 8 * ui));
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(kGood, "Both players are ready and the host pressed START: starting the game...");
+        ImGui::TextColored(kGood, "Both players are ready: starting the game...");
         ImGui::PopTextWrapPos();
     }
     ImGui::EndChild();
@@ -979,16 +980,24 @@ void lobby_screen(float ui) {
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - bw));
     if (st.is_host) {
         const bool can = l.host_ready && l.guest_ready && !l.starting;
+        // Both ready: the game starts by itself after a short count (either player can still press Not ready).
+        // START starts it at once.
+        {
+            static double both_since = -1;
+            if (!can) both_since = -1;
+            else if (both_since < 0) both_since = ImGui::GetTime();
+            if (can && ImGui::GetTime() - both_since >= 3.0) np::start();
+        }
         ImGui::BeginDisabled(!can);
         ImGui::PushStyleColor(ImGuiCol_Button, kBlood);
         if (ImGui::Button("START", ImVec2(bw, bh))) np::start();
         ImGui::PopStyleColor();
         ImGui::EndDisabled();
         if (!can && !l.starting && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Both players must be ready");
+            ImGui::SetTooltip("Both players must be ready: the game then starts by itself in 3 seconds");
     } else {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(kMuted, "%s", l.starting ? "Starting..." : "The host presses START");
+        ImGui::TextColored(kMuted, "%s", l.starting ? "Starting..." : l.host_ready && l.guest_ready ? "Starting in a moment..." : "Starts when both are ready");
     }
 }
 
@@ -1253,7 +1262,7 @@ bool run() {
         } else {
         int row_i = 0;
         for (const auto& o : settings::options()) {
-            if (o.choices.size() < 2 || std::strcmp(o.section, pages[size_t(page)])) continue;
+            if (o.choices.size() < 2 || std::strcmp(o.section, pages[size_t(page)]) || !settings::shown(o)) continue;
             if (row_i++ > 0) {  // a hairline between settings
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y - ImGui::GetStyle().ItemSpacing.y / 2 - 1),

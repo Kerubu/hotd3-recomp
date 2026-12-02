@@ -24,6 +24,10 @@ struct Option {
 };
 
 const std::vector<Option>& options();
+// Kept in the table but not shown in the launcher (its value stays the default unless the environment sets it).
+bool hidden(const Option& o);
+// Shown in the launcher with the current values (hidden ones never; some only with another setting).
+bool shown(const Option& o);
 void load();  // from the settings file (missing file: defaults)
 bool save();  // writes the settings file
 // Make `dir` the data folder ("" = the default per-user folder): settings.ini moves there and is
