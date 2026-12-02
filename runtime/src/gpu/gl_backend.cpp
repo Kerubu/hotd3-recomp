@@ -1625,6 +1625,9 @@ bool hud_enabled(const DrawState& d) {
         // texture, near that side. They go with the column (half of it stayed at the 4:3 place).
         static std::unordered_map<u64, u64> shell_tex;  // texture hash -> last epoch on a column shell
         constexpr u64 kShellFlame = 0x511e587842d9c755ull;
+        // (The DBR lab's boss fight draws the flame with another texture, 32x16: it stayed at the 4:3 place
+        // with its glow while the shell went out to the side -- Harry's F9 capture, player 2.)
+        constexpr u64 kShellFlameBoss = 0x5cfb6144fa9b5fabull;
         const float cx = (d.bx0 + d.bx1) * 0.5f;
         bool flying = false;
         if (!column && (cx < 260.0f || cx > 380.0f)) {
@@ -1650,7 +1653,7 @@ bool hud_enabled(const DrawState& d) {
             };
             const bool flame_size = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
             const float cy = (d.by0 + d.by1) * 0.5f;
-            if (g_draw_tex0_hash == kShellFlame) {
+            if (g_draw_tex0_hash == kShellFlame || g_draw_tex0_hash == kShellFlameBoss) {
                 // (Right after the shot the flame is bigger and nearer: limits of w 600 and 100 px let its
                 // first few frames stay at the 4:3 place before it jumped out.)
                 flying = flame_size;
@@ -1841,6 +1844,17 @@ bool hud_enabled(const DrawState& d) {
         std::fprintf(stderr, "[bottom] frame %llu box %.0f,%.0f-%.0f,%.0f w %g side %d (prev %d near %d text %d) cut %llu\n",
                      (unsigned long long)g_epoch, box.x0, box.y0, box.x1, box.y1, d.bw0, side,
                      it != g_hud_prev_side.end() ? it->second : 99, near, int(text), (unsigned long long)g_cutscene_epoch);
+    // The continue countdown's digit goes with the CONTINUE? above it (with two players, player 2's
+    // CONTINUE? went out to the right and its digit stayed nearer the middle -- Harry's F9 capture).
+    // Known by the word's first tile; the digit is drawn after it, below it and within its width.
+    {
+        constexpr u64 kContinueTile = 0x758ed43bc321b657ull;
+        static struct { int side = 0; u64 epoch = ~0ull; float x0 = 0, y1 = 0; } cont;
+        if (g_draw_tex0_hash == kContinueTile && side) cont = {side, g_epoch, box.x0, box.y1};
+        else if (!side && cont.epoch != ~0ull && cont.epoch + 1 >= g_epoch && box.y0 >= cont.y1 - 2.0f && box.y1 <= cont.y1 + 80.0f &&
+                 box.x0 >= cont.x0 - 8.0f && box.x1 <= cont.x0 + 200.0f)
+            side = cont.side;
+    }
     if (!side) HUD_NO;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;
