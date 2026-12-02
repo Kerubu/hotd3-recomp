@@ -1170,29 +1170,7 @@ void det_chunk(uint64_t n) {
         }
         aci::tick(kFrame * kFramesPerChunk);
         // (the sound device's queue: drop a chunk rather than let latency build up)
-        const int queued = g_stream ? SDL_GetAudioStreamQueued(g_stream) : 48000 * 4 * 50 / 1000;
-        // While the game runs slower than real time (netplay: loading on the shared clock), the sound comes in
-        // bursts with gaps between them, which crackled (Harry: "the audio cracks"). When the device's queue has
-        // run dry, 30 ms of silence go first (a cushion against the next gap) and the chunk fades in. (Build 19
-        // faded out below 10 ms and back in only above 40 ms: at real-time speed the queue never got back over
-        // 40 ms, so the sound stayed off -- Harry: "in game this results in no audio".)
-        {
-            const int n = kFrame * kFramesPerChunk;
-            if (static const bool tq = std::getenv("HOTD3_TRACE_AUDIO_QUEUE") != nullptr; tq) {
-                static int k = 0;
-                if (++k % 190 == 0) std::fprintf(stderr, "[apu] queued %.1f ms\n", queued / (48000.0 * 4 / 1000));
-            }
-            if (g_stream && queued < 48000 * 4 * 2 / 1000) {
-                static const std::vector<int16_t> silence(size_t(48000 * 30 / 1000) * 2, 0);  // (to this PC's device only)
-                SDL_PutAudioStreamData(g_stream, silence.data(), int(silence.size() * sizeof(int16_t)));
-                for (int i = 0; i < n; ++i) {
-                    const float g = float(i) / float(n);
-                    buf[2 * i] *= g;
-                    buf[2 * i + 1] *= g;
-                }
-            }
-        }
-        if (!g_stream || queued < 48000 * 4 * 150 / 1000) output(buf, kFrame * kFramesPerChunk);
+        if (!g_stream || SDL_GetAudioStreamQueued(g_stream) < 48000 * 4 * 150 / 1000) output(buf, kFrame * kFramesPerChunk);
         det_chunk(n + 1);
     });
 }
