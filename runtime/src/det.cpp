@@ -42,7 +42,10 @@ std::atomic<int64_t> g_wall_skip{0};  // wall time not counted (netplay waits an
 int64_t wall_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - g_wall0).count() - g_wall_skip.load(std::memory_order_relaxed); }
 
 // Keep virtual time from running ahead of the wall clock (by more than a little).
+// A game that fell behind (a slow PC or GPU, a long load) carries on from there at normal speed:
+// catching up by running fast made the attract race (netplay).
 void pace(int64_t target) {
+    if (const int64_t behind = wall_ns() - target; behind > 100'000'000) g_wall_skip.fetch_add(behind - 100'000'000, std::memory_order_relaxed);
     for (;;) {
         const int64_t ahead = target - wall_ns();
         if (ahead <= 2'000'000) return;

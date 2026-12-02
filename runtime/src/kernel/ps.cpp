@@ -347,7 +347,14 @@ KEXPORT(KeSetBasePriorityThread) {
     // threads' shared priority on every unlock, thousands of times a second: handing
     // over there let one server thread run inside another's loop (and free a stream it
     // was walking -- a crash right as a mission starts).
-    if (t == t_self && sched::preempted()) sched::yield_preempted();
+    if (det::g_on) {
+        // (Deterministic mode: the same rule on the virtual scheduler. Without it, a thread that a lock
+        // holder resumed at priority 15 waited until every thread above it blocked: CRI's thread at
+        // 0xBE7B0 never ran again, and starting a game stuck on the black HOLD YOUR FIRE screen.)
+        sched::det_check_preempt();
+    } else if (t == t_self && sched::preempted()) {
+        sched::yield_preempted();
+    }
     return u32(old);
 }
 KEXPORT(KeSetDisableBoostThread) { return 0; }
