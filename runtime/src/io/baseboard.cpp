@@ -742,4 +742,15 @@ bool reset_gun_adjustment() {
 
 const char* system_region() { return region_from_system(); }
 
+// Netplay: both games must start from the same board. The EEPROM dumps in work/bios are optional (some
+// players' sets have them, some don't), so a netplay game goes without them on both PCs, as if missing.
+void forget_dumps() {
+    std::fill(g_region.begin(), g_region.end(), uint8_t(0xFF));
+    apply_default_gun_adjustment();
+    apply_region();
+    apply_coin();
+    apply_game_assignments();
+    std::fprintf(stderr, "[baseboard] netplay: base board EEPROM dumps not used (the same on both PCs)\n");
+}
+
 }  // namespace hotd3::io::baseboard

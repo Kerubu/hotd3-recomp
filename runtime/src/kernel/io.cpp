@@ -4,6 +4,7 @@
 // are resolved through a symbolic-link table to a device, and devices map to
 // host directories. Lookups are case-insensitive like FATX.
 #include <chrono>
+#include "det.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -232,6 +233,9 @@ void write_iosb(u32 iosb, u32 status, u32 info) {
 }
 
 s64 to_filetime(const struct stat& st) {
+    // Netplay (deterministic mode): one fixed date for every file. The real dates differ from PC to PC
+    // (when each player installed the game) and the game keeps them in memory: the two games went apart.
+    if (det::g_on) return 134116992000000000LL;  // 1 Jan 2026
 #ifdef _WIN32
     return s64(st.st_mtime) * 10000000 + 116444736000000000LL;
 #else

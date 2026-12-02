@@ -110,6 +110,9 @@ void set16(uint32_t off, uint16_t v) { std::memcpy(g_regs + off, &v, 2); }
 
 }  // namespace
 
+// Netplay: the media board's flash dump (optional, in work/bios) isn't used, the same on both PCs.
+void forget_flash() { g_flash.clear(); }
+
 void init() {
     set16(0x1E, 0x1000);
     set16(0x20, 0x00A0);

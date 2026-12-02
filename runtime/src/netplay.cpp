@@ -7,6 +7,7 @@
 #include "hotd3/recomp.h"
 #include "io/baseboard.h"
 #include "io/jvs.h"
+#include "io/mediaboard.h"
 #include "gpu/gl_backend.h"
 #include "platform.h"
 #include "settings.h"
@@ -53,6 +54,11 @@ namespace {
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
 constexpr uint8_t kProto = 7;
+// (Read once: the network thread must not call getenv while the main thread sets variables -- setenv
+// can move the environment under it: a crash seen in testing.)
+bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") != nullptr; return on; }
+bool g_stream_on() { static const bool on = std::getenv("HOTD3_NETPLAY_STREAM") != nullptr; return on; }
+int g_test_latency() { static const int ms = std::getenv("HOTD3_NETPLAY_TEST_LATENCY") ? std::atoi(std::getenv("HOTD3_NETPLAY_TEST_LATENCY")) : 0; return ms; }
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
                     kSyncIn, kSyncAuth, kSyncHash };
 
@@ -244,9 +250,10 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
             const Lobby want = get_lobby(r);
             if (!r.ok) return;
             Lobby& l = g_st.lobby;
-            // (The input buffer, delay and cheats are the host's to set: the guest only swaps sides.)
+            // (Every lobby setting is the host's now, sides too: the guest's request changes nothing, and the
+            // lobby sent back puts the guest's view right.)
+            (void)want;
             Lobby merged = l;
-            merged.host_slot = want.host_slot;
             if (!same_settings(merged, l)) {
                 copy_settings(l, merged);
                 l.host_ready = l.guest_ready = 0;
@@ -332,7 +339,11 @@ void loop() {
         fd_set fds;
         FD_ZERO(&fds);
         FD_SET(g_sock, &fds);
-        timeval tv{0, 10000};
+        // (Testing: HOTD3_NETPLAY_TEST_LATENCY=ms holds every received packet that long, as a far-away connection.)
+        const int test_latency = g_test_latency();
+        struct Held { Clock::time_point due; std::vector<uint8_t> data; sockaddr_in from; };
+        static std::vector<Held> held;
+        timeval tv{0, test_latency > 0 ? 1000 : 10000};
         if (select(int(g_sock) + 1, &fds, nullptr, nullptr, &tv) > 0) {
             for (int k = 0; k < 32; ++k) {
                 uint8_t buf[1500];
@@ -340,12 +351,22 @@ void loop() {
                 socklen_t fl = sizeof from;
                 const int n = int(recvfrom(g_sock, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fl));
                 if (n <= 0) break;
+                if (test_latency > 0) {
+                    held.push_back({Clock::now() + std::chrono::milliseconds(test_latency), std::vector<uint8_t>(buf, buf + n), from});
+                    continue;
+                }
                 handle(buf, size_t(n), from);
                 if (!g_run) break;
             }
         }
+        if (!held.empty()) {
+            const auto t = Clock::now();
+            size_t i = 0;
+            for (; i < held.size() && held[i].due <= t; ++i) handle(held[i].data.data(), held[i].data.size(), held[i].from);
+            held.erase(held.begin(), held.begin() + long(i));
+        }
         const auto now = Clock::now();
-        if (std::getenv("HOTD3_NETPLAY_TRACE")) {
+        if (g_trace_on()) {
             static auto last = now;
             if (now - last > std::chrono::seconds(2)) {
                 last = now;
@@ -442,6 +463,7 @@ void stop_thread() {
 }
 
 void start_thread() {
+    g_trace_on(); g_stream_on(); g_test_latency();  // (read here, on this thread, before the network thread runs)
     g_run = true;
     g_started = Clock::now();
     g_thread = std::thread(loop);
@@ -489,7 +511,7 @@ void on_input(Reader& r) {
     if (!std::isfinite(in.x) || !std::isfinite(in.y)) return;
     std::lock_guard lk(g_in_mu);
     if (g_in.any && int32_t(in.seq - g_in.seq) <= 0) return;  // (an older packet, late)
-    if (std::getenv("HOTD3_NETPLAY_TRACE")) {
+    if (g_trace_on()) {
         static uint32_t n = 0;
         if (++n % 500 == 1 || std::memcmp(in.count, g_in.count, sizeof in.count))
             std::fprintf(stderr, "[netplay] trace: input %u from the other player (start presses %u)\n", n, in.count[4]);
@@ -869,7 +891,7 @@ void begin_game() {
     g_my_player = g_st.is_host == host_p1 ? 0 : 1;
     g_role = int(g_st.is_host ? Role::Host : Role::Guest);
     g_level = g_game_lobby.quality == 1 ? 1 : g_game_lobby.quality == 3 ? kLevelCount - 1 : 2;
-    if (g_st.is_host && !g_enc_run && std::getenv("HOTD3_NETPLAY_STREAM")) {
+    if (g_st.is_host && !g_enc_run && g_stream_on()) {
         g_enc_run = true;
         g_enc_thread = std::thread(encoder);
     }
@@ -953,7 +975,7 @@ bool remote_input(float& x, float& y, unsigned& held, int presses[6]) {
     for (int a = 0; a < 6; ++a) {
         presses[a] = std::min(5, int(uint16_t(g_in.count[a] - g_in_taken[a])));
         g_in_taken[a] = g_in.count[a];
-        if (presses[a] && std::getenv("HOTD3_NETPLAY_TRACE"))
+        if (presses[a] && g_trace_on())
             std::fprintf(stderr, "[netplay] trace: the other player pressed action %d (aim %.0f,%.0f)\n", a, x, y);
     }
     return true;
@@ -1261,6 +1283,9 @@ void sync_begin() {
     std::filesystem::remove_all("work/netplay_hdd", ec);
     std::filesystem::create_directories("work/netplay_hdd", ec);
     platform::set_env("HOTD3_HDD_DIR", "work/netplay_hdd");
+    // (and the same board on both: the optional dumps in work/bios aren't used)
+    io::baseboard::forget_dumps();
+    io::mediaboard::forget_flash();
     std::lock_guard lk(g_sy_mu);
     g_sync_on = true;
     g_hia = g_game_lobby.buffer == Buffer::HostInputAuthority;
@@ -1282,8 +1307,25 @@ std::string sync_desync_note() {
     return g_desync_cycle == kNone ? "" : "desync at frame " + std::to_string((g_desync_cycle + 1) * 128);
 }
 
+// Every 10 s of play, how long this PC waited for the other one (the log shows a slow connection or PC).
+int64_t g_wait_ns = 0, g_wait_max_ns = 0;
+void wait_stats(uint32_t n) {
+    static Clock::time_point since = Clock::now();
+    static uint32_t frames = 0;
+    ++frames;
+    const auto now = Clock::now();
+    if (now - since < std::chrono::seconds(10)) return;
+    const double secs = std::chrono::duration<double>(now - since).count();
+    std::fprintf(stderr, "[netplay] frame %u: %.0f frames/s over %.0f s; waited %lld ms for the other PC (longest %lld ms); round trip %d ms\n",
+                 n, frames / secs, secs, (long long)(g_wait_ns / 1000000), (long long)(g_wait_max_ns / 1000000), g_st.ping_ms);
+    since = now;
+    frames = 0;
+    g_wait_ns = g_wait_max_ns = 0;
+}
+
 void sync_frame(uint64_t frame64, io::PadFrame* pads) {
     const uint32_t n = uint32_t(frame64);
+    wait_stats(n);
     const int me = g_my_player, other = me ^ 1;
     const io::PadFrame local = pads[me], neutral{};
     std::unique_lock lk(g_sy_mu);
@@ -1294,7 +1336,12 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         const auto wait0 = Clock::now();
         struct Skip {  // (waiting for the other PC: virtual time doesn't rush to catch up afterwards)
             Clock::time_point t0;
-            ~Skip() { det::skip_wall(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t0).count()); }
+            ~Skip() {
+                const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t0).count();
+                det::skip_wall(ns);
+                g_wait_ns += ns;
+                g_wait_max_ns = std::max<int64_t>(g_wait_max_ns, ns);
+            }
         } skip{wait0};
         lk.unlock();
         flush_outbox();

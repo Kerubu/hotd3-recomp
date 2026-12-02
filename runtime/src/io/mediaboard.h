@@ -8,5 +8,7 @@
 namespace hotd3::io::mediaboard {
 
 void init();
+// Netplay: the flash dump isn't used (the same on both PCs).
+void forget_flash();
 
 }  // namespace hotd3::io::mediaboard

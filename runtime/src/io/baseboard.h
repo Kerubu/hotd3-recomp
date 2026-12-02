@@ -14,5 +14,7 @@ void init();  // loads EEPROM dumps, attaches both functions to USB0
 bool reset_gun_adjustment();
 // The region "From your system" picks on this PC: "japan", "usa" or "export".
 const char* system_region();
+// Netplay: the board as if work/bios had no EEPROM dumps, the same on both PCs.
+void forget_dumps();
 
 }  // namespace hotd3::io::baseboard

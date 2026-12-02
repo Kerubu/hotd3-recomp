@@ -746,8 +746,8 @@ void lobby_screen(float ui) {
     ImGui::TextColored(kMuted, "  %s %s  |  ping %s", st.is_host ? "hosting for" : "connected to", st.peer_name.c_str(),
                        st.ping_ms < 0 ? "..." : (std::to_string(st.ping_ms) + " ms").c_str());
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextColored(kMuted, "Both players see the same lobby. The host sets the input buffer, delay and cheats; either player can "
-                               "swap sides. A change clears both Ready marks.");
+    ImGui::TextColored(kMuted, "Both players see the same lobby. The host sets the sides, input buffer, delay, cheats and game "
+                               "assignments. A change clears both Ready marks.");
     ImGui::PopTextWrapPos();
     ImGui::Dummy(ImVec2(0, 6 * ui));
 
@@ -779,13 +779,16 @@ void lobby_screen(float ui) {
         card("p1", "PLAYER 1", p1, p1_ready);
         ImGui::SameLine();
         card("p2", "PLAYER 2", p2, p2_ready);
+        ImGui::BeginDisabled(!st.is_host);  // (the host's to swap)
         if (ImGui::Button("Swap sides")) {
             np::Lobby w2 = l;
             w2.host_slot ^= 1;
             np::change_settings(w2);
         }
+        ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::TextColored(kMuted, "Player 1 shoots on the left of the screen's HUD, Player 2 on the right.");
+        ImGui::TextColored(kMuted, "%s", st.is_host ? "Player 1 shoots on the left of the screen's HUD, Player 2 on the right."
+                                                    : "The host swaps sides. Player 1 is on the left of the HUD, Player 2 on the right.");
     }
 
     // This PC's controls: Player 1's saved controls (the single-player ones), on whichever side this PC plays;
@@ -913,8 +916,10 @@ void lobby_screen(float ui) {
     }
     ImGui::EndDisabled();
 
-    ImGui::SeparatorText(host_only ? "Picture quality (set by the host)" : "Picture quality");
-    {
+    // (Picture quality: only for the old streamed netplay, HOTD3_NETPLAY_STREAM. In lockstep each PC draws the
+    // game itself, with its own graphics settings.)
+    if (std::getenv("HOTD3_NETPLAY_STREAM")) {
+        ImGui::SeparatorText(host_only ? "Picture quality (set by the host)" : "Picture quality");
         static const char* const kQ[4] = {"Automatic", "Low", "Medium", "High"};
         static const char* const kQHelp[4] = {
             "Adapts to the connection: lower when pictures get lost or delayed, higher when there's room.",
