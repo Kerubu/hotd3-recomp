@@ -1146,7 +1146,7 @@ void output(const float* buf, int frames) {
         pcm[2 * i + 1] = int16_t(std::lrint(std::clamp(r * gain, -1.0f, 1.0f) * 32767.0f));
     }
     if (g_stream) SDL_PutAudioStreamData(g_stream, pcm, frames * 4);
-    if (netplay::game_role() == netplay::Role::Host) netplay::host_audio(pcm, frames);  // (to the other player)
+    if (netplay::streaming()) netplay::host_audio(pcm, frames);  // (to the other player)
     if (g_wav) {
         std::fwrite(pcm, 4, frames, g_wav);
         g_wav_bytes += frames * 4;

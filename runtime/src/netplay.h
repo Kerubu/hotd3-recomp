@@ -89,6 +89,8 @@ void stream_size(int pic_w, int pic_h, int& w, int& h);
 void host_frame(const uint8_t* bgra, int w, int h, const FrameMeta& m);
 // Host: the game's sound as played (48 kHz stereo).
 void host_audio(const int16_t* pcm, int frames);
+// This PC streams its picture and sound to the other player (the HOTD3_NETPLAY_STREAM mode; lockstep sends neither).
+bool streaming();
 // Host: the guest's controls (their player): aim in game pixels, held buttons (bit per action:
 // trigger, reload, pedal, change, start, coin) and presses since the last call. False: none yet.
 bool remote_input(float& x, float& y, unsigned& held, int presses[6]);

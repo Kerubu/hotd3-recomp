@@ -1539,7 +1539,7 @@ bool present() {
     }
     const auto t_pr = Clock::now();
     // Netplay host: each new picture also goes to the other player (scaled down on the GPU).
-    const bool streaming = netplay::game_role() == netplay::Role::Host;
+    const bool streaming = netplay::streaming();
     int stream_w = 0, stream_h = 0;
     if (streaming && fresh) netplay::stream_size(g_src_w, g_src_h, stream_w, stream_h);
 #ifdef HOTD3_HAVE_VULKAN

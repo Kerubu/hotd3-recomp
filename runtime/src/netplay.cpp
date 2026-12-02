@@ -830,13 +830,17 @@ void begin_game() {
     g_my_player = g_st.is_host == host_p1 ? 0 : 1;
     g_role = int(g_st.is_host ? Role::Host : Role::Guest);
     g_level = g_game_lobby.quality == 1 ? 1 : g_game_lobby.quality == 3 ? kLevelCount - 1 : 2;
-    if (g_st.is_host && !g_enc_run) {
+    if (g_st.is_host && !g_enc_run && std::getenv("HOTD3_NETPLAY_STREAM")) {
         g_enc_run = true;
         g_enc_thread = std::thread(encoder);
     }
 }
 
 Role game_role() { return Role(g_role.load()); }
+bool streaming() {  // (the picture-streaming mode, HOTD3_NETPLAY_STREAM: else lockstep, with no picture or sound sent)
+    static const bool stream = std::getenv("HOTD3_NETPLAY_STREAM") != nullptr;
+    return stream && game_role() == Role::Host;
+}
 int my_player() { return g_my_player; }
 int remote_player() { return g_my_player ^ 1; }
 Lobby game_lobby() { return g_game_lobby; }
@@ -875,7 +879,7 @@ void host_frame(const uint8_t* bgra, int w, int h, const FrameMeta& m) {
 }
 
 void host_audio(const int16_t* pcm, int frames) {
-    if (game_role() != Role::Host) return;
+    if (!streaming()) return;
     // 5 ms packets (240 frames: 960 bytes).
     static int16_t acc[240 * 2];
     static int have = 0;
@@ -1018,6 +1022,8 @@ PadSlot g_mine[kRing], g_theirs[kRing];
 PairSlot g_auth[kRing];
 uint32_t g_mine_newest = kNone, g_auth_newest = kNone;
 io::PadFrame g_theirs_latest;
+uint32_t g_theirs_newest = 0xFFFFFFFFu;  // the newest frame the other PC has sent controls for (where its game is)
+constexpr uint32_t kHiaLead = 12;  // Host Input Authority: how far the host's game may run ahead of the other PC's
 bool g_sync_on = false, g_hia = false;
 int g_delay = 2;
 std::string g_end_msg;
@@ -1133,7 +1139,7 @@ void on_sync(Type t, Reader& r) {  // (g_mu held)
             const io::PadFrame p = get_pad(r);
             if (!r.ok) return;
             g_theirs[f % kRing] = PadSlot{f, p};
-            if (f == newest) g_theirs_latest = p;
+            if (f == newest && (g_theirs_newest == kNone || newest >= g_theirs_newest)) g_theirs_latest = p, g_theirs_newest = newest;
         }
     } else if (t == kSyncAuth) {
         const uint32_t newest = r.u32(), count = r.u8();
@@ -1248,6 +1254,13 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         std::fprintf(stderr, "[netplay] both games started (frame %u)\n", n);
     }
     if (g_hia && host) {
+        // (The other PC's game may fall behind -- a slower PC, a lost packet: the host waits for it rather than
+        // running away, as in Fair Input Delay; the packets repeat only the newest frames.)
+        if (n > kHiaLead &&
+            !wait_for([&] { return g_theirs_newest != kNone && g_theirs_newest + kHiaLead >= n; }, [&] { send_auth(); })) {
+            pads[0] = pads[1] = neutral;
+            return;
+        }
         pads[me] = local;
         pads[other] = g_theirs_latest;
         g_auth[n % kRing] = PairSlot{n, {pads[0], pads[1]}};
