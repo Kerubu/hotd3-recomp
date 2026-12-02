@@ -419,9 +419,12 @@ static std::string model_name(uint32_t model) {
 }
 static void model_trace(Cpu& c, uint32_t entry) {
     static const char* const e = std::getenv("HOTD3_MODEL_TRACE");
-    static const bool off = e && !std::strcmp(e, "0"), all = e && !std::strcmp(e, "all");
+    static const bool off = e && !std::strcmp(e, "0");
     static int lines = 0;
-    if (off || lines >= 400) return;
+    if (off || lines >= 3000) return;
+    // Every request and copy once the final chapter's models are loaded (slot 2744, st5_start): the
+    // test16 trace (st5_ names only) logged nothing at all there, so the lift's objects ask some other way.
+    const bool all = (e && !std::strcmp(e, "all")) || (rd<uint32_t>(0x2FDF44u + 12 * 2744 + 4) & 0xC0000000u) == 0xC0000000u;
     const uint32_t ret = rd<uint32_t>(c.esp), arg = rd<uint32_t>(c.esp + 4);
     if (entry == 0x00086450) {  // (model index)
         const uint32_t slot = arg < 5000 ? 0x2FDF44u + 12 * arg : 0;
@@ -435,8 +438,11 @@ static void model_trace(Cpu& c, uint32_t entry) {
     } else {  // 0x109AB0 (model, ?, ?)
         const std::string nm = model_name(arg);
         if (!all && nm.rfind("st5_", 0) != 0 && arg) return;
+        int slot = -1;  // (which slot of the model table holds it)
+        for (int i = 2600; i < 3000 && arg; ++i)
+            if (rd<uint32_t>(0x2FDF44u + 12 * uint32_t(i) + 8) == arg) { slot = i; break; }
         ++lines;
-        std::fprintf(stderr, "[model] %.1f s: copy of %s (%08x) from %08x\n", log::uptime(), nm.c_str(), arg, ret);
+        std::fprintf(stderr, "[model] %.1f s: copy of %s (%08x, slot %d) from %08x\n", log::uptime(), nm.c_str(), arg, slot, ret);
     }
 }
 
