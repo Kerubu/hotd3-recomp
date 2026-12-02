@@ -38,7 +38,8 @@ void (*g_post)() = nullptr;
 thread_local bool t_in_service = false;
 
 const auto g_wall0 = std::chrono::steady_clock::now();
-int64_t wall_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - g_wall0).count(); }
+std::atomic<int64_t> g_wall_skip{0};  // wall time not counted (netplay waits and pauses: no catching up afterwards)
+int64_t wall_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - g_wall0).count() - g_wall_skip.load(std::memory_order_relaxed); }
 
 // Keep virtual time from running ahead of the wall clock (by more than a little).
 void pace(int64_t target) {
@@ -123,6 +124,8 @@ void idle_step() {
     if (at > now_ns()) g_jump_ns += at - now_ns();
     service(true);
 }
+
+void skip_wall(int64_t ns) { if (ns > 0) g_wall_skip.fetch_add(ns, std::memory_order_relaxed); }
 
 void stall(int64_t ns) {
     g_jump_ns += std::max<int64_t>(0, ns);

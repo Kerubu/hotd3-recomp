@@ -16,6 +16,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "io/input.h"
 #include "io/jvs.h"
+#include "netplay.h"
 #include "pause.h"
 #include "settings.h"
 
@@ -163,7 +164,10 @@ void test_open(bool want, bool options) {
     if (!want && pause::active()) close();
 }
 bool exit_requested() { return g_exit; }
-const gpu::dev::OverlayImage* image() { return pause::active() && g_has_img ? &g_img : nullptr; }
+// The other player paused the netplay game: a panel says so (no menu; they resume it).
+static int remote_paused_by() { return pause::active() || !netplay::sync_active() ? -1 : netplay::sync_paused_by(); }
+static bool shown() { return pause::active() || remote_paused_by() >= 0; }
+const gpu::dev::OverlayImage* image() { return shown() && g_has_img ? &g_img : nullptr; }
 
 bool handle_event(SDL_Window* win, const SDL_Event& e) {
     const bool toggle = io::input::is_pause_event(e);
@@ -234,7 +238,11 @@ bool handle_event(SDL_Window* win, const SDL_Event& e) {
 }
 
 void frame(SDL_Window* win) {
-    if (!pause::active()) return;
+    const int remote = remote_paused_by();
+    if (!pause::active() && remote < 0) {
+        g_has_img = false;
+        return;
+    }
     int ww = 0, wh = 0;
     SDL_GetWindowSizeInPixels(win, &ww, &wh);
     if (ww <= 0 || wh <= 0) return;
@@ -259,13 +267,15 @@ void frame(SDL_Window* win) {
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("pause", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), g_page == Page::kMain ? "PAUSED" : "OPTIONS");
+    ImGui::TextColored(ImVec4(0.95f, 0.25f, 0.25f, 1.0f), remote >= 0 || g_page == Page::kMain ? "PAUSED" : "OPTIONS");
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
     const float bw = ImGui::GetContentRegionAvail().x;
-    if (g_page == Page::kMain) {
+    if (remote >= 0) {
+        ImGui::TextWrapped("Player %d paused the game. It goes on when they resume.", remote + 1);
+    } else if (g_page == Page::kMain) {
         if (g_focus_first) ImGui::SetKeyboardFocusHere(), ImGui::SetNavCursorVisible(true), g_focus_first = false;
         if (ImGui::Button("Resume", ImVec2(bw, 0))) close();
         if (ImGui::Button("Options", ImVec2(bw, 0))) {
@@ -330,7 +340,7 @@ void frame(SDL_Window* win) {
     SDL_FlushRenderer(g_ren);
     ImGui::SetCurrentContext(prev);
     // To the overlay picture: 0xAARRGGBB, alpha either drawn or not (no blending there).
-    if (!pause::active()) return;  // (Resume was chosen this frame)
+    if (!shown()) return;  // (Resume was chosen this frame)
     if (!fitted) {
         g_has_img = g_has_img && g_img.h == ph;  // nothing new to show yet (the next frame is fitted)
         return;

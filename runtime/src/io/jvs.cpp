@@ -340,6 +340,10 @@ static PadFrame det_local(int p) {
     if (g.offscreen) f.bits |= kPadOffscreen;
     if (g_state.test) f.bits |= kPadTest;
     if (g_state.service) f.bits |= kPadService;
+    if (netplay::pause_wanted()) {  // (netplay pause menu: this player presses nothing meanwhile)
+        f.bits &= kPadOffscreen;
+        f.flags |= kPadFlagPause;
+    }
     return f;
 }
 

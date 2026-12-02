@@ -522,6 +522,8 @@ int main(int argc, char** argv) {
     // detached and keep running until the process ends, so destroying the Vulkan device or
     // the GL context under them can crash. Only the audio thread is stopped (it polls the
     // SDL audio stream), and fullscreen is left so a changed display mode is restored.
+    // (Netplay: the other PC is told at once -- "The other player left" -- rather than timing out.)
+    if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
     audio::apu::shutdown();
     SDL_SetWindowFullscreen(win, false);
     SDL_SyncWindow(win);

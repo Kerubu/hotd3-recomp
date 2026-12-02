@@ -37,6 +37,8 @@ void service(bool deliver);
 void idle_step();
 // KeStallExecutionProcessor: spend this much virtual time.
 void stall(int64_t ns);
+// Wall time that virtual time shouldn't catch up on afterwards (netplay: waiting for the other PC, a pause).
+void skip_wall(int64_t ns);
 // Delivers queued interrupts and DPCs inline (set by the kernel). Returns true if it ran any.
 void set_deliver_hook(bool (*hook)());
 // Runs after every service (the GPU catches up there).

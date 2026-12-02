@@ -52,7 +52,7 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 3;
+constexpr uint8_t kProto = 4;
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
                     kSyncIn, kSyncAuth, kSyncHash };
 
@@ -1022,6 +1022,14 @@ PadSlot g_mine[kRing], g_theirs[kRing];
 PairSlot g_auth[kRing];
 uint32_t g_mine_newest = kNone, g_auth_newest = kNone;
 io::PadFrame g_theirs_latest;
+// Synced pause: a player's pause flag rising in a frame's controls freezes both games at that frame, until
+// neither player wants the pause (each PC's wish rides on its lockstep packets).
+std::atomic<bool> g_pause_want{false};
+uint32_t g_frozen_at = 0xFFFFFFFFu;     // the frame both games are frozen at (kNone: not frozen)
+int g_paused_by = -1;                   // who paused (player index), while frozen
+uint32_t g_peer_pause_frame = 0xFFFFFFFFu;  // the other PC's latest report: frozen at this frame...
+bool g_peer_pause_want = false;             // ...and still wanting the pause
+bool g_last_pause[2] = {false, false};
 uint32_t g_theirs_newest = 0xFFFFFFFFu;  // the newest frame the other PC has sent controls for (where its game is)
 constexpr uint32_t kHiaLead = 12;  // Host Input Authority: how far the host's game may run ahead of the other PC's
 bool g_sync_on = false, g_hia = false;
@@ -1038,6 +1046,7 @@ void put_pad(Buf& b, const io::PadFrame& f) {
     b.u8(uint8_t(f.x)); b.u8(uint8_t(f.x >> 8)); b.u8(uint8_t(f.y)); b.u8(uint8_t(f.y >> 8));
     b.u8(uint8_t(f.px)); b.u8(uint8_t(uint16_t(f.px) >> 8)); b.u8(uint8_t(f.py)); b.u8(uint8_t(uint16_t(f.py) >> 8));
     b.u8(f.bits);
+    b.u8(f.flags);
 }
 io::PadFrame get_pad(Reader& r) {
     io::PadFrame f;
@@ -1046,6 +1055,7 @@ io::PadFrame get_pad(Reader& r) {
     f.px = int16_t(uint16_t(r.u8() | r.u8() << 8));
     f.py = int16_t(uint16_t(r.u8() | r.u8() << 8));
     f.bits = r.u8();
+    f.flags = r.u8();
     return f;
 }
 
@@ -1071,6 +1081,8 @@ void send_mine() {  // (g_sy_mu held) this side's newest controls, repeated
     b.u32(g_mine_newest);
     b.u8(uint8_t(count));
     for (uint32_t f = g_mine_newest + 1 - count; f <= g_mine_newest; ++f) put_pad(b, g_mine[f % kRing].pad);
+    b.u32(g_frozen_at);
+    b.u8(g_pause_want.load() ? 1 : 0);
     queue_peer(b);
 }
 void send_auth() {  // (g_sy_mu held; host, Host Input Authority)
@@ -1083,6 +1095,8 @@ void send_auth() {  // (g_sy_mu held; host, Host Input Authority)
         put_pad(b, g_auth[f % kRing].pad[0]);
         put_pad(b, g_auth[f % kRing].pad[1]);
     }
+    b.u32(g_frozen_at);
+    b.u8(g_pause_want.load() ? 1 : 0);
     queue_peer(b);
 }
 
@@ -1129,6 +1143,13 @@ void fingerprint_step(uint32_t frame) {
 }  // namespace
 
 namespace {
+void read_pause_state(Reader& r) {  // (g_sy_mu held) the pause report at the end of a controls packet
+    const uint32_t frozen = r.u32();
+    const uint8_t want = r.u8();
+    if (!r.ok) return;
+    g_peer_pause_frame = frozen;
+    g_peer_pause_want = want & 1;
+}
 void on_sync(Type t, Reader& r) {  // (g_mu held)
     std::lock_guard lk(g_sy_mu);
     if (t != kSyncHash) g_peer_started = true;
@@ -1141,6 +1162,7 @@ void on_sync(Type t, Reader& r) {  // (g_mu held)
             g_theirs[f % kRing] = PadSlot{f, p};
             if (f == newest && (g_theirs_newest == kNone || newest >= g_theirs_newest)) g_theirs_latest = p, g_theirs_newest = newest;
         }
+        read_pause_state(r);
     } else if (t == kSyncAuth) {
         const uint32_t newest = r.u32(), count = r.u8();
         if (!r.ok || count == 0 || count > newest + 1) return;
@@ -1149,6 +1171,7 @@ void on_sync(Type t, Reader& r) {  // (g_mu held)
             if (!r.ok) return;
             g_auth[f % kRing] = s;
         }
+        read_pause_state(r);
     } else if (t == kSyncHash) {
         const uint32_t cycle = r.u32();
         const uint64_t h = r.u64();
@@ -1226,6 +1249,11 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
     const bool host = game_role() == Role::Host;
     auto wait_for = [&](auto ready, auto resend) {
         auto last_send = Clock::now();
+        const auto wait0 = Clock::now();
+        struct Skip {  // (waiting for the other PC: virtual time doesn't rush to catch up afterwards)
+            Clock::time_point t0;
+            ~Skip() { det::skip_wall(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t0).count()); }
+        } skip{wait0};
         lk.unlock();
         flush_outbox();
         lk.lock();
@@ -1286,6 +1314,26 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
             pads[other] = g_theirs[n % kRing].pad;
         }
     }
+    // Synced pause: a pause flag that rises in this frame's controls freezes both games here.
+    {
+        const bool pz[2] = {bool(pads[0].flags & io::kPadFlagPause), bool(pads[1].flags & io::kPadFlagPause)};
+        const bool rise0 = pz[0] && !g_last_pause[0], rise1 = pz[1] && !g_last_pause[1];
+        g_last_pause[0] = pz[0];
+        g_last_pause[1] = pz[1];
+        if (rise0 || rise1) {
+            g_frozen_at = n;
+            g_paused_by = rise0 ? 0 : 1;
+            std::fprintf(stderr, "[netplay] frame %u: paused by Player %d\n", n, g_paused_by + 1);
+            const bool ok = wait_for([&] { return !g_pause_want.load() && g_peer_pause_frame == n && !g_peer_pause_want; },
+                                     [&] { if (g_hia && host) send_auth(); else send_mine(); });
+            // (the other PC may still be waiting for this side's "resume": the next packets say so too)
+            g_frozen_at = n;
+            g_paused_by = -1;
+            if (!ok) { pads[0] = pads[1] = neutral; return; }
+            std::fprintf(stderr, "[netplay] frame %u: resumed\n", n);
+        }
+        pads[0].flags = pads[1].flags = 0;
+    }
     if ((pads[0].bits | pads[1].bits) & io::kPadStart) g_played = true;
     // Back at the SEGA / WOW logos after the game was played (the board ID lines under them drawn again
     // after none for 5 s): decided here, by game frames, so both PCs decide on the same frame.
@@ -1310,6 +1358,13 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
     }
     lk.unlock();
     fingerprint_step(n);
+}
+
+void set_pause_wanted(bool want) { g_pause_want = want; g_sy_cv.notify_all(); }
+bool pause_wanted() { return g_pause_want.load(); }
+int sync_paused_by() {
+    std::lock_guard lk(g_sy_mu);
+    return g_paused_by;
 }
 
 bool sync_return_due() {

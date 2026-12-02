@@ -118,6 +118,11 @@ std::string sync_desync_note();
 bool sync_played();
 // The game reached the SEGA / WOW logos after it was played (the same frame on both PCs): time to return_to_lobby().
 bool sync_return_due();
+// Synced pause: this player has the pause menu open (both games freeze at the frame the flag arrives).
+void set_pause_wanted(bool want);
+bool pause_wanted();
+// While both games are frozen by a pause: who paused (0 = Player 1, 1 = Player 2), else -1.
+int sync_paused_by();
 // The game is back at the SEGA / WOW logos: restart into the launcher's Netplay lobby with the other PC
 // (the host hosts again, the guest joins again). Doesn't return.
 void return_to_lobby();

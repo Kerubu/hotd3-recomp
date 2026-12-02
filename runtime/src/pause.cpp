@@ -8,6 +8,7 @@
 #include "kernel/ke.h"
 #include "kernel/ps.h"
 #include "log.h"
+#include "netplay.h"
 
 namespace hotd3::pause {
 
@@ -22,6 +23,15 @@ unsigned resumes() { return g_resumes.load(); }
 
 void set(bool paused) {
     if (paused == active()) return;
+    if (netplay::sync_active()) {
+        // Netplay: both games freeze together at the frame the pause reaches the other PC (netplay sync_frame);
+        // the clocks, sound and threads aren't stopped here (that would make this PC's game differ).
+        g_active = paused;
+        netplay::set_pause_wanted(paused);
+        if (!paused) ++g_resumes;
+        std::fprintf(stderr, "[pause] %.1f s: %s (netplay)\n", log::uptime(), paused ? "paused" : "resumed");
+        return;
+    }
     if (paused) {
         kernel::ke::pause_clock(true);  // clocks first: nothing that still runs sees time pass
         g_active = true;
