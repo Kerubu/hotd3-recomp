@@ -19,6 +19,8 @@
 
 #include "hotd3/helpers.h"
 
+#include <string>
+namespace hotd3 { extern thread_local Cpu* t_guest_cpu; }
 namespace hotd3::mmio {
 
 namespace {
@@ -145,6 +147,21 @@ void set_flags_from(HostCtx& uc, uint64_t a, uint64_t b, uint64_t r, unsigned bi
         ZydisFormatterFormatInstruction(&f, &in, ops, in.operand_count_visible, text, sizeof text, rip, nullptr);
     }
     std::fprintf(stderr, "[mmio] %s: guest address %08x, host insn \"%s\" in %s\n", why, guest, text, fn);
+    // The guest side: its registers and the code addresses on its stack (who called whom).
+    if (const hotd3::Cpu* gc = hotd3::t_guest_cpu) {
+        std::fprintf(stderr, "[mmio] guest eax %08x ecx %08x edx %08x ebx %08x esp %08x ebp %08x esi %08x edi %08x\n", gc->eax, gc->ecx,
+                     gc->edx, gc->ebx, gc->esp, gc->ebp, gc->esi, gc->edi);
+        std::string calls;
+        for (uint32_t a = gc->esp & ~3u, n = 0; a >= 0x1000 && a < 0x07FFFF00u && n < 256; a += 4, ++n) {
+            const uint32_t v = *reinterpret_cast<const uint32_t*>(hotd3::host_ptr(a));
+            if (v >= 0x00011000u && v < 0x00140000u) {
+                char b[16];
+                std::snprintf(b, sizeof b, " %08x", v);
+                calls += b;
+            }
+        }
+        std::fprintf(stderr, "[mmio] guest stack (code addresses):%s\n", calls.c_str());
+    }
     std::abort();
 }
 

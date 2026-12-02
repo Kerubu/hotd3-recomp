@@ -17,6 +17,9 @@
 #include "scheduler.h"
 #include "det.h"
 
+namespace hotd3 {
+thread_local Cpu* t_guest_cpu = nullptr;  // this host thread's guest registers (the crash report: mmio.cpp)
+}
 namespace hotd3::kernel::ps {
 
 namespace {
@@ -113,6 +116,7 @@ void thread_main(GuestThread* t) {
     _mm_setcsr(0x1F80);  // host MXCSR = guest reset value
 
     Cpu c{};
+    t_guest_cpu = &c;
     c.fs_base = t->kpcr;
     c.esp = (t->stack_hi - 16) & ~15u;
     u32 status = 0;
@@ -224,6 +228,9 @@ u32 call_guest_stdcall(u32 fn, std::initializer_list<u32> args, u8 irql) {
     }
     wr<u8>(pcr + kKpcrIrql, irql);
     Cpu c{};
+    Cpu* const outer = t_guest_cpu;
+    struct Restore { Cpu* p; ~Restore() { t_guest_cpu = p; } } restore{outer};
+    t_guest_cpu = &c;
     c.fs_base = pcr;
     c.esp = stack_lo + 0x10000 - 16;
     std::vector<u32> v(args);

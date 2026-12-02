@@ -1261,9 +1261,10 @@ void force_game_settings() {
     static const char* const ws[] = {"0", "16:9", "16:10", "21:9"};
     platform::set_env("HOTD3_WIDESCREEN", ws[l.widescreen & 3]);
     platform::set_env("HOTD3_WIDE_AIM", l.wide_aim ? "1" : "0");
-    platform::set_env("HOTD3_WIDE_HUD", l.wide_hud ? "1" : "0");
-    platform::set_env("HOTD3_CUTSCENE_ZOOM", std::to_string(l.cutscene_zoom).c_str());
-    platform::set_env("HOTD3_SUBTITLES", l.subtitles ? "1" : "0");
+    // HUD in widescreen, cutscene bars and subtitles: each player's own (only drawn differently). Except
+    // "Zoomed to fill", which changes the game's camera: in netplay it shows as "On, without borders".
+    if (const char* z = std::getenv("HOTD3_CUTSCENE_ZOOM"); z && (!std::strcmp(z, "1") || !std::strcmp(z, "on")))
+        platform::set_env("HOTD3_CUTSCENE_ZOOM", "2");
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
     platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
