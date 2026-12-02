@@ -114,6 +114,8 @@ std::string sync_end_message();
 std::string sync_desync_note();
 // A start button was pressed in this session (the game was played).
 bool sync_played();
+// The game reached the SEGA / WOW logos after it was played (the same frame on both PCs): time to return_to_lobby().
+bool sync_return_due();
 // The game is back at the SEGA / WOW logos: restart into the launcher's Netplay lobby with the other PC
 // (the host hosts again, the guest joins again). Doesn't return.
 void return_to_lobby();

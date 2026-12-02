@@ -125,27 +125,9 @@ std::string captured(const SDL_Event& e) {
 // Capture targets with player 2: the cabinet buttons (Controls page) and 3, the fast-forward key (Cheats).
 const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c == 2 ? "pause" : "fast_forward"; }
 
-void controls_page(float label_w) {
-    // Controller API (Windows), gamepad aim speed, ...
-    for (const auto& o : settings::options()) {
-        if (std::strcmp(o.section, "Controls") || o.choices.empty()) continue;
-        ImGui::PushID(o.key);
-        const std::string cur = settings::get(o.key);
-        const char* lab = cur.c_str();
-        for (const auto& c : o.choices)
-            if (cur == c.value) lab = c.label;
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(o.label);
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##opt", lab)) {
-            for (const auto& c : o.choices)
-                if (ImGui::Selectable(c.label, cur == c.value)) settings::set(o.key, c.value);
-            ImGui::EndCombo();
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", o.help);
-        ImGui::PopID();
-    }
+// One player's controls (aim device, gamepad, button bindings), saved as that player's settings.
+// (Also the Netplay lobby's "Your controls": Player 1's, whichever side this PC plays.)
+void player_controls(int p, const char* title, float label_w) {
     static std::vector<io::input::Device> devices;
     static bool raw_ok = true;
     static Uint64 scanned = 0;
@@ -154,9 +136,9 @@ void controls_page(float label_w) {
         io::input::raw_device_names(&raw_ok);
         scanned = SDL_GetTicks();
     }
-    for (int p = 0; p < 2; ++p) {
+    {
         ImGui::Spacing();
-        ImGui::SeparatorText(p == 0 ? "Player 1" : "Player 2");
+        ImGui::SeparatorText(title);
         ImGui::PushID(p);
         // Aim device
         const std::string aim = settings::get(key_of(p, "aim").c_str());
@@ -272,6 +254,30 @@ void controls_page(float label_w) {
         }
         ImGui::PopID();
     }
+}
+
+void controls_page(float label_w) {
+    // Controller API (Windows), gamepad aim speed, ...
+    for (const auto& o : settings::options()) {
+        if (std::strcmp(o.section, "Controls") || o.choices.empty()) continue;
+        ImGui::PushID(o.key);
+        const std::string cur = settings::get(o.key);
+        const char* lab = cur.c_str();
+        for (const auto& c : o.choices)
+            if (cur == c.value) lab = c.label;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(o.label);
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##opt", lab)) {
+            for (const auto& c : o.choices)
+                if (ImGui::Selectable(c.label, cur == c.value)) settings::set(o.key, c.value);
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", o.help);
+        ImGui::PopID();
+    }
+    for (int p = 0; p < 2; ++p) player_controls(p, p == 0 ? "Player 1" : "Player 2", label_w);
     // Gun calibration back to the default (the one set at the first start, for both guns), after asking.
     ImGui::Spacing();
     ImGui::SeparatorText("Aim calibration");
@@ -332,6 +338,9 @@ void controls_page(float label_w) {
                        "player their own device instead of pairing one with \"System mouse\". Wiimote support on Windows "
                        "is experimental: pair them with Windows over Bluetooth first.");
 #endif
+    static bool raw_ok = true;
+    static Uint64 raw_checked = 0;
+    if (!raw_checked || SDL_GetTicks() - raw_checked > 3000) io::input::raw_device_names(&raw_ok), raw_checked = SDL_GetTicks();
     if (!raw_ok)
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
                            "Individual mice and lightguns can't be read: add yourself to the 'input' group\n"
@@ -777,6 +786,22 @@ void lobby_screen(float ui) {
         }
         ImGui::SameLine();
         ImGui::TextColored(kMuted, "Player 1 shoots on the left of the screen's HUD, Player 2 on the right.");
+    }
+
+    // This PC's controls: Player 1's saved controls (the single-player ones), on whichever side this PC plays;
+    // changes here are saved to them.
+    {
+        const bool me_p1 = st.is_host == (l.host_slot == 0);
+        const std::string title = std::string("Your controls (Player 1's saved controls, used on the ") + (me_p1 ? "Player 1" : "Player 2") + " side)";
+        player_controls(0, title.c_str(), 170 * ui);
+        static std::string last_saved;
+        std::string now;
+        for (const char* k : {"aim", "pad"}) now += settings::get(key_of(0, k).c_str()) + "|";
+        for (int a = 0; a < 6; ++a) now += settings::get(key_of(0, io::input::kActions[a]).c_str()) + "|";
+        if (now != last_saved) {
+            if (!last_saved.empty()) settings::save();
+            last_saved = now;
+        }
     }
 
     // Input buffer: how the two players' inputs are timed.

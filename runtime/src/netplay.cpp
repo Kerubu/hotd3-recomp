@@ -7,6 +7,7 @@
 #include "hotd3/recomp.h"
 #include "io/baseboard.h"
 #include "io/jvs.h"
+#include "gpu/gl_backend.h"
 #include "platform.h"
 #include "settings.h"
 
@@ -1021,6 +1022,7 @@ bool g_sync_on = false, g_hia = false;
 int g_delay = 2;
 std::string g_end_msg;
 bool g_peer_started = false;  // the other side's game sent its first frame (the synced start)
+uint32_t g_return_frame = 0xFFFFFFFFu;  // the frame the game reached the logo screen (the session ends)
 bool g_played = false;        // a start button was pressed in this session (the logo screen after it ends it)
 // Desync check
 std::map<uint32_t, uint64_t> g_fp_mine, g_fp_theirs;
@@ -1041,6 +1043,21 @@ io::PadFrame get_pad(Reader& r) {
     return f;
 }
 
+// Lockstep packets wait here (g_sy_mu held) and go out from flush_outbox (g_sy_mu not held): the
+// network thread takes g_mu then g_sy_mu, so g_mu is never taken while g_sy_mu is held.
+std::vector<Buf> g_outbox;
+void queue_peer(const Buf& b) { g_outbox.push_back(b); }
+void flush_outbox() {  // (neither lock held)
+    std::vector<Buf> out;
+    {
+        std::lock_guard lk(g_sy_mu);
+        out.swap(g_outbox);
+    }
+    if (out.empty()) return;
+    std::lock_guard lk(g_mu);
+    if (g_st.state == State::Connected)
+        for (const Buf& b : out) send_peer(b);
+}
 void send_mine() {  // (g_sy_mu held) this side's newest controls, repeated
     if (g_mine_newest == kNone) return;
     Buf b = packet(kSyncIn);
@@ -1048,8 +1065,7 @@ void send_mine() {  // (g_sy_mu held) this side's newest controls, repeated
     b.u32(g_mine_newest);
     b.u8(uint8_t(count));
     for (uint32_t f = g_mine_newest + 1 - count; f <= g_mine_newest; ++f) put_pad(b, g_mine[f % kRing].pad);
-    std::lock_guard lk(g_mu);
-    if (g_st.state == State::Connected) send_peer(b);
+    queue_peer(b);
 }
 void send_auth() {  // (g_sy_mu held; host, Host Input Authority)
     if (g_auth_newest == kNone) return;
@@ -1061,8 +1077,7 @@ void send_auth() {  // (g_sy_mu held; host, Host Input Authority)
         put_pad(b, g_auth[f % kRing].pad[0]);
         put_pad(b, g_auth[f % kRing].pad[1]);
     }
-    std::lock_guard lk(g_mu);
-    if (g_st.state == State::Connected) send_peer(b);
+    queue_peer(b);
 }
 
 void check_fingerprints() {  // (g_sy_mu held)
@@ -1096,13 +1111,14 @@ void fingerprint_step(uint32_t frame) {
         const uint32_t cycle = frame / 128;
         std::lock_guard lk(g_sy_mu);
         g_fp_mine[cycle] = h;
+        if (cycle < 4) std::fprintf(stderr, "[netplay] fingerprint %u: %016llx\n", cycle, (unsigned long long)h);
         check_fingerprints();
         Buf b = packet(kSyncHash);
         b.u32(cycle);
         b.u64(h);
-        std::lock_guard l2(g_mu);
-        if (g_st.state == State::Connected) send_peer(b);
+        queue_peer(b);
     }
+    flush_outbox();
 }
 }  // namespace
 
@@ -1204,11 +1220,17 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
     const bool host = game_role() == Role::Host;
     auto wait_for = [&](auto ready, auto resend) {
         auto last_send = Clock::now();
+        lk.unlock();
+        flush_outbox();
+        lk.lock();
         while (!ready()) {
             if (!g_end_msg.empty()) return false;
             g_sy_cv.wait_for(lk, std::chrono::milliseconds(5));
             if (Clock::now() - last_send > std::chrono::milliseconds(30)) {  // (the other side may be waiting on a lost packet)
                 resend();
+                lk.unlock();
+                flush_outbox();
+                lk.lock();
                 last_send = Clock::now();
             }
         }
@@ -1252,8 +1274,32 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         }
     }
     if ((pads[0].bits | pads[1].bits) & io::kPadStart) g_played = true;
+    // Back at the SEGA / WOW logos after the game was played (the board ID lines under them drawn again
+    // after none for 5 s): decided here, by game frames, so both PCs decide on the same frame.
+    {
+        static uint64_t last_draws = gpu::pgraph::glb::board_id_draws();
+        static uint32_t quiet_frames = 0;
+        static const bool test_played = std::getenv("HOTD3_NETPLAY_TEST_PLAYED") != nullptr;
+        const uint64_t d = gpu::pgraph::glb::board_id_draws();
+        if (d != last_draws) {
+            last_draws = d;
+            if (quiet_frames >= 300) std::fprintf(stderr, "[netplay] board ID lines again at frame %u (after %u frames without)\n", n, quiet_frames);
+            if ((g_played || test_played) && quiet_frames >= 300 && g_return_frame == kNone) {
+                g_return_frame = n;
+                std::fprintf(stderr, "[netplay] logo screen at frame %u: the session ends\n", n);
+            }
+            quiet_frames = 0;
+        } else if (quiet_frames < 1000000) {
+            ++quiet_frames;
+        }
+    }
     lk.unlock();
     fingerprint_step(n);
+}
+
+bool sync_return_due() {
+    std::lock_guard lk(g_sy_mu);
+    return g_return_frame != kNone;
 }
 
 bool sync_played() {

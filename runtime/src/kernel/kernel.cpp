@@ -146,6 +146,11 @@ void call(Cpu& c, uint32_t ordinal) {
         for (int i = 0; i < e->nargs; ++i) std::fprintf(stderr, "%s%08x", i ? ", " : "", a[unsigned(i)]);
         std::fprintf(stderr, ") from %08x\n", rd<u32>(c.esp));
     }
+    if (static const char* w = std::getenv("HOTD3_DET_TRACE_WIN"); w && det::g_on) {  // (dev) kernel calls in a tick window
+        static const unsigned long long lo = std::strtoull(w, nullptr, 10), hi = std::strchr(w, '-') ? std::strtoull(std::strchr(w, '-') + 1, nullptr, 10) : ~0ull;
+        if (det::g_ticks >= lo && det::g_ticks <= hi)
+            std::fprintf(stderr, "[detw] %llu kpcr %08x %s from %08x a0 %08x\n", (unsigned long long)det::g_ticks, unsigned(c.fs_base), e->name, rd<u32>(c.esp), a[0]);
+    }
     t_kcaller = rd<u32>(c.esp);
     t_kcaller2 = (c.ebp >= 0x1000 && c.ebp < 0x08000000u - 0x20) ? rd<u32>(c.ebp + 4) : 0;
     // (XAPI's Sleep -> SleepEx: the game's call into Sleep sits 0x10 above SleepEx's frame)

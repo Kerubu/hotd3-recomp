@@ -360,6 +360,10 @@ void det_latch(uint64_t frame) {
         }
         netplay::sync_frame(frame, f);  // (waits for the other player's)
     }
+    static const bool padlog = std::getenv("HOTD3_PAD_LOG") != nullptr;
+    if (padlog && frame < 400)
+        std::fprintf(stderr, "[padlog] %llu %04x %04x %d %d %02x | %04x %04x %d %d %02x\n", (unsigned long long)frame, f[0].x, f[0].y, f[0].px,
+                     f[0].py, f[0].bits, f[1].x, f[1].y, f[1].px, f[1].py, f[1].bits);
     std::lock_guard lk(g_m);
     CabinetState st;
     for (int p = 0; p < 2; ++p) {

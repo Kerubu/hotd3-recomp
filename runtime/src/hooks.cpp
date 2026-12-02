@@ -250,6 +250,10 @@ void per_vblank() {
                     std::fwrite(host_ptr(0), 1, size_t(mb ? std::atoi(mb) : 16) << 20, f);
                     std::fclose(f);
                 }
+                if (std::FILE* f = std::fopen(("work/ramdump/" + std::to_string(n) + ".gpu").c_str(), "wb")) {  // (render-target pages)
+                    for (uint32_t pg = 0; pg < (mem::kRamSize >> 12); ++pg) std::fputc(det::gpu_page(pg) ? 1 : 0, f);
+                    std::fclose(f);
+                }
             }
             p = *end ? end + 1 : end;
         }

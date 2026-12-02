@@ -481,6 +481,7 @@ struct DetT {
     const std::atomic<int>* prio = nullptr;
     int64_t seq = 0;
     bool granted = false;
+    bool started = false;  // (has taken the lock once: its first take runs the acquire hook however it got it)
     std::condition_variable cv;
     int priority() const { return prio ? prio->load(std::memory_order_relaxed) : kHostPriority; }
 };
@@ -545,7 +546,11 @@ void* det_new_thread(const std::atomic<int>* prio) {
     DetT* t = new DetT;  // (lives as long as the thread; a few dozen at most)
     t->prio = prio;
     std::lock_guard lk(g_dm);
-    if (!g_drun && g_dready.empty()) {  // the boot thread: nobody owns the lock yet
+    // The boot thread: nobody owns the lock yet. (Only the first: a thread made while every thread waits --
+    // by a DPC run from idle_step, with no owner -- is queued like any other, not run at once beside it.)
+    static bool booted = false;
+    if (!booted) {
+        booted = true;
         g_drun = t;
         t->granted = true;
         return t;
@@ -565,7 +570,17 @@ static bool det_acquire() {
         std::abort();
     }
     std::unique_lock lk(g_dm);
-    if (g_drun == t_det) return true;  // (already the owner: a release/acquire pair is a no-op here)
+    const bool first = !t_det->started;
+    t_det->started = true;
+    if (g_drun == t_det) {  // (already the owner: a release/acquire pair is a no-op here)
+        // A new thread can find itself the owner already (granted before its host thread got here): it still
+        // runs the hook -- a thread created suspended parks there -- as it does when it waits for the grant.
+        if (first) {
+            lk.unlock();
+            det_run_hook();
+        }
+        return true;
+    }
     t_det->cv.wait(lk, [] { return t_det->granted; });
     lk.unlock();
     det_run_hook();

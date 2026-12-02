@@ -1021,7 +1021,9 @@ void update() {
         }
         // Netplay host: the other player's slot is played from their PC (aim, held buttons, presses);
         // with Fair Input Delay this side's own controls wait as long as theirs take to arrive.
-        if (netplay::game_role() == netplay::Role::Host) {
+        // (Picture streaming only: lockstep netplay trades the controls frame by frame -- io::det_latch -- and
+        // this PC's Player 1 controls play whichever side this PC took.)
+        if (netplay::game_role() == netplay::Role::Host && !netplay::sync_active()) {
             if (i == netplay::remote_player()) {
                 unsigned held = 0;
                 float rx = p.x, ry = p.y;

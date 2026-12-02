@@ -477,18 +477,11 @@ int main(int argc, char** argv) {
             }
             // The game was played and is back at the SEGA / WOW logos (the board ID lines under them are drawn
             // again, after none for a while): back to the Netplay lobby, both PCs alike.
-            if (netplay::sync_played()) {
-                static uint64_t last_draws = gpu::pgraph::glb::board_id_draws();
-                static Uint64 quiet_since = SDL_GetTicks();
-                static bool quiet = false;
-                const uint64_t d = gpu::pgraph::glb::board_id_draws();
-                if (d != last_draws) {
-                    last_draws = d;
-                    if (quiet) netplay::return_to_lobby();
-                    quiet_since = SDL_GetTicks();
-                } else if (SDL_GetTicks() - quiet_since > 5000) {
-                    quiet = true;
-                }
+            // The game was played and is back at the SEGA / WOW logos (decided on the same game frame on both
+            // PCs): back to the Netplay lobby a moment later (the other PC may still need this one's last frames).
+            if (netplay::sync_return_due()) {
+                static const Uint64 due_at = SDL_GetTicks();
+                if (SDL_GetTicks() - due_at > 1500) netplay::return_to_lobby();
             }
             static bool desync_shown = false;
             if (!desync_shown) {

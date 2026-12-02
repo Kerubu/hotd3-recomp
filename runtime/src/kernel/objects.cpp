@@ -172,7 +172,7 @@ std::optional<u32> det_try(DetWaiter& w) {  // (g_kmutex held)
     return std::nullopt;
 }
 void det_release(DetWaiter* w, u32 result) {  // (g_kmutex held)
-    if (static const bool tr = std::getenv("HOTD3_DET_TRACE") != nullptr; tr) std::fprintf(stderr, "[det] thread %08x released (%08x)\n", w->me, result);
+    if (static const bool tr = std::getenv("HOTD3_DET_TRACE") != nullptr; tr) std::fprintf(stderr, "[det] thread %08x released (%08x) @%llu\n", w->me, result, (unsigned long long)det::g_ticks);
     w->result = result;
     std::erase(g_det_waiters, w);
     for (u32 o : w->objs) if (--g_blocked[o] <= 0) g_blocked.erase(o);
@@ -215,8 +215,8 @@ static u32 det_wait(const std::vector<u32>& objs, bool wait_all, std::optional<s
     if (static const bool tr = std::getenv("HOTD3_DET_TRACE") != nullptr; tr) {
         std::string o;
         for (u32 x : objs) { char b[40]; std::snprintf(b, sizeof b, " %08x(t%u s%d)", x, unsigned(rd<u8>(x)), rd<s32>(x + kHdrSignal)); o += b; }
-        std::fprintf(stderr, "[det] thread %08x blocks (from %08x<%08x)%s%s timeout %lld\n", w.me, current_caller(), current_caller2(), wait_all ? " all" : "", o.c_str(),
-                     timeout ? (long long)*timeout : 0LL);
+        std::fprintf(stderr, "[det] thread %08x blocks (from %08x<%08x)%s%s timeout %lld @%llu\n", w.me, current_caller(), current_caller2(), wait_all ? " all" : "", o.c_str(),
+                     timeout ? (long long)*timeout : 0LL, (unsigned long long)det::g_ticks);
     }
     lk.unlock();
     sched::det_block();
