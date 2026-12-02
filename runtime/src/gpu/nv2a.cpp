@@ -36,6 +36,7 @@
 #include "gpu/name_tags.h"
 #include "io/jvs.h"
 #include "kernel/ke.h"
+#include "kernel/kernel.h"
 #include "mmio.h"
 #include "profiler.h"
 #include "scheduler.h"
@@ -552,6 +553,7 @@ s64 to_ns(Clock::time_point t) { return std::chrono::duration_cast<std::chrono::
 
 void vblank_tick();
 // Deterministic mode: the GPU catches up with the guest's commands (see g_drain_cv).
+std::atomic<u64> g_det_drains{0};  // (timing report)
 void det_drain() {
     std::unique_lock lk(g.m);
     if (g.dma_get.load() == g.dma_put.load() && !g_pusher_busy) return;
@@ -560,6 +562,7 @@ void det_drain() {
     };
     if (stalled()) return;
     g_det_draining = true;
+    g_det_drains.fetch_add(1, std::memory_order_relaxed);
     g.cv.notify_all();
     // (a parked FLIP_STALL that can go on first leaves the parked state, then runs to PUT or the next stall)
     auto done = [&] { return (g.dma_get.load() == g.dma_put.load() && !g_pusher_busy) || stalled(); };
@@ -591,11 +594,13 @@ void det_vblank(u64 n) {  // vblank n at n/60 s of virtual time
             int64_t sleep_ns = 0, behind_ns = 0;
             det::take_timing(sleep_ns, behind_ns);
             const int64_t wall = ns(since, t3);
+            const int64_t post_ns = det::take_post_ns();
+            const std::string calls = kernel::take_det_calls();
             if (report && n)
-                std::fprintf(stderr, "[det] vblanks %llu-%llu: %.1f s; GPU %.0f ms, controls %.0f ms, vblank %.0f ms, pacing sleep %.0f ms, game "
-                             "threads/other %.0f ms; fell behind %.0f ms\n",
-                             (unsigned long long)(n - 600), (unsigned long long)n, double(wall) / 1e9, drain_ns / 1e6, latch_ns / 1e6, tick_ns / 1e6,
-                             sleep_ns / 1e6, (wall - drain_ns - latch_ns - tick_ns - sleep_ns) / 1e6, behind_ns / 1e6);
+                std::fprintf(stderr, "[det] vblanks %llu-%llu: %.1f s; GPU %.0f ms (+%.0f ms between frames, %llu drains), controls %.0f ms, vblank %.0f ms, pacing "
+                             "sleep %.0f ms, game threads/other %.0f ms; %s; fell behind %.0f ms\n",
+                             (unsigned long long)(n - 600), (unsigned long long)n, double(wall) / 1e9, drain_ns / 1e6, post_ns / 1e6, (unsigned long long)g_det_drains.exchange(0), latch_ns / 1e6,
+                             tick_ns / 1e6, sleep_ns / 1e6, (wall - drain_ns - post_ns - latch_ns - tick_ns - sleep_ns) / 1e6, calls.c_str(), behind_ns / 1e6);
             drain_ns = latch_ns = tick_ns = 0;
             since = t3;
         }

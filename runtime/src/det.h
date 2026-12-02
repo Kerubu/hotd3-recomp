@@ -41,6 +41,7 @@ void stall(int64_t ns);
 void skip_wall(int64_t ns);
 // Timing report: wall time slept keeping pace, and wall time the game fell behind by (and let go), since the last call.
 void take_timing(int64_t& pace_sleep_ns, int64_t& behind_ns);
+int64_t take_post_ns();  // timing report: wall time in GPU drains after each clock check
 // Delivers queued interrupts and DPCs inline (set by the kernel). Returns true if it ran any.
 void set_deliver_hook(bool (*hook)());
 // Runs after every service (the GPU catches up there).

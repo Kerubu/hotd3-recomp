@@ -44,7 +44,7 @@ int64_t wall_ns() { return std::chrono::duration_cast<std::chrono::nanoseconds>(
 // Keep virtual time from running ahead of the wall clock (by more than a little).
 // A game that fell behind (a slow PC or GPU, a long load) carries on from there at normal speed:
 // catching up by running fast made the attract race (netplay).
-std::atomic<int64_t> g_pace_sleep_ns{0}, g_behind_ns{0};  // (timing report)
+std::atomic<int64_t> g_pace_sleep_ns{0}, g_behind_ns{0}, g_post_ns{0};  // (timing report)
 void pace(int64_t target) {
     if (const int64_t behind = wall_ns() - target; behind > 100'000'000) {
         g_wall_skip.fetch_add(behind - 100'000'000, std::memory_order_relaxed);
@@ -121,7 +121,11 @@ void service(bool deliver) {
     }
     if (deliver && g_deliver)
         while (g_deliver()) {}
-    if (g_post) g_post();
+    if (g_post) {
+        const auto t0 = std::chrono::steady_clock::now();
+        g_post();
+        g_post_ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count(), std::memory_order_relaxed);
+    }
     t_in_service = false;
 }
 
@@ -140,6 +144,7 @@ void take_timing(int64_t& pace_sleep_ns, int64_t& behind_ns) {
     behind_ns = g_behind_ns.exchange(0);
 }
 
+int64_t take_post_ns() { return g_post_ns.exchange(0); }
 void skip_wall(int64_t ns) { if (ns > 0) g_wall_skip.fetch_add(ns, std::memory_order_relaxed); }
 
 void stall(int64_t ns) {

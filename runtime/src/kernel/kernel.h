@@ -51,6 +51,7 @@ uint32_t data_export_addr(const char* name);
 void call(Cpu& c, uint32_t ordinal);
 // The guest return address of the kernel call this thread is in (stutter log).
 uint32_t current_caller();
+std::string take_det_calls();  // timing report: wall time in kernel calls since the last call (deterministic mode)
 uint32_t current_caller2();
 // The game is waiting for its loads (the main thread's Sleep(1) loop at 0x7B000): until this
 // steady_clock time in ns (objects.cpp lets CRI's vblank-paced servers run more often meanwhile).

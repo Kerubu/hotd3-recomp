@@ -2,7 +2,9 @@
 #include <string>
 #include "kernel.h"
 
+#include <algorithm>
 #include <chrono>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -132,6 +134,31 @@ uint32_t current_caller() { return t_kcaller; }
 uint32_t current_caller2() { return t_kcaller2; }
 uint32_t current_caller3() { return t_kcaller3; }
 
+int64_t g_det_call_ns[512] = {};
+uint32_t g_det_call_n[512] = {};
+std::string take_det_calls() {
+    std::vector<std::pair<int64_t, int>> v;
+    int64_t total = 0;
+    for (int i = 0; i < 512; ++i) {
+        if (!g_det_call_ns[i]) continue;
+        const char* n = name(uint32_t(i));
+        if (!std::strstr(n, "Wait") && !std::strstr(n, "Delay") && !std::strstr(n, "Yield") && !std::strstr(n, "Sleep")) {
+            v.push_back({g_det_call_ns[i], i});
+            total += g_det_call_ns[i];
+        }
+    }
+    std::sort(v.begin(), v.end(), std::greater<>());
+    char b[512];
+    int k = std::snprintf(b, sizeof b, "kernel calls %.0f ms", double(total) / 1e6);
+    for (size_t j = 0; j < v.size() && j < 4 && k < int(sizeof b) - 80; ++j)
+        k += std::snprintf(b + k, sizeof b - size_t(k), "%s %s %.0f ms x%u", j ? "," : " (", name(uint32_t(v[j].second)), double(v[j].first) / 1e6,
+                           g_det_call_n[v[j].second]);
+    if (!v.empty() && k < int(sizeof b) - 2) std::snprintf(b + k, sizeof b - size_t(k), ")");
+    std::memset(g_det_call_ns, 0, sizeof g_det_call_ns);
+    std::memset(g_det_call_n, 0, sizeof g_det_call_n);
+    return b;
+}
+
 void call(Cpu& c, uint32_t ordinal) {
     const auto* e = find_export(ordinal);
     Handler h = ordinal < 512 ? g_handlers[ordinal] : nullptr;
@@ -165,7 +192,17 @@ void call(Cpu& c, uint32_t ordinal) {
             if (v >= 0x00011008u && v < 0x0016D000u && rd<u8>(v - 5) == 0xE8) { t_kcaller3 = v; break; }
         }
     }
-    const u32 ret = h(c, a);
+    u32 ret;
+    if (det::g_on) {  // (timing report: wall time in each kernel call, waits left out -- other threads run inside them)
+        const auto t0 = std::chrono::steady_clock::now();
+        ret = h(c, a);
+        if (ordinal < 512) {
+            g_det_call_ns[ordinal] += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+            ++g_det_call_n[ordinal];
+        }
+    } else {
+        ret = h(c, a);
+    }
     c.eax = ret;
     // Pop the return address, then stack arguments for callee-cleaned conventions.
     u32 pop = 4;
