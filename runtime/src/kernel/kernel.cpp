@@ -134,6 +134,8 @@ uint32_t current_caller() { return t_kcaller; }
 uint32_t current_caller2() { return t_kcaller2; }
 uint32_t current_caller3() { return t_kcaller3; }
 
+// (200 ns of virtual time; HOTD3_DET_CALL_TICKS overrides, for testing -- both PCs must agree)
+const uint64_t kDetTicksPerCall = std::getenv("HOTD3_DET_CALL_TICKS") ? uint64_t(std::atoi(std::getenv("HOTD3_DET_CALL_TICKS"))) : 10;
 int64_t g_det_call_ns[512] = {};
 uint32_t g_det_call_n[512] = {};
 std::string take_det_calls() {
@@ -194,6 +196,11 @@ void call(Cpu& c, uint32_t ordinal) {
         }
     }
     u32 ret;
+    // Deterministic mode: a system call takes virtual time too (about what it took on the Xbox), not only the
+    // guest's loops. While loading, the game walks a request list that enters and leaves a critical section
+    // for every item (~80,000 times a frame) with few loop back-edges in between, so the virtual clock -- and
+    // with it the vblanks, and the frame rate -- crawled at a quarter of real time (Harry: "around 15fps").
+    if (det::g_on) det::g_ticks += kDetTicksPerCall;
     if (det::g_on && ordinal < 512) {  // (timing report: wall time in each kernel call, waits left out -- other threads run inside them)
         // Timed one call in 32, counted as 32: reading the clock around every call cost more than the calls
         // themselves (the game enters and leaves critical sections ~100,000 times a frame while loading).

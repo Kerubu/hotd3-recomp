@@ -1002,7 +1002,7 @@ bool remote_input(float& x, float& y, unsigned& held, int presses[6]) {
 // Frames of input delay a round trip needs: the controls travel one way, plus room for the spread of the
 // round trip and for each PC sending once per frame.
 int delay_for(int rtt_ms, int dev_ms) {
-    return std::clamp(int(std::ceil((rtt_ms / 2.0 + 2.0 * dev_ms + 12.0) / 16.6667)), 1, 12);
+    return std::clamp(int(std::ceil((rtt_ms / 2.0 + 1.5 * dev_ms + 12.0) / 16.6667)), 1, 12);
 }
 int input_delay_frames(const Status& s) {
     if (!s.lobby.delay_auto) return s.lobby.delay_frames;
