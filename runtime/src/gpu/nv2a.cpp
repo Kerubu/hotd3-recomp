@@ -1524,16 +1524,10 @@ bool present() {
         std::lock_guard lk(g.m);
         start_now = g.pcrtc_start & (mem::kRamSize - 1);
     }
-    // (A flip seen early, between vblanks, is shown then: at the next vblank the same buffer comes round with the
-    // new sequence number and is not shown a second time. It was: with vsync off and a fast display, about 10
-    // repeats a second, read by the FPS overlay and MSI Afterburner as 70 FPS -- Harry's screenshot.)
-    static bool shown_early = false;
-    bool fresh = seq != shown_seq || (shown_seq && start_now != shown_start);
-    if (fresh && shown_early && seq != shown_seq && start_now == shown_start) {
-        shown_seq = seq;
-        shown_early = false;
-        fresh = false;
-    }
+    // A new picture goes up on the game's own 60 Hz tick only (the buffer named last, read now). Showing a flip
+    // seen between ticks at once made the frame pacing uneven on fast displays: 64-70 presents a second for the
+    // game's 60 pictures, an unsteady frame time in MSI Afterburner -- Harry: "the frametime isnt locked".
+    const bool fresh = seq != shown_seq;
     choose_pacing();
     if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
@@ -1575,7 +1569,6 @@ bool present() {
         }
     }
     if (fresh) {
-        shown_early = seq == shown_seq;  // (a flip ahead of its vblank)
         shown_seq = seq;
         shown_start = start_now;
         select_picture(start_now);
