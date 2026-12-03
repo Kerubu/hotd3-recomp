@@ -80,8 +80,9 @@ from the game and is never committed.
 
 ## Credits
 
-* **[Kerubu](https://github.com/Kerubu)**: project lead, testing (AimTrak lightguns, netplay) and release
-* **Claude (Anthropic)**: the HOTD3 port of the recompiler and runtime and most of the new code, built with Kerubu
+As this was pretty much vibecoded from other projects, I do not feel it is appropriate I take any credit in this. All credits go to previous projects and the AI.
+
+* **Claude (Anthropic)**: the HOTD3 port of the recompiler and runtime and most of the new code
 * **Testers**: DingoSanchez, Garaster and sluphes
 * **Special thanks to [vcop3-recomp](https://github.com/KG2G/vcop3-recomp)**: the basis and inspiration for the HOTD3 recomp
 * **Sega / Wow Entertainment**: the original game. Please support official releases.
