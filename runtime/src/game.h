@@ -4,12 +4,21 @@
 // vcop3-recomp; what is specific to The House of the Dead III lives here, in
 // config/hotd3_*.txt and in runtime/src/hooks.cpp.
 #pragma once
+#include <cstdlib>
 
 namespace hotd3::game {
 
 // Names shown to the player and used for folders.
 inline constexpr const char* kTitle = "The House of the Dead III";
-inline constexpr const char* kWindowTitle = "The House of the Dead III (recomp)";
+inline constexpr const char* kWindowTitle = "The House of the Dead 3 Recompilation";
+inline constexpr const char* kWindowTitleDebug = "The House of the Dead 3 Recompilation (Debug)";
+// Debug mode (--debug-mode on the command line, kept for restarts as HOTD3_DEBUG_MODE=1): the launcher's
+// Debug page, the F6-F9 developer keys, "(Debug)" in the window title.
+inline bool debug_mode() {
+    const char* e = std::getenv("HOTD3_DEBUG_MODE");
+    return e && *e == '1';
+}
+inline const char* window_title() { return debug_mode() ? kWindowTitleDebug : kWindowTitle; }
 inline constexpr const char* kProject = "hotd3-recomp";  // per-user data folder, user agent
 inline constexpr const char* kMameName = "hotd3";        // MAME set name, outputs profile name
 

@@ -103,6 +103,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--no-launcher")) no_launcher = true;
         else if (!std::strcmp(argv[i], "--no-settings")) no_settings = true;
         else if (!std::strcmp(argv[i], "--extract-gunmarks")) extract_gunmarks = true;
+        else if (!std::strcmp(argv[i], "--debug-mode")) platform::set_env("HOTD3_DEBUG_MODE", "1");
         else if (!std::strcmp(argv[i], "--install") && i + 1 < argc) {
             // hotd3 --install <netboot.bin>
             // hotd3 --install <hotd3.zip | 317-0348-com.data> <gdx-0001.chd>: import the game files
@@ -207,6 +208,35 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[netplay] %s: you are Player %d, the other player is Player %d\n",
                          netplay::game_role() == netplay::Role::Host ? "hosting" : "joined", netplay::my_player() + 1,
                          netplay::remote_player() + 1);
+        }
+        // Debug mode: the Debug page's choices, for this run only (nothing here is saved).
+        if (game::debug_mode()) {
+            if (!std::getenv("HOTD3_MODEL_TRACE")) platform::set_env("HOTD3_MODEL_TRACE", settings::get("debug_model_trace").c_str());
+            platform::set_env("HOTD3_NETPLAY_TEST_LATENCY", settings::get("debug_net_lag").c_str());
+            platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
+            platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
+            if (settings::get("debug_native") == "on") {
+                std::fprintf(stderr, "[debug] native graphics for this run\n");
+                for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{
+                         {"HOTD3_RES_SCALE", "1"}, {"HOTD3_WIDESCREEN", "0"}, {"HOTD3_CUTSCENE_ZOOM", "0"}, {"HOTD3_FMV_ZOOM", "0"},
+                         {"HOTD3_WIDE_HUD", "0"}, {"HOTD3_WIDE_AIM", "0"}, {"HOTD3_ANISOTROPIC", "1"}, {"HOTD3_SMAA", "off"},
+                         {"HOTD3_CROSSHAIR", "off"}, {"HOTD3_CONTRAST", "0"}, {"HOTD3_SUBTITLES", "1"}, {"HOTD3_HIDE_BOARD_ID", "off"}})
+                    platform::set_env(kv.first, kv.second);
+            }
+            platform::unset_env("HOTD3_DEBUG_STAGE");
+            if (netplay::game_role() == netplay::Role::None && settings::get("debug_stage_select") == "on") {
+                platform::set_env("HOTD3_DEBUG_STAGE", settings::get("debug_stage").c_str());
+                platform::set_env("HOTD3_DEBUG_START_AS", settings::get("debug_start_as").c_str());
+                platform::set_env("HOTD3_FREE_PLAY", "on");
+                platform::set_env("HOTD3_COIN_CHUTE", "common");
+                // On a copy of the saves (free play would otherwise be kept in the board's settings).
+                std::error_code ec;
+                std::filesystem::remove_all("work/debug_hdd", ec);
+                std::filesystem::copy("work/hdd", "work/debug_hdd", std::filesystem::copy_options::recursive, ec);
+                platform::set_env("HOTD3_HDD_DIR", "work/debug_hdd");
+                std::fprintf(stderr, "[debug] stage selection: chapter %s, start as %s\n", settings::get("debug_stage").c_str(),
+                             settings::get("debug_start_as").c_str());
+            }
         }
         // Launcher skipped: still look for an update (the window title tells about one).
         if (!headless && settings::get("check_updates") != "0") updater::start_check();
@@ -322,7 +352,7 @@ int main(int argc, char** argv) {
             }
             std::fprintf(stderr, "[main] window %dx%d\n", ww, wh);
         }
-        win = SDL_CreateWindow(game::kWindowTitle, ww, wh,
+        win = SDL_CreateWindow(game::window_title(), ww, wh,
                                SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL));
         if (vulkan && (!win || !gpu::init(win))) {
             // No usable Vulkan: a Vulkan window can't host GL, so start over with OpenGL
@@ -330,7 +360,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[main] Vulkan unavailable (%s), using OpenGL\n", SDL_GetError());
             if (win) SDL_DestroyWindow(win);
             platform::set_env("HOTD3_RENDERER", "opengl");
-            win = SDL_CreateWindow(game::kWindowTitle, ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+            win = SDL_CreateWindow(game::window_title(), ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
             if (win && !gpu::init(win)) win = nullptr;
         } else if (win && !vulkan && !gpu::init(win)) {
             win = nullptr;
@@ -445,24 +475,24 @@ int main(int argc, char** argv) {
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
                 (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))))
                 gpu::toggle_fullscreen();
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9) capture();
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9 && game::debug_mode()) capture();
             // F6 (developer): depth test off / on, for telling a surface hidden by a wrong depth.
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6) {
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6 && game::debug_mode()) {
                 const bool off = gpu::pgraph::glb::toggle_no_depth_test();
                 std::fprintf(stderr, "[debug] depth test %s (F6)\n", off ? "OFF" : "on");
-                SDL_SetWindowTitle(win, off ? (std::string(game::kWindowTitle) + " - depth test OFF (F6)").c_str() : game::kWindowTitle);
+                SDL_SetWindowTitle(win, off ? (std::string(game::window_title()) + " - depth test OFF (F6)").c_str() : game::window_title());
             }
             // F7 (developer): alpha test off / on, for telling a surface discarded by its alpha.
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) {
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7 && game::debug_mode()) {
                 const bool off = gpu::pgraph::glb::toggle_no_alpha_test();
                 std::fprintf(stderr, "[debug] alpha test %s (F7)\n", off ? "OFF" : "on");
-                SDL_SetWindowTitle(win, off ? (std::string(game::kWindowTitle) + " - alpha test OFF (F7)").c_str() : game::kWindowTitle);
+                SDL_SetWindowTitle(win, off ? (std::string(game::window_title()) + " - alpha test OFF (F7)").c_str() : game::window_title());
             }
             // F8 (developer): face culling off / on, for telling a wrongly culled surface.
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8) {
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8 && game::debug_mode()) {
                 const bool off = gpu::pgraph::glb::toggle_no_cull();
                 std::fprintf(stderr, "[debug] face culling %s (F8)\n", off ? "OFF" : "on");
-                SDL_SetWindowTitle(win, off ? (std::string(game::kWindowTitle) + " - face culling OFF (F8)").c_str() : game::kWindowTitle);
+                SDL_SetWindowTitle(win, off ? (std::string(game::window_title()) + " - face culling OFF (F8)").c_str() : game::window_title());
             }
             gpu::to_screen_coords(e);
             io::input::handle_event(e);
@@ -473,7 +503,7 @@ int main(int argc, char** argv) {
         // Netplay (lockstep): the session ended (15 s without the other PC: "Timed out"), or the games went apart.
         if (netplay::sync_active()) {
             if (const std::string why = netplay::sync_end_message(); !why.empty()) {
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::kWindowTitle, why.c_str(), win);
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::window_title(), why.c_str(), win);
                 // Gone the moment OK is pressed; the tidying up below (leaving fullscreen, the network thread)
                 // happens out of sight. (Harry: "make it quit instantly the player clicks on the OK button".)
                 SDL_HideWindow(win);
@@ -503,9 +533,22 @@ int main(int argc, char** argv) {
             if (!desync_shown) {
                 if (const std::string d = netplay::sync_desync_note(); !d.empty()) {
                     desync_shown = true;
-                    SDL_SetWindowTitle(win, (std::string(game::kWindowTitle) + " - netplay: " + d + " (the two games no longer match)").c_str());
+                    SDL_SetWindowTitle(win, (std::string(game::window_title()) + " - netplay: " + d + " (the two games no longer match)").c_str());
                 }
             }
+        }
+        // Debug mode, Stage Selection: the chosen chapter is over: straight back to the launcher (this run's free
+        // play, coin chute and save copy left behind).
+        if (debug_stage_return_due()) {
+            SDL_HideWindow(win);
+            settings::forget_applied_env();
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+                platform::unset_env(v);
+            audio::apu::shutdown();
+            SDL_SetWindowFullscreen(win, false);
+            log::end("debug stage selection: chapter cleared");
+            platform::relaunch_launcher();
+            std::_Exit(0);
         }
         // Startup shader compilation (new machine or driver): show progress in the title.
         {
@@ -516,23 +559,25 @@ int main(int argc, char** argv) {
             if (total > 0 && done < total && done != last) {
                 last = done;
                 shown = true;
-                const std::string t = std::string(game::kWindowTitle) + " - compiling shaders " + std::to_string(done) + "/" + std::to_string(total);
+                const std::string t = std::string(game::window_title()) + " - compiling shaders " + std::to_string(done) + "/" + std::to_string(total);
                 SDL_SetWindowTitle(win, t.c_str());
             } else if (shown && (total == 0 || done >= total)) {
                 shown = false;
-                SDL_SetWindowTitle(win, game::kWindowTitle);
+                SDL_SetWindowTitle(win, game::window_title());
             }
             // A newer version was found (launcher skipped): say so in the title, once.
             static bool update_noted = false;
             if (!update_noted && !shown && updater::state() == updater::State::kAvailable) {
                 update_noted = true;
-                const std::string t = std::string(game::kWindowTitle) + " - version " + updater::latest_version() +
+                const std::string t = std::string(game::window_title()) + " - version " + updater::latest_version() +
                                       " is available: start with the launcher to update";
                 SDL_SetWindowTitle(win, t.c_str());
             }
         }
         // A present blocks for the display refresh (vsync); with no new frame, poll again shortly.
-        if (!gpu::present()) SDL_Delay(1);
+        const bool presented = gpu::present();
+        pause_menu::debug_frame(win, presented);
+        if (!presented) SDL_Delay(1);
     }
     // Exit without tearing the renderer down: guest threads (the GPU thread included) are
     // detached and keep running until the process ends, so destroying the Vulkan device or

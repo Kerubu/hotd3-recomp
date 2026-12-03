@@ -88,6 +88,10 @@ void per_vblank();
 void request_scene_skip();  // testing: end the current section (see hooks.cpp)
 // Player p (0, 1) is in a game (playing or at the continue countdown).
 bool player_in_game(int p);
+// Debug mode's Stage Selection (HOTD3_DEBUG_STAGE): START pressed for the chosen players until they are in the
+// game; true once the chosen chapter is over (back to the launcher).
+bool debug_start_pressed(int p);
+bool debug_stage_return_due();
 // A person is playing (not the attract demo): lives came up right after their start button.
 bool person_playing(int p);
 GuestFunc lookup_function(uint32_t addr);

@@ -64,7 +64,7 @@ int run_viewer() {
     const int me = my_player(), host = remote_player();
     SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) std::fprintf(stderr, "[netplay] audio: %s\n", SDL_GetError());
-    const std::string title = std::string(game::kWindowTitle) + " - Netplay with " + detail::peer_name() + " (Player " +
+    const std::string title = std::string(game::window_title()) + " - Netplay with " + detail::peer_name() + " (Player " +
                               std::to_string(me + 1) + ")";
     SDL_Window* win = SDL_CreateWindow(title.c_str(), 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!win) {

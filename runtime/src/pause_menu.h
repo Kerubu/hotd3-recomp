@@ -15,6 +15,10 @@ bool handle_event(SDL_Window* win, const SDL_Event& e);
 void frame(SDL_Window* win);
 // The menu's picture to draw over the game (nullptr when not paused). Window pixels.
 const hotd3::gpu::dev::OverlayImage* image();
+// Debug mode's overlay (FPS, gun readout; settings HOTD3_DEBUG_FPS / HOTD3_DEBUG_GUNS): updated once per
+// window-loop pass, `presented` = a new game frame was shown in that pass. nullptr when off.
+void debug_frame(SDL_Window* win, bool presented);
+const hotd3::gpu::dev::OverlayImage* debug_image();
 // "Exit to desktop" was chosen.
 bool exit_requested();
 // Changes are saved to settings.ini (not for runs without settings, e.g. --no-settings).

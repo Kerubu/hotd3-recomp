@@ -381,4 +381,88 @@ void frame(SDL_Window* win) {
     g_has_img = true;
 }
 
+// ---- Debug overlay: plain text (SDL's built-in 8x8 font, doubled) on a black box, top left.
+namespace {
+SDL_Surface* g_dbg_surf = nullptr;
+SDL_Renderer* g_dbg_ren = nullptr;
+std::vector<uint32_t> g_dbg_px;
+gpu::dev::OverlayImage g_dbg_img{};
+bool g_dbg_has = false;
+uint64_t g_dbg_version = 0;
+}  // namespace
+
+void debug_frame(SDL_Window* win, bool presented) {
+    static const bool fps_on = std::getenv("HOTD3_DEBUG_FPS") && !std::strcmp(std::getenv("HOTD3_DEBUG_FPS"), "1");
+    static const bool guns_on = std::getenv("HOTD3_DEBUG_GUNS") && !std::strcmp(std::getenv("HOTD3_DEBUG_GUNS"), "1");
+    if (!fps_on && !guns_on) return;
+    // Frames per second and the longest frame, over the last half second.
+    static Uint64 window_start = 0, last_present = 0;
+    static int frames = 0;
+    static double fps = 0, worst_ms = 0, cur_worst = 0;
+    const Uint64 now = SDL_GetTicksNS();
+    if (!window_start) window_start = now;
+    if (presented) {
+        ++frames;
+        if (last_present) cur_worst = std::max(cur_worst, double(now - last_present) / 1e6);
+        last_present = now;
+    }
+    if (now - window_start >= 500000000ull) {
+        fps = frames * 1e9 / double(now - window_start);
+        worst_ms = cur_worst;
+        frames = 0;
+        cur_worst = 0;
+        window_start = now;
+    }
+    std::vector<std::string> lines;
+    char buf[160];
+    if (fps_on) {
+        std::snprintf(buf, sizeof buf, "FPS %.1f  frame %.1f ms  worst %.1f ms", fps, fps > 0 ? 1000.0 / fps : 0.0, worst_ms);
+        lines.push_back(buf);
+    }
+    if (guns_on) {
+        const io::CabinetState st = io::state();
+        for (int p = 0; p < 2; ++p) {
+            float x = 0, y = 0;
+            io::aim_point(p, x, y);
+            const io::GunState& g = st.gun[p];
+            std::snprintf(buf, sizeof buf, "P%d  screen %4.0f,%4.0f  raw %04X,%04X  %s %s %s %s%s", p + 1, x, y, unsigned(g.x), unsigned(g.y),
+                          g.trigger ? "TRIG" : "----", g.change ? "RELOAD" : "------", g.pedal ? "PEDAL" : "-----",
+                          g.start ? "START" : "-----", g.offscreen ? " OFFSCREEN" : "");
+            lines.push_back(buf);
+        }
+    }
+    int ww = 0, wh = 0;
+    SDL_GetWindowSizeInPixels(win, &ww, &wh);
+    const int k = wh >= 1000 ? 3 : 2;  // text scale
+    size_t cols = 0;
+    for (const auto& l : lines) cols = std::max(cols, l.size());
+    const int w = std::min(ww, int(cols) * 8 * k + 8 * k), h = std::min(wh, int(lines.size()) * 10 * k + 4 * k);
+    if (w <= 0 || h <= 0) return;
+    if (!g_dbg_surf || g_dbg_surf->w != w || g_dbg_surf->h != h) {
+        if (g_dbg_ren) SDL_DestroyRenderer(g_dbg_ren);
+        if (g_dbg_surf) SDL_DestroySurface(g_dbg_surf);
+        g_dbg_surf = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
+        g_dbg_ren = g_dbg_surf ? SDL_CreateSoftwareRenderer(g_dbg_surf) : nullptr;
+        if (!g_dbg_ren) return;
+    }
+    SDL_SetRenderScale(g_dbg_ren, 1, 1);
+    SDL_SetRenderDrawColor(g_dbg_ren, 0, 0, 0, 255);
+    SDL_RenderClear(g_dbg_ren);
+    SDL_SetRenderScale(g_dbg_ren, float(k), float(k));
+    SDL_SetRenderDrawColor(g_dbg_ren, 255, 255, 80, 255);
+    for (size_t i = 0; i < lines.size(); ++i) SDL_RenderDebugText(g_dbg_ren, 4, 2 + float(i) * 10, lines[i].c_str());
+    SDL_FlushRenderer(g_dbg_ren);
+    g_dbg_px.resize(size_t(w) * size_t(h));
+    if (SDL_LockSurface(g_dbg_surf)) {
+        for (int y = 0; y < h; ++y) {
+            const auto* row = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(g_dbg_surf->pixels) + size_t(y) * size_t(g_dbg_surf->pitch));
+            for (int x = 0; x < w; ++x) g_dbg_px[size_t(y) * size_t(w) + size_t(x)] = row[x] | 0xFF000000u;
+        }
+        SDL_UnlockSurface(g_dbg_surf);
+    }
+    g_dbg_img = gpu::dev::OverlayImage{0, 0, w, h, g_dbg_px.data(), 5, ++g_dbg_version};
+    g_dbg_has = true;
+}
+const gpu::dev::OverlayImage* debug_image() { return g_dbg_has ? &g_dbg_img : nullptr; }
+
 }  // namespace hotd3::pause_menu

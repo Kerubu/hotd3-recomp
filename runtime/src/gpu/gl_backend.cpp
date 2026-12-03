@@ -3480,6 +3480,62 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
     }
 }
 
+// Contrast Level "Adjusted" (HOTD3_CONTRAST=1): the finished picture, HUD included, through a curve
+// like the arcade's CRT showed it -- darker blacks and a steeper low end, the whites barely brighter.
+// Points (0-255, in -> out) measured from a reference pair; straight lines between them.
+bool contrast_on() {
+    const char* e = std::getenv("HOTD3_CONTRAST");
+    return e && *e == '1';
+}
+dev::Tex g_contrast_tmp;
+int g_contrast_w = 0, g_contrast_h = 0;
+void apply_contrast(dev::Tex pic, int w, int h) {
+    static dev::Program prog;
+    if (!prog)
+        prog = g_dev->program(
+            "#version 450\n"
+            "void main() {\n"
+            "    vec2 p = vec2((VERTEX_ID << 1) & 2, VERTEX_ID & 2);\n"
+            "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+            "}\n",
+            "#version 450\n"
+            "layout(binding = 4) uniform sampler2D pic;\n"
+            "layout(location = 0) out vec4 oColor;\n"
+            "const float X[10] = float[](0.0, 16.0, 47.0, 78.0, 109.0, 137.0, 175.0, 207.0, 242.0, 255.0);\n"
+            "const float Y[10] = float[](0.0, 8.5, 35.0, 68.0, 104.0, 136.0, 179.0, 215.0, 246.0, 255.0);\n"
+            "float curve(float v) {\n"
+            "    float x = clamp(v, 0.0, 1.0) * 255.0;\n"
+            "    for (int i = 1; i < 10; ++i)\n"
+            "        if (x <= X[i]) return mix(Y[i - 1], Y[i], (x - X[i - 1]) / (X[i] - X[i - 1])) / 255.0;\n"
+            "    return 1.0;\n"
+            "}\n"
+            "void main() {\n"
+            "    vec4 c = texelFetch(pic, ivec2(gl_FragCoord.xy), 0);\n"
+            "    oColor = vec4(curve(c.r), curve(c.g), curve(c.b), c.a);\n"
+            "}\n");
+    if (!prog) return;
+    if (!g_contrast_tmp || g_contrast_w != w || g_contrast_h != h) {
+        if (g_contrast_tmp) g_dev->destroy_texture(g_contrast_tmp);
+        g_contrast_tmp = g_dev->create_texture(w, h, 1, dev::Fmt::BGRA8);
+        g_contrast_w = w;
+        g_contrast_h = h;
+    }
+    g_dev->copy(pic, g_contrast_tmp, w, h);
+    g_dev->set_target(pic, dev::Tex{}, w, h);
+    dev::Slice ubo;
+    if (!g_dev->stream(16, g_dev->ubo_align(), ubo)) return;
+    dev::DrawCall dc;
+    dc.prog = prog;
+    dc.ubo0 = ubo;
+    dc.tex[0] = g_contrast_tmp;
+    dc.samp[0].min = dc.samp[0].mag = dev::kNearest;
+    dc.samp[0].mip = dev::kMipNone;
+    dc.first = 0;
+    dc.count = 3;
+    g_dev->draw(dc);
+    if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);
+}
+
 void publish(const ColorSurface& cs) {
     Slot& sl = g_slots[g_slot_next];
     const int slot = g_slot_next;
@@ -3514,6 +3570,7 @@ void publish(const ColorSurface& cs) {
     const bool aa_done = aa != g_smaa_done.end() && aa->second == g_epoch && !g_smaa_dirty[cs.desc.color_base];
     const bool scene_3d = g_3d_epoch == g_epoch;  // movies, menus, transitions: left alone
     if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
+    if (contrast_on()) apply_contrast(sl.tex, w, h);
     draw_picture_crosshairs(sl.tex, w, h, int(cs.desc.width), int(cs.desc.height));
     g_smaa_dirty[cs.desc.color_base] = false;
     const dev::Sync fence = g_dev->fence();  // visible to the window's context/queue

@@ -60,7 +60,7 @@ constexpr uint8_t kProto = 7;
 // can move the environment under it: a crash seen in testing.)
 bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") != nullptr; return on; }
 bool g_stream_on() { static const bool on = std::getenv("HOTD3_NETPLAY_STREAM") != nullptr; return on; }
-int g_test_latency() { static const int ms = std::getenv("HOTD3_NETPLAY_TEST_LATENCY") ? std::atoi(std::getenv("HOTD3_NETPLAY_TEST_LATENCY")) : 0; return ms; }
+int g_test_latency() { const char* e = std::getenv("HOTD3_NETPLAY_TEST_LATENCY"); return e ? std::atoi(e) : 0; }  // (read each time: the Debug page sets it)
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
                     kSyncIn, kSyncAuth, kSyncHash };
 

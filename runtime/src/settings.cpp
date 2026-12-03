@@ -1,5 +1,6 @@
 #include "platform.h"
 #include "settings.h"
+#include "game.h"
 
 #include <SDL3/SDL.h>
 
@@ -31,6 +32,11 @@ const std::vector<Option> kOptions = {
      {{"auto", "Match display"}, {"1", "1x (640x480)"}, {"2", "2x (1280x960)"}, {"3", "3x (1920x1440)"}, {"4", "4x (2560x1920)"},
       {"6", "6x (3840x2880)"}, {"8", "8x (5120x3840)"}},
      "auto"},
+    {"scale_filter", "HOTD3_SCALE_FILTER", "Graphics", "Scale Filtering",
+     "How the finished picture is stretched to the window or screen. Linear: smooth (soft edges when the picture is "
+     "much smaller than the screen). Point sampling: sharp, blocky pixels, like nearest-neighbour scaling (best with a "
+     "low resolution such as 1x).",
+     {{"linear", "Linear"}, {"point", "Point sampling"}}, "linear"},
     {"widescreen", "HOTD3_WIDESCREEN", "Graphics", "Aspect ratio",
      "Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display "
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
@@ -64,6 +70,44 @@ const std::vector<Option> kOptions = {
      "Smooths jagged edges of the finished picture. Higher presets find more edges and cost a "
      "little more GPU time.",
      {{"off", "Off"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"ultra", "Ultra"}}, "off"},
+    {"contrast", "HOTD3_CONTRAST", "Graphics", "Contrast Level",
+     "Original: the picture as the game draws it. Adjusted: darker blacks and a steeper low end, closer to how "
+     "the arcade's CRT screen showed it. Applies to the whole screen, HUD included.",
+     {{"0", "Original"}, {"1", "Adjusted"}}, "0"},
+    // Debug page (only with --debug-mode). Launcher-only values: main.cpp turns them into the run's own
+    // environment, for that run only (the saved settings stay as they are).
+    {"debug_stage_select", nullptr, "Debug", "Stage Selection",
+     "On: PLAY starts the game straight at the chapter below, with free play and a common coin chute for this run "
+     "only (your coin settings are not changed). The START buttons are pressed for you, and the game ends and comes "
+     "back here as soon as that chapter is cleared.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_stage", nullptr, "Debug", "Chapter",
+     "The chapter the game starts at. Chapters 1 to 4 each start on one fixed route (the route choice is skipped); "
+     "Chapter 5 is the final chapter.",
+     {{"0", "Prologue (Chapter 0)"}, {"1", "Chapter 1"}, {"2", "Chapter 2"}, {"3", "Chapter 3"}, {"4", "Chapter 4"},
+      {"5", "Chapter 5 (final chapter)"}},
+     "5"},
+    {"debug_start_as", nullptr, "Debug", "Start as",
+     "Whose START button is pressed: Player 1, Player 2, or both.",
+     {{"1", "P1"}, {"2", "P2"}, {"3", "P1 & P2"}}, "1"},
+    {"debug_native", nullptr, "Debug", "Use Native Graphics",
+     "On: this run shows the game as the arcade did: 640x480, 4:3, no widescreen HUD, aim or cutscene changes, no "
+     "anti-aliasing, no anisotropic filtering, no added crosshair, original contrast. Your saved graphics settings "
+     "are not changed. Useful to tell a problem of the recompilation's enhancements from one of the game itself.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_fps", nullptr, "Debug", "FPS overlay",
+     "Frames per second and frame time in the top left corner of the game window.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_gun_readout", nullptr, "Debug", "Gun position readout",
+     "Each gun's position (window and game screen), trigger, reload and start state, in the top left corner.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_model_trace", nullptr, "Debug", "Lift/model trace",
+     "Writes which models the game's objects ask for into hotd3.log (for the final chapter's missing lift).",
+     {{"st5", "Final chapter models"}, {"all", "Every model"}, {"0", "Off"}}, "st5"},
+    {"debug_net_lag", nullptr, "Debug", "Simulated netplay lag",
+     "Holds every netplay packet this PC receives for this long, as a far-away connection would. Both PCs should "
+     "use the same value.",
+     {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"200", "200 ms"}}, "0"},
     {"shader_cache", "HOTD3_SHADER_CACHE", "Graphics", "Shader cache",
      "On: shaders the game has used are kept on disk (about 50 MB in work/shadercache) and built at "
      "startup, so play is smooth. Off: nothing is kept; every shader is built the first time it is "
@@ -253,6 +297,10 @@ bool hidden(const Option& o) { return !std::strcmp(o.key, "sfx_3d_level"); }
 bool shown(const Option& o) {
     if (hidden(o)) return false;
     if (!std::strcmp(o.key, "coin_rate")) return get("free_play") == "off";
+    if (!std::strcmp(o.section, "Debug")) {
+        if (!game::debug_mode()) return false;
+        if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as")) return get("debug_stage_select") == "on";
+    }
     return true;
 }
 

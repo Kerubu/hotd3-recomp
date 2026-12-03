@@ -1284,6 +1284,7 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
 std::vector<OverlayRect> overlay_rects(int w, int h, float x, float y, float pw, float ph, std::vector<OverlayImage>& images) {
     std::vector<OverlayRect> out = crosshair_rects(h, x, y, pw, ph, images);
     if (!pause::active()) name_tags::add(x, y, pw, ph, images);  // netplay: names under the lives
+    if (const OverlayImage* dbg = pause_menu::debug_image()) images.push_back(*dbg);  // debug mode: FPS, gun readout
     if (const OverlayImage* menu = pause_menu::image()) images.push_back(*menu);  // the pause menu, over everything
     static const float pct = [] {
         const char* e = std::getenv("HOTD3_SINDEN_BORDER");
@@ -1355,8 +1356,9 @@ void draw_picture() {
     glClear(GL_COLOR_BUFFER_BIT);
     glNamedFramebufferTexture(g_read_fbo, GL_COLOR_ATTACHMENT0, g_src_tex, 0);
     // Texture row 0 is the top line; the window's row 0 is the bottom.
+    static const bool point = std::getenv("HOTD3_SCALE_FILTER") && !std::strcmp(std::getenv("HOTD3_SCALE_FILTER"), "point");  // Scale Filtering
     glBlitNamedFramebuffer(g_read_fbo, 0, 0, 0, g_src_w, g_src_h, GLint(x), GLint(y + ph), GLint(x + pw), GLint(y),
-                           GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                           GL_COLOR_BUFFER_BIT, point ? GL_NEAREST : GL_LINEAR);
     // Crosshairs, Sinden border: solid rectangles (scissored clears; GL's window rows run bottom-up).
     std::vector<OverlayImage> images;
     const std::vector<OverlayRect> rects = overlay_rects(w, h, x, y, pw, ph, images);
@@ -1369,11 +1371,11 @@ void draw_picture() {
     glDisable(GL_SCISSOR_TEST);
     // Custom crosshair images: uploaded once per change, then each run of drawn pixels in a row
     // copied 1:1 into the window (no blending: see crosshair_image.h).
-    static GLuint tex[5] = {};
-    static int tex_w[5] = {}, tex_h[5] = {};
-    static uint64_t tex_version[5] = {};
+    static GLuint tex[6] = {};
+    static int tex_w[6] = {}, tex_h[6] = {};
+    static uint64_t tex_version[6] = {};
     for (const OverlayImage& im : images) {
-        const int sl = im.slot % 5;  // crosshairs 0/1, the pause menu 2, netplay names 3/4
+        const int sl = im.slot % 6;  // crosshairs 0/1, the pause menu 2, netplay names 3/4, debug overlay 5
         if (!tex[sl] || tex_w[sl] != im.w || tex_h[sl] != im.h) {
             if (tex[sl]) glDeleteTextures(1, &tex[sl]);
             glCreateTextures(GL_TEXTURE_2D, 1, &tex[sl]);

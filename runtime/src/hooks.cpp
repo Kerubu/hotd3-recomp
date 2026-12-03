@@ -161,10 +161,100 @@ std::vector<uint32_t> hex_list(const char* env) {
 }
 }  // namespace
 
+// ---- Debug mode: Stage Selection (HOTD3_DEBUG_STAGE=0-5, HOTD3_DEBUG_START_AS=1/2/3 players).
+// The game's chapter counter is the word at 0x2CB5AC (0 the prologue .. 5 the final chapter; it picks the
+// chapter title movie, table 0x1E2090), the stage being played the word at 0x27A118 (0 prologue, 1-4 the
+// routes, 5 the final chapter, 6 the ending), and 0x276B58 the stage played in each chapter. A new game
+// (fn 0xA78C0) sets the chapter from the stage; at its entry the stage is set to the chosen chapter's.
+namespace {
+int debug_stage() {
+    static const int s = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_STAGE");
+        return e && *e ? std::clamp(std::atoi(e), 0, 5) : -1;
+    }();
+    return s;
+}
+std::atomic<int> g_dbg_started{0};          // games started at the chosen chapter
+std::atomic<int> g_dbg_in{0};               // players in the game (bits)
+std::atomic<bool> g_dbg_pressing{false}, g_dbg_pressing_seen{false}, g_dbg_return{false}, g_dbg_chapter_seen{false};
+void debug_stage_start(Cpu& c) {
+    const int s = debug_stage();
+    // A new game (game state 0, fn 0x792B0: chapter and stage 0) sets up its stage with fn 0x791E0 (return address
+    // 0x793EB), which also makes the stage after it the next one (0x2CB578 = stage + 1), and then goes on to play
+    // (state 2). Instead, the game is sent to the end of chapter N-1 (state 8, its counter 0x2762F8 at 1): on the
+    // next frame the game's own chapter change runs (chapter + 1; the stage becomes the next one, or the final
+    // chapter's at chapter 5), then sets up that stage (state 1) and plays it -- as after clearing a chapter.
+    if (s <= 0 || g_dbg_started.load() > 0 || rd<uint32_t>(c.esp) != 0x000793EBu || !g_dbg_pressing_seen.load()) return;
+    wr<uint16_t>(0x0027A118, uint16_t(s - 1));
+    wr<uint16_t>(0x002CB5AC, uint16_t(s - 1));
+    for (int i = 0; i < s; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+    wr<uint32_t>(0x002762F8, 1);
+    wr<uint32_t>(0x002764A4, 7);  // (+1 when this returns: state 8)
+    g_dbg_started.fetch_add(1);
+    std::fprintf(stderr, "[debug] stage selection: new game sent to the end of chapter %d (chapter %d next)\n", s - 1, s);
+}
+void debug_stage_tick(unsigned long vb) {
+    const int s = debug_stage();
+    if (s < 0 || g_dbg_return) return;
+    static const int want = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_START_AS");
+        const int v = e ? std::atoi(e) : 1;
+        return v >= 1 && v <= 3 ? v : 1;
+    }();
+    static unsigned long first = 0;
+    static bool out_seen[2] = {false, false}, gave_up = false, logged_end = false;
+    if (!first) first = vb;
+    int in = g_dbg_in.load();
+    for (int p = 0; p < 2; ++p) {
+        const bool now_in = player_in_game(p);
+        if (!now_in) out_seen[p] = true;
+        if (g_dbg_pressing && now_in && out_seen[p] && !(in & (1 << p)) && (want & (1 << p))) {
+            in |= 1 << p;
+            std::fprintf(stderr, "[debug] stage selection: player %d in the game\n", p + 1);
+        }
+    }
+    g_dbg_in = in;
+    // (The chosen chapter reached and playing: from here, the chapter counter moving on ends the run.)
+    if (rd<int16_t>(0x002CB5AC) == s && rd<uint32_t>(0x002764A4) == 2) g_dbg_chapter_seen = true;
+    if ((in & want) != want && !gave_up) {
+        if (vb - first > 90 * 60) gave_up = true, std::fprintf(stderr, "[debug] stage selection: START presses gave up after 90 s\n");
+        g_dbg_pressing = !gave_up;
+        if (g_dbg_pressing) g_dbg_pressing_seen = true;
+    } else {
+        g_dbg_pressing = false;
+    }
+    // The chapter is over: the game leaves play (state 2) for the chapter's results (state 3 on), or the counter moved
+    // on, or the ending (stage 6) began. (Harry: "at the results screen, end the game instantly".)
+    if ((g_dbg_started.load() > 0 || s == 0) && in && g_dbg_chapter_seen) {
+        const int ch = rd<int16_t>(0x002CB5AC), st = rd<int16_t>(0x0027A118);
+        const uint32_t gs = rd<uint32_t>(0x002764A4);
+        if ((gs >= 3 || ch > s || st == 6) && !logged_end) {
+            logged_end = true;
+            std::fprintf(stderr, "[debug] stage selection: chapter %d over (game state %u, chapter %d, stage %d): back to the launcher\n", s, gs,
+                         ch, st);
+            g_dbg_return = true;
+        }
+    }
+}
+}  // namespace
+
+bool debug_start_pressed(int p) {
+    if (!g_dbg_pressing || (g_dbg_in.load() & (1 << (p & 1)))) return false;
+    static const int want = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_START_AS");
+        const int v = e ? std::atoi(e) : 1;
+        return v >= 1 && v <= 3 ? v : 1;
+    }();
+    if (!(want & (1 << (p & 1)))) return false;
+    return g_vblanks.load(std::memory_order_relaxed) % 12 < 3;  // (a short press, five times a second)
+}
+bool debug_stage_return_due() { return g_dbg_return.load(); }
+
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
     cheats();
     track_people();
+    debug_stage_tick(vb);
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
         for (int p = 0; p < 2; ++p) {
@@ -448,6 +538,9 @@ static void model_trace(Cpu& c, uint32_t entry) {
 
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
+            debug_stage_start(c);
+            return;
         case 0x00086450: case 0x00109ab0:
             model_trace(c, entry);
             return;

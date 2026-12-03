@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "gpu/crosshair_image.h"
 #include "platform.h"
 #include "launcher.h"
@@ -912,6 +913,26 @@ void update_window() {
 
 
 // ---- Netplay: the page to host or join, and the lobby (its own screen once two players connect).
+// Debug page, under its settings: the developer keys, and the log folder.
+void debug_page_extras(float label_w) {
+    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::Separator();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Log folder");
+    ImGui::SameLine(label_w);
+    if (ImGui::Button("Open log folder", ImVec2(-1.0f, 0))) {
+        std::error_code ec;
+        std::string dir = std::filesystem::current_path(ec).generic_string();
+        if (!dir.empty() && dir[0] != '/') dir = "/" + dir;  // (Windows: file:///C:/...)
+        SDL_OpenURL(("file://" + dir).c_str());
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("hotd3.log, and F9 captures in work/captures.");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kMuted, "In the game window: F6 depth test, F7 alpha test, F8 face culling (each on/off, shown in the "
+                               "window title), F9 capture (work/captures). These keys only work in debug mode.");
+    ImGui::PopTextWrapPos();
+}
+
 void netplay_page(float label_w) {
     namespace np = netplay;
     const np::Status st = np::status();
@@ -1319,7 +1340,7 @@ bool run() {
         std::fprintf(stderr, "[launcher] display %dx%d usable: window %dx%d, UI %.0f%%%s\n", area.w, area.h, win_w, win_h,
                      ui * 100 / scale, fill ? ", scrolls" : "");
     }
-    SDL_Window* win = SDL_CreateWindow((std::string(game::kWindowTitle) + " - Launcher").c_str(), win_w, win_h,
+    SDL_Window* win = SDL_CreateWindow(game::window_title(), win_w, win_h,
                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (win && fill && !std::getenv("HOTD3_LAUNCHER_DISPLAY")) SDL_MaximizeWindow(win);  // all of a small screen
     if (!win) {
@@ -1470,6 +1491,19 @@ bool run() {
             }
         }
 
+        // Debug mode (--debug-mode): said in big red letters at the top right of the header.
+        if (game::debug_mode()) {
+            ImFont* f = g_fonts.bold;
+            const float fs = ImGui::GetStyle().FontSizeBase * 1.7f;
+            const char* t = "DEBUG MODE ENABLED";
+            const ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, t);
+            const ImVec2 wp = ImGui::GetWindowPos();
+            const float x = wp.x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - ts.x - 6 * ui, y = wp.y + 22 * ui;
+            ImDrawList* fg = ImGui::GetForegroundDrawList();
+            fg->AddText(f, fs, ImVec2(x + 2 * ui, y + 2 * ui), IM_COL32(0, 0, 0, 220), t);
+            fg->AddText(f, fs, ImVec2(x, y), IM_COL32(235, 30, 30, 255), t);
+        }
+
         // Two players connected: the Netplay lobby takes the whole window (its own menu). When the host
         // starts, both launchers close into the game (the host's) or its picture (the other player's).
         const netplay::Status np_status = netplay::status();
@@ -1490,11 +1524,12 @@ bool run() {
         std::vector<const char*> pages;
         for (const auto& o : settings::options()) {
             if (o.choices.size() < 2 || !std::strcmp(o.section, "Controls")) continue;  // (one choice: nothing to pick)
+            if (!std::strcmp(o.section, "Debug") && !game::debug_mode()) continue;  // (only with --debug-mode)
             if (std::none_of(pages.begin(), pages.end(), [&](const char* x) { return !std::strcmp(x, o.section); }))
                 pages.push_back(o.section);
         }
         // Most used first; the program's own options (updates, launcher) last.
-        static const char* const kOrder[] = {"Game", "Coin settings", "Graphics", "Display", "Audio", "Cheats", "Updates", "Launcher"};
+        static const char* const kOrder[] = {"Game", "Coin settings", "Graphics", "Display", "Audio", "Cheats", "Updates", "Launcher", "Debug"};
         auto rank = [](const char* sct) {
             for (int i = 0; i < int(std::size(kOrder)); ++i)
                 if (!std::strcmp(kOrder[i], sct)) return i;
@@ -1677,6 +1712,7 @@ bool run() {
                 ImGui::PopTextWrapPos();
             }
         }
+        if (!std::strcmp(pages[size_t(page)], "Debug")) debug_page_extras(label_w);
         }
         {
             const float content = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y, room = ImGui::GetWindowHeight();

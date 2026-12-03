@@ -481,7 +481,10 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
         b.srcOffsets[1] = {src.w, src.h, 1};
         b.dstOffsets[0] = {int(x), int(y), 0};
         b.dstOffsets[1] = {int(x + pw), int(y + ph), 1};
-        vkCmdBlitImage(cb, src.img, VK_IMAGE_LAYOUT_GENERAL, sc, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+        // Scale Filtering (HOTD3_SCALE_FILTER): linear, or point sampling (nearest).
+        static const bool point = std::getenv("HOTD3_SCALE_FILTER") && !std::strcmp(std::getenv("HOTD3_SCALE_FILTER"), "point");
+        vkCmdBlitImage(cb, src.img, VK_IMAGE_LAYOUT_GENERAL, sc, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b,
+                       point ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
     }
     StreamSlot* stream = nullptr;
     if (src.img && g_stream_want_w > 0 && g_stream_want_h > 0) {

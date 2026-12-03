@@ -136,6 +136,8 @@ CabinetState state() {
             st.gun[p].start = g_q.start[p].shown();
             st.coin[p] = g_q.coin[p].shown();
         }
+    for (int p = 0; p < 2; ++p)
+        if (hotd3::debug_start_pressed(p)) st.gun[p].start = true;  // (debug mode: Stage Selection)
     if (turbo_on())
         for (int p = 0; p < 2; ++p)
             if (st.gun[p].trigger && g_single_shot[p] && g_turbo_polls[p] > 0) st.gun[p].trigger = (g_turbo_polls[p] - 1) % 4 < 2;
