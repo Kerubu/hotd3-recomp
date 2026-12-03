@@ -78,6 +78,7 @@ struct Art {
     bool tried = false;
 };
 Art g_art;
+bool g_compact_rows = false;  // this page leaves out the descriptions under its settings (to fit)
 
 struct Rgba {
     int w = 0, h = 0;
@@ -292,7 +293,7 @@ void load_art(SDL_Renderer* ren) {
                     for (int x = 0; x < three.w; ++x) n += three.px[(size_t(y) * three.w + x) * 4 + 3] > 40;
                     if (n > 16) { body = y + 1; break; }
                 }
-                // A white outline round it all (Harry: "can you add a white outline to the logo?").
+                // An outline round it all (Harry: "can you add a white outline to the logo?").
                 constexpr int kR = 3;
                 Rgba out;
                 out.w = logo.w + 2 * kR;
@@ -309,7 +310,7 @@ void load_art(SDL_Renderer* ren) {
                                 a = std::max<int>(a, logo.px[(size_t(sy) * logo.w + sx) * 4 + 3]);
                             }
                         uint8_t* o = &out.px[(size_t(y) * out.w + x) * 4];
-                        o[0] = o[1] = o[2] = 255;
+                        o[0] = 128, o[1] = 130, o[2] = 124;  // (grey, with the UI's warm tint: Harry: "more darker ... greyish")
                         o[3] = uint8_t(a);
                     }
                 paste(out, logo, kR, kR, true);
@@ -1444,13 +1445,17 @@ bool run() {
         {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             if (g_art.logo) {
-                // Laid out by the logo without the drip under the III (the drip hangs down over the rule), a little
-                // lower than the window's top edge. (Harry: "make it positioned lower, like you ignored the bottom
-                // blood drooling part".)
-                const float h = 120.0f * ui, w = h * float(g_art.logo_w) / float(g_art.logo_h), top = 10.0f * ui;
+                // Laid out by the logo without the drip under the III: the rule sits right under the III's strokes and
+                // the drip hangs down over it (drawn over the panels too). (Harry: "make it positioned lower, like you
+                // ignored the bottom blood drooling part"; "move the line ... more closer to the logo".)
+                const float h = 112.0f * ui, w = h * float(g_art.logo_w) / float(g_art.logo_h), top = 6.0f * ui;
                 const ImVec2 p = ImGui::GetCursorScreenPos();
-                dl->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
-                ImGui::Dummy(ImVec2(w, top + h * g_art.logo_body));
+                const float rule_y = p.y + top + h * g_art.logo_body + 2 * ui, rw = ImGui::GetContentRegionAvail().x;
+                dl->AddRectFilled(ImVec2(p.x, rule_y), ImVec2(p.x + rw, rule_y + 2 * ui), ImGui::GetColorU32(kBloodDim));
+                ImGui::GetForegroundDrawList()->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top),
+                                                         ImVec2(p.x + 6 * ui + w, p.y + top + h));
+                ImGui::SetCursorScreenPos(ImVec2(p.x, rule_y + 2 * ui));
+                ImGui::Dummy(ImVec2(rw, 6 * ui));
             } else {
                 ImGui::PushFont(g_fonts.title, ImGui::GetStyle().FontSizeBase * 1.9f);
                 ImGui::TextColored(kBloodHover, "THE HOUSE OF THE DEAD III");
@@ -1458,11 +1463,11 @@ bool run() {
                 ImGui::PushFont(g_fonts.bold, 0.0f);
                 ImGui::TextColored(kMuted, "PC RECOMPILATION");
                 ImGui::PopFont();
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                const float w = ImGui::GetContentRegionAvail().x;
+                dl->AddRectFilled(ImVec2(p.x, p.y + 6 * ui), ImVec2(p.x + w, p.y + 8 * ui), ImGui::GetColorU32(kBloodDim));
+                ImGui::Dummy(ImVec2(w, 18 * ui));
             }
-            const ImVec2 p = ImGui::GetCursorScreenPos();
-            const float w = ImGui::GetContentRegionAvail().x;
-            dl->AddRectFilled(ImVec2(p.x, p.y + 6 * ui), ImVec2(p.x + w, p.y + 8 * ui), ImGui::GetColorU32(kBloodDim));
-            ImGui::Dummy(ImVec2(w, 18 * ui));
         }
 
         // Two players connected: the Netplay lobby takes the whole window (its own menu). When the host
@@ -1524,6 +1529,10 @@ bool run() {
         const float side_w = 190.0f * ui;
         ImGui::PushStyleColor(ImGuiCol_ChildBg, bg ? ImVec4(kPanel.x, kPanel.y, kPanel.z, 0.80f) : kPanel);
         ImGui::BeginChild("nav", ImVec2(side_w, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+        // (Every page's name fits in the list, Netplay and Game files at the bottom too: rows sized to the room.)
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0));
+        const float nav_row_h = std::clamp((ImGui::GetContentRegionAvail().y - 40 * ui) / float(pages.size()), ImGui::GetFontSize() + 4 * ui,
+                                           ImGui::GetFrameHeight() + 4 * ui);
         ImGui::Dummy(ImVec2(0, 6 * ui));
         // (A CONTENTS heading over the list, as the Windows 98 Welcome window has.)
         ImGui::SetCursorPosX(18 * ui);
@@ -1541,7 +1550,7 @@ bool run() {
             }
             const bool sel = page == i;
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const float h = ImGui::GetFrameHeight() + 4 * ui;
+            const float h = nav_row_h;
             ImGui::PushID(i);
             if (ImGui::InvisibleButton("page", ImVec2(side_w, h))) page = i;
             const bool hov = ImGui::IsItemHovered();
@@ -1552,12 +1561,23 @@ bool run() {
             dl->AddText(ImVec2(p.x + 18 * ui, p.y + (h - ImGui::GetFontSize()) / 2), ImGui::GetColorU32(sel ? kText : kMuted), pages[size_t(i)]);
         }
         ImGui::PopFont();
+        ImGui::PopStyleVar();
         ImGui::EndChild();
         ImGui::PopStyleColor();
         ImGui::SameLine(0, 0);
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, bg ? ImVec4(0.02f, 0.025f, 0.02f, 0.62f) : ImVec4(0, 0, 0, 0));
         ImGui::BeginChild("page", ImVec2(0, -footer), ImGuiChildFlags_AlwaysUseWindowPadding);
+        // A page with more settings than room shrinks its text until they all fit (down to 75%), instead of
+        // scrolling. (Harry: "make every content setting fit on the page".)
+        // (First the one-line descriptions under each setting go -- they stay in its tooltip -- then the text shrinks.)
+        static std::map<int, float> fit_k;
+        static std::map<int, bool> fit_compact;
+        float& page_k = fit_k.try_emplace(page, 1.0f).first->second;
+        bool& page_compact = fit_compact.try_emplace(page, false).first->second;
+        g_compact_rows = page_compact;
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * page_k);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, ImGui::GetStyle().ItemSpacing.y * page_k));
         ImGui::PushFont(g_fonts.bold, ImGui::GetStyle().FontSizeBase * 1.3f);
         ImGui::TextUnformatted(pages[size_t(page)]);
         ImGui::PopFont();
@@ -1595,7 +1615,7 @@ bool run() {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(o.label);
             float row_bottom = ImGui::GetCursorScreenPos().y;
-            if (*o.help) {
+            if (*o.help && !g_compact_rows) {
                 std::string first = o.help;
                 if (const size_t dot = first.find(". "); dot != std::string::npos) first.resize(dot + 1);
                 ImGui::SetCursorScreenPos(ImVec2(row0.x, ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y - 2 * ui));
@@ -1658,6 +1678,15 @@ bool run() {
             }
         }
         }
+        {
+            const float content = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y, room = ImGui::GetWindowHeight();
+            if (content > room + 1.0f) {
+                if (!page_compact) page_compact = true;
+                else page_k = std::max(0.78f, page_k * std::max(0.9f, room / content));
+            }
+        }
+        ImGui::PopStyleVar();
+        ImGui::PopFont();
         ImGui::EndChild();
         ImGui::PopStyleColor();
 
