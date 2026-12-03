@@ -49,6 +49,7 @@ static void close_sock(sock_t s) { ::close(s); }
 #endif
 
 namespace hotd3::netplay {
+std::atomic<int> g_ping_dev{0};  // round trip's typical deviation from its average (ms, smoothed)
 static void load_game_assignments(Lobby& l);  // (below: the host's saved lobby settings)
 namespace {
 
@@ -326,6 +327,8 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         const uint64_t stamp = r.u64(), now = now_us();
         if (!r.ok || stamp > now) return;
         const int ms = int((now - stamp + 500) / 1000);
+        // (and how much it varies: the input delay in play covers the spread, not just the average)
+        if (g_st.ping_ms >= 0) g_ping_dev = (g_ping_dev.load() * 3 + std::abs(ms - g_st.ping_ms) + 2) / 4;
         g_st.ping_ms = g_st.ping_ms < 0 ? ms : (g_st.ping_ms * 3 + ms + 2) / 4;
     } else if (t == kBye && from_peer) {
         lose(g_st.is_host ? "The other player left" : "The host closed the lobby");
@@ -996,10 +999,15 @@ bool remote_input(float& x, float& y, unsigned& held, int presses[6]) {
     return true;
 }
 
+// Frames of input delay a round trip needs: the controls travel one way, plus room for the spread of the
+// round trip and for each PC sending once per frame.
+int delay_for(int rtt_ms, int dev_ms) {
+    return std::clamp(int(std::ceil((rtt_ms / 2.0 + 2.0 * dev_ms + 12.0) / 16.6667)), 1, 12);
+}
 int input_delay_frames(const Status& s) {
     if (!s.lobby.delay_auto) return s.lobby.delay_frames;
     if (s.ping_ms < 0) return 2;
-    return std::min(10, int(std::ceil(s.ping_ms / 2.0 / 16.6667)) + 1);
+    return delay_for(s.ping_ms, g_ping_dev.load());
 }
 
 std::string local_addresses() {
@@ -1110,6 +1118,7 @@ uint32_t g_theirs_newest = 0xFFFFFFFFu;  // the newest frame the other PC has se
 constexpr uint32_t kHiaLead = 12;  // Host Input Authority: how far the host's game may run ahead of the other PC's
 bool g_sync_on = false, g_hia = false;
 int g_delay = 2;
+int auto_delay_target() { return g_st.ping_ms < 0 ? g_delay : delay_for(g_st.ping_ms, g_ping_dev.load()); }
 std::string g_end_msg;
 bool g_peer_started = false;  // the other side's game sent its first frame (the synced start)
 uint32_t g_return_frame = 0xFFFFFFFFu;  // the frame the game reached the logo screen (the session ends)
@@ -1305,7 +1314,7 @@ void sync_begin() {
     std::lock_guard lk(g_sy_mu);
     g_sync_on = true;
     g_hia = g_game_lobby.buffer == Buffer::HostInputAuthority;
-    g_delay = g_hia ? 0 : std::clamp<int>(g_game_lobby.delay_fixed, 1, 10);
+    g_delay = g_hia ? 0 : std::clamp<int>(g_game_lobby.delay_fixed, 1, 12);
     std::fprintf(stderr, "[netplay] lockstep: %s, input delay %d frames; you are Player %d\n",
                  g_hia ? "Host Input Authority" : "Fair Input Delay", g_delay, g_my_player + 1);
 }
@@ -1407,9 +1416,41 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         pads[0] = g_auth[n % kRing].pad[0];
         pads[1] = g_auth[n % kRing].pad[1];
     } else {
+        // Auto input delay: follow the connection during play. Each PC sets its own controls' delay, and the
+        // stream of them stays whole either way, so both games still see the same controls on every frame:
+        // one longer = this frame's controls fill two frames; one shorter = this frame's read is dropped
+        // (the frame it would go to already has controls, sent last frame).
+        bool skip = false;
+        if (g_game_lobby.delay_auto && n >= uint32_t(g_delay)) {
+            const int want = auto_delay_target();
+            static uint32_t last_change = 0, low_since = kNone;
+            if (want > g_delay && n - last_change >= 30) {
+                const uint32_t gap = n + uint32_t(g_delay);
+                g_mine[gap % kRing] = PadSlot{gap, local};
+                ++g_delay;
+                last_change = n;
+                low_since = kNone;
+                std::fprintf(stderr, "[netplay] frame %u: input delay up to %d frames (round trip %d ms, varies %d ms)\n", n, g_delay,
+                             g_st.ping_ms, g_ping_dev.load());
+            } else if (want < g_delay) {
+                if (low_since == kNone) low_since = n;
+                if (n - low_since >= 600 && n - last_change >= 600) {  // (down only after 10 s of a steadier connection)
+                    --g_delay;
+                    skip = true;
+                    last_change = n;
+                    low_since = kNone;
+                    std::fprintf(stderr, "[netplay] frame %u: input delay down to %d frames (round trip %d ms, varies %d ms)\n", n,
+                                 g_delay, g_st.ping_ms, g_ping_dev.load());
+                }
+            } else {
+                low_since = kNone;
+            }
+        }
         const uint32_t at = n + uint32_t(g_delay);
-        g_mine[at % kRing] = PadSlot{at, local};
-        g_mine_newest = at;
+        if (!skip) {
+            g_mine[at % kRing] = PadSlot{at, local};
+            g_mine_newest = at;
+        }
         send_mine();
         if (n < uint32_t(g_delay)) {
             pads[0] = pads[1] = neutral;

@@ -142,7 +142,8 @@ std::string take_det_calls() {
     for (int i = 0; i < 512; ++i) {
         if (!g_det_call_ns[i]) continue;
         const char* n = name(uint32_t(i));
-        if (!std::strstr(n, "Wait") && !std::strstr(n, "Delay") && !std::strstr(n, "Yield") && !std::strstr(n, "Sleep")) {
+        if (!std::strstr(n, "Wait") && !std::strstr(n, "Delay") && !std::strstr(n, "Yield") && !std::strstr(n, "Sleep") &&
+            !std::strstr(n, "SuspendThread")) {  // (a thread suspending itself waits there)
             v.push_back({g_det_call_ns[i], i});
             total += g_det_call_ns[i];
         }
@@ -193,12 +194,15 @@ void call(Cpu& c, uint32_t ordinal) {
         }
     }
     u32 ret;
-    if (det::g_on) {  // (timing report: wall time in each kernel call, waits left out -- other threads run inside them)
-        const auto t0 = std::chrono::steady_clock::now();
-        ret = h(c, a);
-        if (ordinal < 512) {
-            g_det_call_ns[ordinal] += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
-            ++g_det_call_n[ordinal];
+    if (det::g_on && ordinal < 512) {  // (timing report: wall time in each kernel call, waits left out -- other threads run inside them)
+        // Timed one call in 32, counted as 32: reading the clock around every call cost more than the calls
+        // themselves (the game enters and leaves critical sections ~100,000 times a frame while loading).
+        if ((++g_det_call_n[ordinal] & 31) == 0) {
+            const auto t0 = std::chrono::steady_clock::now();
+            ret = h(c, a);
+            g_det_call_ns[ordinal] += 32 * std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+        } else {
+            ret = h(c, a);
         }
     } else {
         ret = h(c, a);

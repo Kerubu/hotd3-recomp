@@ -359,25 +359,38 @@ Uint64 net_reload_ns(int p) { return g_net_reload_ns[p & 1].load(); }
 // lives set. The press goes into the frame this PC sends, so both games see the same presses on the same
 // frames whatever each PC decides locally. Once per session; never again after a game over.
 // (Harry: "auto start game by pressing 1p and 2p start buttons when both players successfully connect".)
-static void auto_start(uint64_t frame, PadFrame* f, int me) {
-    static int state = 0;  // 0 pressing, 1 done
-    static uint64_t from = ~0ull, banner_at = 0;
-    if (state) return;
-    if (from == ~0ull) from = frame;
-    if (gpu::pgraph::glb::instructions_shown(0) && !banner_at) banner_at = frame;
-    const bool in = hotd3::player_in_game(me);
-    // Done: the banner seen and this player in the game; or 10 s after the banner whatever happened; or 5
-    // minutes of trying (no free play and no credits, say).
-    if ((banner_at && in) || (banner_at && frame > banner_at + 600) || frame > from + 5 * 60 * 60) {
-        state = 1;
-        std::fprintf(stderr, "[netplay] auto start: done at frame %llu (player %d %s)\n", (unsigned long long)frame, me + 1,
-                     in ? "in the game" : "not in the game");
-    } else if (frame >= from + 600 && (frame - from) % 40 < 6) {  // (not in the first 10 s: START held through the boot
-        // screens and the game never took a press -- a test run)
-        f[me].bits |= kPadStart;
-        static int logged = 0;
-        if ((frame - from) % 40 == 0 && logged < 3 && ++logged)
-            std::fprintf(stderr, "[netplay] auto start: pressing player %d's START (frame %llu)\n", me + 1, (unsigned long long)frame);
+// Netplay auto start: once both games run in step, both players' START buttons are pressed together on
+// both PCs, from the first moment the game takes them, until both players are in the game. Applied to the
+// controls both PCs agreed on, and decided only from the frame count and the game's memory, so both games
+// see exactly the same presses on the same frames. (Harry: "doesnt press each players start button at the
+// same time", and "start instantly right as the game shows press start button" -- before, each PC pressed
+// its own player's START from 10 s in, and kept pressing when it didn't notice the game had started.)
+static void auto_start(PadFrame* f) {
+    static uint32_t n = 0;          // frames since the games started in step (the same on both PCs)
+    static int done = 0;            // players in: bit per player
+    static bool finished = false, out_seen[2] = {false, false}, pressed = false;
+    if (finished) return;
+    ++n;
+    for (int p = 0; p < 2; ++p) {
+        const bool in = hotd3::player_in_game(p);
+        if (!in) out_seen[p] = true;
+        // In the game: lives set after being clear since the presses began (the attract demo's players have
+        // lives too; the game clears them as it sets up a real game).
+        if (pressed && in && out_seen[p] && !(done & (1 << p))) {
+            done |= 1 << p;
+            std::fprintf(stderr, "[netplay] auto start: player %d in the game (frame %u)\n", p + 1, n);
+        }
+    }
+    if (done == 3 || n > 90 * 60) {
+        finished = true;
+        if (done != 3) std::fprintf(stderr, "[netplay] auto start: gave up after 90 s (players in: %d)\n", done);
+        return;
+    }
+    if (n % 12 < 3) {  // (a short press, five times a second: a held button counts once)
+        for (int p = 0; p < 2; ++p)
+            if (!(done & (1 << p))) f[p].bits |= kPadStart;
+        if (!pressed) std::fprintf(stderr, "[netplay] auto start: pressing both START buttons (frame %u)\n", n);
+        pressed = true;
     }
 }
 
@@ -396,8 +409,8 @@ void det_latch(uint64_t frame) {
             f[1] = f[0];
             f[1].bits = uint8_t((f[1].bits & ~(kPadTest | kPadService)) | cab);
         }
-        auto_start(frame, f, me);
         netplay::sync_frame(frame, f);  // (waits for the other player's)
+        auto_start(f);
     }
     if (netplay::sync_active()) {
         static bool was_off[2] = {false, false};
@@ -409,7 +422,7 @@ void det_latch(uint64_t frame) {
             was_off[p] = off;
         }
     }
-    if (static const bool ta = std::getenv("HOTD3_TEST_AUTOSTART") != nullptr; ta && !netplay::sync_active()) auto_start(frame, f, 0);  // (testing)
+    if (static const bool ta = std::getenv("HOTD3_TEST_AUTOSTART") != nullptr; ta && !netplay::sync_active()) auto_start(f);  // (testing)
     static const bool padlog = std::getenv("HOTD3_PAD_LOG") != nullptr;
     if (padlog && frame < 400)
         std::fprintf(stderr, "[padlog] %llu %04x %04x %d %d %02x | %04x %04x %d %d %02x\n", (unsigned long long)frame, f[0].x, f[0].y, f[0].px,
