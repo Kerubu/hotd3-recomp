@@ -1485,7 +1485,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (Those tiles are 128 wide and reach the screen's edge -- 512..640 at 384..448 and 448..480, 64 and 32
     // high, so the height limit alone missed them; seen in an F9 capture. The HUD's pieces end at x 568.)
     const bool picture_tile = x1 - x0 >= 100.0f && (x0 <= 1.0f || x1 >= 639.0f);
-    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f && y1 - y0 <= 64.0f && !picture_tile;
+    // (Up to 90 high for a piece ending above 470: when a player is hit, the lives digit jumps to 86 high (381-467)
+    // for a moment, and player 1's whole lives row went back to the 4:3 place with it -- an F9 capture.)
+    const bool bottom = y0 >= 380.0f && y0 < 480.0f && y1 >= 425.0f && (y1 - y0 <= 64.0f || (y1 - y0 <= 90.0f && y1 <= 470.0f)) &&
+                        !picture_tile;
     if (bottom && x1 <= mid_l) return -1;      // player 1's label and lives
     if (bottom && x0 >= mid_r) return 1;       // player 2's (PRESS START when not playing)
     return 0;
