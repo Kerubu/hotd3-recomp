@@ -8,6 +8,17 @@
 *.7z
 *.xbe
 /work/
+*.iso
+*.afs
+*.AFS
+*.img
+*.pic
+
+# Your settings, saves and logs
+settings.ini
+*.sav
+eeprom*
+*.log
 
 # Build / generated output
 /build/
