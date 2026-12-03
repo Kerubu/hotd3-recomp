@@ -82,7 +82,7 @@ from the game and is never committed.
 
 * **[Kerubu](https://github.com/Kerubu)**: project lead, testing (AimTrak lightguns, netplay) and release
 * **Claude (Anthropic)**: the HOTD3 port of the recompiler and runtime and most of the new code, built with Kerubu
-* **[vcop3-recomp](https://github.com/KG2G/vcop3-recomp)**: the basis and inspiration for the HOTD3 recomp
+* **Special thanks to [vcop3-recomp](https://github.com/KG2G/vcop3-recomp)**: the basis and inspiration for the HOTD3 recomp
 * **Sega / Wow Entertainment**: the original game. Please support official releases.
 * **Libraries**: SDL3, libepoxy, shaderc, Zydis, Dear ImGui, miniz, libchdr, volk, stb_image and SMAA
 * **Fonts**: Inter and Cinzel (SIL Open Font License)
