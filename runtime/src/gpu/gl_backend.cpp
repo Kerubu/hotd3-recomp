@@ -1638,7 +1638,44 @@ bool hotd3_shell(const DrawState& d) {
 
 int g_hud_reason = 0;  // F9 capture: the source line of hud_enabled's "no" for the last draw
 #define HUD_NO do { g_hud_reason = __LINE__; return false; } while (0)
+bool hud_enabled_impl(const DrawState& d);
+// A word or banner drawn in tiles stays whole: a flat piece about to move out to a side, on the same line as a
+// piece that stays where the game put it (touching it, of a like height; this frame or the last), stays too.
+// (The RESCUE! event's BONUS LIFE CHANCE and the continue screen's CONTINUE?: their right-hand tiles went out to
+// the edge as RELOAD or a shot rating would, and cut the word in two -- Harry's F9 captures.)
+// Mid-screen only (y 100-380): the score along the top and the lives and prompts along the bottom keep their
+// own rules (INSERT COIN beside player 1's lives must not hold the lives in).
 bool hud_enabled(const DrawState& d) {
+    struct Kept { float x0, y0, x1, y1; };
+    static std::vector<Kept> kept_now, kept_last;
+    static u64 kept_epoch = ~0ull;
+    if (kept_epoch != g_epoch) {
+        if (kept_epoch + 1 == g_epoch) kept_last.swap(kept_now); else kept_last.clear();
+        kept_now.clear();
+        kept_epoch = g_epoch;
+    }
+    const bool moved = hud_enabled_impl(d);
+    const bool mid = d.flat2d && !d.full_screen_2d && d.by0 >= 100.0f && d.by1 <= 380.0f && d.bx1 > d.bx0 && d.by1 > d.by0 &&
+                     d.bx1 - d.bx0 <= 480.0f && d.by1 - d.by0 <= 96.0f;
+    if (!mid) return moved;
+    if (!moved) {
+        if (kept_now.size() < 512) kept_now.push_back({d.bx0, d.by0, d.bx1, d.by1});
+        return false;
+    }
+    const float h = d.by1 - d.by0;
+    for (const auto* v : {&kept_now, &kept_last})
+        for (const Kept& k : *v) {
+            const float kh = k.y1 - k.y0;
+            if (d.bx0 <= k.x1 + 1.0f && k.x0 <= d.bx1 + 1.0f && d.by0 < k.y1 && k.y0 < d.by1 &&
+                std::fabs(d.by0 - k.y0) <= 2.0f && std::max(h, kh) <= 2.0f * std::max(1.0f, std::min(h, kh))) {
+                g_hud_reason = __LINE__;
+                return false;
+            }
+        }
+    return true;
+}
+
+bool hud_enabled_impl(const DrawState& d) {
     g_hud_reason = 0;
     if (four3_screen()) HUD_NO;  // (the whole screen stays at 4:3, its labels with it)
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
