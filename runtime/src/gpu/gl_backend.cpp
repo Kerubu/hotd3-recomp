@@ -1549,6 +1549,32 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     return 0;
 }
 
+// Wide 2D pieces (over 200 across: left out of the grouping below) this frame and the last. A HUD-sized
+// piece on the same line, touching one, is the end of a long word or banner drawn in tiles: it stays with
+// it. (The RESCUE! event's BONUS LIFE CHANCE is a 256-wide tile and two small ones at its right end: those
+// went out to the right edge alone and cut the word in two -- Harry's F9 capture.)
+std::vector<TriBox> g_wide_now, g_wide_last;
+u64 g_wide_epoch = ~0ull;
+void note_wide(const TriBox& b) {
+    if (g_wide_epoch != g_epoch) {
+        if (g_wide_epoch + 1 == g_epoch) g_wide_last.swap(g_wide_now); else g_wide_last.clear();
+        g_wide_now.clear();
+        g_wide_epoch = g_epoch;
+    }
+    if (g_wide_now.size() < 64) g_wide_now.push_back(b);
+}
+bool touches_wide(const TriBox& b) {
+    if (b.y0 < 100.0f) return false;  // (not the score and boss bar along the top)
+    const float h = b.y1 - b.y0;
+    for (const auto* v : {&g_wide_now, &g_wide_last})
+        for (const TriBox& w : *v) {
+            const float wh = w.y1 - w.y0;
+            if (b.x0 <= w.x1 + 2.0f && w.x0 <= b.x1 + 2.0f && b.y0 < w.y1 && w.y0 < b.y1 && std::max(h, wh) <= 2.0f * std::max(1.0f, std::min(h, wh)))
+                return true;
+        }
+    return false;
+}
+
 // Groups the last frame's 2D draws into elements (side by side on a line, similar height) and
 // remembers each draw's element's zone by its place.
 void close_hotd3_hud_frame() {
@@ -1595,6 +1621,7 @@ void close_hotd3_hud_frame() {
         const TriBox& b = bx[i];
         if (!zone && b.y0 >= 40.0f && b.y1 <= 72.0f && b.y1 - b.y0 <= 26.0f && b.y1 - b.y0 >= 12.0f && b.x1 - b.x0 <= 24.0f && g_epoch > g_cutscene_epoch + 2)
             zone = b.x1 <= 200.0f ? -1 : b.x0 >= 440.0f ? 1 : 0;
+        if (zone && touches_wide(b)) zone = 0;
         g_hud_prev_side[box_key(bx[i])] = zone;
         if (g_hud_prev_list.size() < 4000) g_hud_prev_list.push_back({bx[i], zone});
     }
@@ -1876,6 +1903,23 @@ bool hud_enabled(const DrawState& d) {
     box.text = std::fabs(d.bw0 - 0.1001f) < 0.0008f;
     box.hudl = hotd3_hud_layer_w(d.bw0);
     if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
+    else if (box.x1 - box.x0 <= 480.0f && box.y1 - box.y0 <= 64.0f) note_wide(box);
+    // HOLD YOUR FIRE! (its three tiles, by content) goes to the edge on its side wherever it is: along the bottom
+    // in cutscenes, and mid-height under a player's side during a RESCUE! (it stayed in the 4:3 place there --
+    // Harry: "the HOLD YOUR FIRE isnt aligned on the right").
+    if (g_draw_tex0_hash == 0x5da2b17d0652311bull || g_draw_tex0_hash == 0xa268743f0a79a783ull || g_draw_tex0_hash == 0xaaaf36d3c8b77943ull) {
+        static struct { float x0 = 0, y0 = 0; int side = 0; u64 epoch = ~0ull; } hyf;
+        // (By its first tile's place, which every tile of it follows: the last tile alone sits right of centre.)
+        if (g_draw_tex0_hash == 0x5da2b17d0652311bull || hyf.epoch == ~0ull || hyf.epoch + 1 < g_epoch || std::fabs(box.y0 - hyf.y0) > 2.0f)
+            hyf = {box.x0, box.y0, 0, g_epoch};
+        if (g_draw_tex0_hash == 0x5da2b17d0652311bull) {
+            const float c = (box.x0 + box.x1) * 0.5f;
+            hyf.side = c < 260.0f ? -1 : c > 380.0f ? 1 : 0;  // (one in the middle stays)
+        }
+        if (!hyf.side) HUD_NO;
+        g_hud_sides.assign(g_draw_vertices, float(hyf.side));
+        return true;
+    }
     const auto it = g_hud_prev_side.find(box_key(box));
     // Not seen last frame (a new prompt): only the unambiguous places.
     // Text layers (subtitles, captions, ratings: typed out a letter at a time) never go by a single
@@ -1949,6 +1993,7 @@ bool hud_enabled(const DrawState& d) {
                 if (std::fabs(box.y0 - m.b.y1) <= 1.0f && box.x0 >= m.b.x0 - 1.0f && box.x1 <= m.b.x1 + 1.0f) { side = m.side; break; }
         if (side && moved.size() < 256) moved.push_back({box, side});
     }
+    if (side && touches_wide(box)) side = 0;
     if (!side) HUD_NO;
     g_hud_sides.assign(g_draw_vertices, float(side));
     return true;
