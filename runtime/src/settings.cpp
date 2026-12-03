@@ -208,10 +208,10 @@ const std::vector<Option> kOptions = {
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
-     {{"auto", "From the board dump"}, {"on", "On"}, {"off", "Off (1 coin, 1 credit)"}}, "auto"},
+     {{"auto", "From the board dump"}, {"on", "On"}, {"off", "Off"}}, "auto"},
     {"coin_chute", "HOTD3_COIN_CHUTE", "Coin settings", "Coin chute type",
-     "Common: both players share one credit count. Individual: each player has their own coin chute "
-     "and credits.",
+     "Common: shared credits, INSERT COIN / FREE PLAY text in the middle; Individual: credits per player, "
+     "the text on each player's side.",
      {{"auto", "From the board dump"}, {"common", "Common"}, {"individual", "Individual"}}, "auto"},
     // (Shown only with Free play off.) The game's own table of coin/credit settings 1-9.
     {"coin_rate", "HOTD3_COIN_RATE", "Coin settings", "Coin to credit rate",

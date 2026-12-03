@@ -311,7 +311,7 @@ void load_art(SDL_Renderer* ren) {
                                 a = std::max<int>(a, logo.px[(size_t(sy) * logo.w + sx) * 4 + 3]);
                             }
                         uint8_t* o = &out.px[(size_t(y) * out.w + x) * 4];
-                        o[0] = 128, o[1] = 130, o[2] = 124;  // (grey, with the UI's warm tint: Harry: "more darker ... greyish")
+                        o[0] = 196, o[1] = 199, o[2] = 190;  // (light grey, with the UI's warm tint: Harry: "a little lighter like light grey-ish")
                         o[3] = uint8_t(a);
                     }
                 paste(out, logo, kR, kR, true);
@@ -1561,12 +1561,17 @@ bool run() {
         if (const char* pg = std::getenv("HOTD3_LAUNCHER_PAGE"); pg && ImGui::GetFrameCount() < 3)  // (testing)
             for (int i = 0; i < int(pages.size()); ++i)
                 if (!std::strcmp(pages[size_t(i)], pg)) page = i;
+        // Controller: LB / RB step through the pages (Harry: "I am unable to change the contents page using
+        // controller ... on something like a steam deck").
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) page = (page + int(pages.size()) - 1) % int(pages.size());
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) page = (page + 1) % int(pages.size());
         page = std::clamp(page, 0, int(pages.size()) - 1);
 
         const float footer = ImGui::GetFrameHeight() * 1.6f + ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
         const float side_w = 190.0f * ui;
         ImGui::PushStyleColor(ImGuiCol_ChildBg, bg ? ImVec4(kPanel.x, kPanel.y, kPanel.z, 0.80f) : kPanel);
-        ImGui::BeginChild("nav", ImVec2(side_w, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+        // (Nav-flattened, as the page beside it: the D-pad moves between the CONTENTS list and the settings.)
+        ImGui::BeginChild("nav", ImVec2(side_w, -footer), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoScrollbar);
         // (Every page's name fits in the list, Netplay and Game files at the bottom too: rows sized to the room.)
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0));
         const float nav_row_h = std::clamp((ImGui::GetContentRegionAvail().y - 40 * ui) / float(pages.size()), ImGui::GetFontSize() + 4 * ui,
@@ -1591,6 +1596,8 @@ bool run() {
             const float h = nav_row_h;
             ImGui::PushID(i);
             if (ImGui::InvisibleButton("page", ImVec2(side_w, h))) page = i;
+            // (Moving onto a page's name with the D-pad or keys opens it, as a mouse click does.)
+            if (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible && page != i) page = i;
             const bool hov = ImGui::IsItemHovered();
             ImGui::PopID();
             ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1605,7 +1612,7 @@ bool run() {
         ImGui::SameLine(0, 0);
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, bg ? ImVec4(0.02f, 0.025f, 0.02f, 0.62f) : ImVec4(0, 0, 0, 0));
-        ImGui::BeginChild("page", ImVec2(0, -footer), ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::BeginChild("page", ImVec2(0, -footer), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened);
         // A page with more settings than room shrinks its text until they all fit (down to 75%), instead of
         // scrolling. (Harry: "make every content setting fit on the page".)
         // (First the one-line descriptions under each setting go -- they stay in its tooltip -- then the text shrinks.)
@@ -1750,6 +1757,10 @@ bool run() {
         }
         ImGui::TextColored(kMuted, "Settings are saved when you press PLAY");
         if (ImGui::IsItemHovered()) tooltip("%s", privacy::scrub(settings::file_path()).c_str());  // (in screenshots too)
+        if (SDL_HasGamepad()) {  // (with a controller: how to change page)
+            ImGui::SameLine();
+            ImGui::TextColored(kMuted, "   LB / RB: change page");
+        }
         ImGui::EndGroup();
         ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - bw - qw - ImGui::GetStyle().ItemSpacing.x, row_y));
         if (ImGui::Button("Quit", ImVec2(qw, bh))) done = true;
