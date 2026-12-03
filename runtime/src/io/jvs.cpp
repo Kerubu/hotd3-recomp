@@ -1,5 +1,6 @@
 #include "gpu/gl_backend.h"
 #include "jvs.h"
+#include "hotd3/recomp.h"
 #include "det.h"
 #include "netplay.h"
 
@@ -353,6 +354,29 @@ static std::atomic<Uint64> g_net_start_ns[2]{0, 0}, g_net_reload_ns[2]{0, 0};
 Uint64 net_start_ns(int p) { return g_net_start_ns[p & 1].load(); }
 Uint64 net_reload_ns(int p) { return g_net_reload_ns[p & 1].load(); }
 
+// Auto start (netplay): once both games are synced, each PC presses its own player's START (6 frames in every
+// 40) until the game has begun with that player in it -- the "Game Instructions" banner up and the player's
+// lives set. The press goes into the frame this PC sends, so both games see the same presses on the same
+// frames whatever each PC decides locally. Once per session; never again after a game over.
+// (Harry: "auto start game by pressing 1p and 2p start buttons when both players successfully connect".)
+static void auto_start(uint64_t frame, PadFrame* f, int me) {
+    static int state = 0;  // 0 pressing, 1 done
+    static uint64_t from = ~0ull, banner_at = 0;
+    if (state) return;
+    if (from == ~0ull) from = frame;
+    if (gpu::pgraph::glb::instructions_shown(0) && !banner_at) banner_at = frame;
+    const bool in = hotd3::player_in_game(me);
+    // Done: the banner seen and this player in the game; or 10 s after the banner whatever happened; or 5
+    // minutes of trying (no free play and no credits, say).
+    if ((banner_at && in) || (banner_at && frame > banner_at + 600) || frame > from + 5 * 60 * 60) {
+        state = 1;
+        std::fprintf(stderr, "[netplay] auto start: done at frame %llu (player %d %s)\n", (unsigned long long)frame, me + 1,
+                     in ? "in the game" : "not in the game");
+    } else if ((frame - from) % 40 < 6) {
+        f[me].bits |= kPadStart;
+    }
+}
+
 void det_latch(uint64_t frame) {
     PadFrame f[2];
     {
@@ -368,6 +392,7 @@ void det_latch(uint64_t frame) {
             f[1] = f[0];
             f[1].bits = uint8_t((f[1].bits & ~(kPadTest | kPadService)) | cab);
         }
+        auto_start(frame, f, me);
         netplay::sync_frame(frame, f);  // (waits for the other player's)
     }
     if (netplay::sync_active()) {
@@ -380,6 +405,7 @@ void det_latch(uint64_t frame) {
             was_off[p] = off;
         }
     }
+    if (static const bool ta = std::getenv("HOTD3_TEST_AUTOSTART") != nullptr; ta && !netplay::sync_active()) auto_start(frame, f, 0);  // (testing)
     static const bool padlog = std::getenv("HOTD3_PAD_LOG") != nullptr;
     if (padlog && frame < 400)
         std::fprintf(stderr, "[padlog] %llu %04x %04x %d %d %02x | %04x %04x %d %d %02x\n", (unsigned long long)frame, f[0].x, f[0].y, f[0].px,

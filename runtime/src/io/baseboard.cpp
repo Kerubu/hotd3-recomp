@@ -125,7 +125,7 @@ void apply_default_gun_adjustment() {
     std::memcpy(block + 12, data, sizeof data);
     for (size_t base : {size_t(0x80), size_t(0xD0)})
         for (size_t i = 0; i < sizeof block && base + i < 0x100; ++i) g_region[ic11_at(base + i)] = block[i];
-    std::fprintf(stderr, "[baseboard] first start: default gun adjustment set for both guns\n");
+    std::fprintf(stderr, "[baseboard] no settings block in the EEPROM dump: default gun adjustment and game assignments (the game's own saved copy, if any, is loaded over them)\n");
 }
 
 void apply_region() {

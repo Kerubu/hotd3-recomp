@@ -185,7 +185,16 @@ void start(const std::string& dir, const std::string& base) {
     const fs::path log = fs::path(dir) / (base + ".log");
     g_folder = fs::absolute(dir, ec).string();
     const bool kept = keep_if_failed(log, fs::path(dir) / (base + ".crash.log"));
-    fs::rename(log, fs::path(dir) / (base + ".prev.log"), ec);
+    // (The old .prev.log goes first: on Windows a rename onto an existing file fails, so the last run's log was never
+    // kept and the new run truncated it -- a netplay game's log was gone once the lobby came back.)
+    if (fs::exists(log, ec)) {
+        // (Back in the lobby after a netplay game: that game's log is also kept as .netplay.log, so a start or two
+        // later it is still there to send.)
+        if (std::getenv("HOTD3_NETPLAY_RESUME"))
+            fs::copy_file(log, fs::path(dir) / (base + ".netplay.log"), fs::copy_options::overwrite_existing, ec);
+        fs::remove(fs::path(dir) / (base + ".prev.log"), ec);
+        fs::rename(log, fs::path(dir) / (base + ".prev.log"), ec);
+    }
 #ifdef _WIN32
     // Windows: a GUI program without a console; both streams append to the file.
     const std::string p = log.string();
