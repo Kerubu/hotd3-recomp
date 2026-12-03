@@ -1516,7 +1516,11 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     const float rcx = (x0 + x1) * 0.5f;
     if (rating && x1 - x0 <= 240.0f && rcx <= 150.0f) return -1;
     if (rating && x1 - x0 <= 240.0f && rcx >= 490.0f) return 1;
-    const float mid_l = strict ? 200.0f : 320.0f, mid_r = strict ? 440.0f : 320.0f;
+    // (A lives row on the HUD layer along the bottom reaches further in with more lives: the fourth flame ends at
+    // x 208, the fifth at 240 -- in the last chapter the fourth one's top half stayed in the 4:3 place while its
+    // bottom slice went out, on both sides -- Harry's F9 capture. The centred common-chute prompt is text, not this.)
+    const bool lives_row = strict && hud_layer && y0 >= 380.0f;
+    const float mid_l = strict ? (lives_row ? 248.0f : 200.0f) : 320.0f, mid_r = strict ? (lives_row ? 392.0f : 440.0f) : 320.0f;
     // "SKIP WITH THE START BUTTON" in cutscenes: the top right corner.
     // Text layer only: boss fights with letterbox bars count as cutscenes, and the right end of the
     // boss bar's frame (on the HUD layer) went off to the right on its own.
