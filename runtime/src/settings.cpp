@@ -24,7 +24,7 @@ const std::vector<Option> kOptions = {
 #else
     {"renderer", "HOTD3_RENDERER", "Graphics", "Renderer",
      "OpenGL works everywhere. Vulkan can be smoother; if it isn't available the game uses OpenGL.",
-     {{"opengl", "OpenGL"}, {"vulkan", "Vulkan"}}, "opengl"},
+     {{"opengl", "OpenGL"}, {"vulkan", "Vulkan"}}, "vulkan"},
 #endif
     {"res_scale", "HOTD3_RES_SCALE", "Graphics", "Resolution",
      "Internal 3D resolution as a multiple of the original 640x480. Match display picks the "
@@ -55,7 +55,7 @@ const std::vector<Option> kOptions = {
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",
-     {{"0", "4:3 with black sides"}, {"1", "Zoom to fill"}}, "0"},
+     {{"0", "4:3 with black sides"}, {"1", "Zoom to fill"}}, "1"},
     {"wide_hud", "HOTD3_WIDE_HUD", "Graphics", "HUD in widescreen",
      "Move the score, ammo and lives panels out to the screen edges in widescreen.",
      {{"1", "At the edges"}, {"0", "In the 4:3 area"}}, "1"},
@@ -125,7 +125,7 @@ const std::vector<Option> kOptions = {
      "than the screen is scaled down to fit it.",
      {{"640x480", "640x480"}, {"960x720", "960x720"}, {"1280x960", "1280x960"}, {"1280x720", "1280x720"},
       {"1600x900", "1600x900"}, {"1920x1080", "1920x1080"}, {"2560x1440", "2560x1440"}, {"3840x2160", "3840x2160"}},
-     "1280x720"},
+     "640x480"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
@@ -135,7 +135,7 @@ const std::vector<Option> kOptions = {
     {"test_menu_cursor", "HOTD3_TEST_MENU_CURSOR", "Display", "Mouse cursor in the Test Menu",
      "Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up "
      "the guns. Always shown while \"Mouse cursor\" above is on.",
-     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
+     {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
      "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
      "first time. A custom image below replaces them.",
@@ -149,7 +149,7 @@ const std::vector<Option> kOptions = {
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
      "In play it shows while your shotgun shells are on screen.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
-    {"crosshair_mount", "HOTD3_CROSSHAIR_MOUNT", "Display", "Crosshair Mounting",
+    {"crosshair_mount", "HOTD3_CROSSHAIR_MOUNT", "Display", "Crosshair mounting",
      "Mouse Position: the crosshair follows your mouse or gun as you move it (more smooth, less accurate). "
      "In-Game Aim: during play it sits where the game itself aims, after the gun adjustment, which is where "
      "your shots land; it moves with the game's 60 frames a second (more accurate, less smooth).",
@@ -208,11 +208,11 @@ const std::vector<Option> kOptions = {
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
-     {{"auto", "From the board dump"}, {"on", "On"}, {"off", "Off"}}, "auto"},
+     {{"auto", "From the board dump"}, {"on", "On"}, {"off", "Off"}}, "on"},
     {"coin_chute", "HOTD3_COIN_CHUTE", "Coin settings", "Coin chute type",
      "Common: shared credits, INSERT COIN / FREE PLAY text in the middle; Individual: credits per player, "
      "the text on each player's side.",
-     {{"auto", "From the board dump"}, {"common", "Common"}, {"individual", "Individual"}}, "auto"},
+     {{"auto", "From the board dump"}, {"common", "Common"}, {"individual", "Individual"}}, "common"},
     // (Shown only with Free play off.) The game's own table of coin/credit settings 1-9.
     {"coin_rate", "HOTD3_COIN_RATE", "Coin settings", "Coin to credit rate",
      "How many coins buy how many credits (the Chihiro's COIN CHUTE COIN TO CREDIT RATE). With individual "
@@ -223,7 +223,7 @@ const std::vector<Option> kOptions = {
     {"cheat_fast_forward", "HOTD3_CHEAT_FAST_FORWARD", "Cheats", "Fast-forward",
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
-     {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "0"},
+     {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "8"},
     {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
      "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_offscreen_reload", "HOTD3_CHEAT_OFFSCREEN_RELOAD", "Cheats", "Off Screen Reload",
@@ -248,22 +248,22 @@ const std::vector<Option> kOptions = {
      {{"1", "On"}, {"0", "Off"}}, "1"},
     {"p1_aim", nullptr, "Controls", "", "", {}, "mouse"},
     {"p1_pad", nullptr, "Controls", "", "", {}, "1"},
-    {"p1_trigger", nullptr, "Controls", "", "", {}, "mouse:left,pad:righttrigger"},
-    {"p1_reload", nullptr, "Controls", "", "", {}, "mouse:right,pad:lefttrigger"},
+    {"p1_trigger", nullptr, "Controls", "", "", {}, "mouse:left"},
+    {"p1_reload", nullptr, "Controls", "", "", {}, "mouse:right"},
     {"p1_pedal", nullptr, "Controls", "", "", {}, "key:Space,pad:a"},
     {"p1_change", nullptr, "Controls", "", "", {}, "mouse:middle,key:E,pad:x"},
-    {"p1_start", nullptr, "Controls", "", "", {}, "key:1,pad:start,mouse:plus"},
-    {"p1_coin", nullptr, "Controls", "", "", {}, "key:5,pad:back,mouse:minus"},
+    {"p1_start", nullptr, "Controls", "", "", {}, "key:1"},
+    {"p1_coin", nullptr, "Controls", "", "", {}, "key:5"},
     {"p2_aim", nullptr, "Controls", "", "", {}, "pad"},
     {"p2_pad", nullptr, "Controls", "", "", {}, "2"},
-    {"p2_trigger", nullptr, "Controls", "", "", {}, "mouse:left,pad:righttrigger"},
-    {"p2_reload", nullptr, "Controls", "", "", {}, "mouse:right,pad:lefttrigger"},
+    {"p2_trigger", nullptr, "Controls", "", "", {}, "pad:righttrigger,pad:rightshoulder"},
+    {"p2_reload", nullptr, "Controls", "", "", {}, "pad:lefttrigger,pad:leftshoulder"},
     {"p2_pedal", nullptr, "Controls", "", "", {}, "pad:a"},
     {"p2_change", nullptr, "Controls", "", "", {}, "mouse:middle,pad:x"},
-    {"p2_start", nullptr, "Controls", "", "", {}, "key:2,pad:start,mouse:plus"},
-    {"p2_coin", nullptr, "Controls", "", "", {}, "key:6,pad:back,mouse:minus"},
+    {"p2_start", nullptr, "Controls", "", "", {}, "pad:start"},
+    {"p2_coin", nullptr, "Controls", "", "", {}, "pad:back"},
     {"test", nullptr, "Controls", "", "", {}, "key:F2"},
-    {"service", nullptr, "Controls", "", "", {}, "key:F3"},
+    {"service", nullptr, "Controls", "", "", {}, "key:F1"},
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
     {"install_dir", nullptr, "Files", "", "", {}, ""},

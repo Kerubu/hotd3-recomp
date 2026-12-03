@@ -620,7 +620,7 @@ void controls_page(float label_w) {
     }
     ImGui::Spacing();
     ImGui::TextWrapped("Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen "
-                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F3: test / service. Pause menu: "
+                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1: test / service. Pause menu: "
                        "Esc or the gamepad's guide button by default (any gamepad).");
 #ifdef _WIN32
     ImGui::TextWrapped("Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each "
