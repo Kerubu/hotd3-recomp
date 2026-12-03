@@ -417,7 +417,10 @@ void det_latch(uint64_t frame) {
         const Uint64 now = SDL_GetTicksNS();
         for (int p = 0; p < 2; ++p) {
             if (f[p].bits & kPadStart) g_net_start_ns[p] = now;
-            const bool off = f[p].bits & kPadOffscreen;
+            // Reload = the shotgun's pump (the reload button, or the off-screen reload's pump: both press Change).
+            // (It watched the gun's off-screen flag, which a reload button never sets: in netplay the reload mark
+            // only showed during RESCUE!. Harry: "the shotgun reloading crosshair ... is not working".)
+            const bool off = f[p].bits & kPadChange;
             if (off && !was_off[p]) g_net_reload_ns[p] = now;
             was_off[p] = off;
         }

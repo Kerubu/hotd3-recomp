@@ -34,6 +34,6 @@ inline constexpr const char* kXbeSha1 = "aecfeb5133a5355b9a3755f8e8bcb3ba7b12b7d
 
 // Updates: GitHub repository "owner/name" to check for releases; empty turns the
 // updater off.
-inline constexpr const char* kUpdateRepo = "";
+inline constexpr const char* kUpdateRepo = "Kerubu/hotd3-recomp";
 
 }  // namespace hotd3::game

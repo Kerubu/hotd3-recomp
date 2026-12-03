@@ -9,8 +9,14 @@
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
+#include <miniz.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <vector>
 #include <cmath>
 #include <cstdarg>
 #include <mutex>
@@ -56,6 +62,255 @@ void tooltip(const char* fmt, ...) {
 using namespace ui::theme;
 ui::Fonts g_fonts;
 void style(float scale) { ui::apply_style(scale); }
+
+// ---------------------------------------------------------------- artwork from the player's game files
+// The launcher's backgrounds and title come from the installed game itself (work/fs/FS/SPR.AFS), read at
+// run time and never bundled: the attract demo's loading pictures (the house; the two heroes before the
+// boss), 640x480 each in eight DXT1 tiles, and the title logo ("THE HOUSE OF THE DEAD" and the red "III",
+// two DXT3 pictures, stored upside down). Harry: "I want that to be the background, but a little darker
+// to make it look like an actual UI", and the logo as the launcher's title.
+struct Art {
+    SDL_Texture* house = nullptr;
+    SDL_Texture* heroes = nullptr;
+    SDL_Texture* logo = nullptr;
+    int logo_w = 0, logo_h = 0;
+    bool tried = false;
+};
+Art g_art;
+
+struct Rgba {
+    int w = 0, h = 0;
+    std::vector<uint8_t> px;  // R, G, B, A
+};
+
+void rgb565(uint16_t c, uint8_t out[3]) {
+    out[0] = uint8_t(((c >> 11) & 31) * 255 / 31);
+    out[1] = uint8_t(((c >> 5) & 63) * 255 / 63);
+    out[2] = uint8_t((c & 31) * 255 / 31);
+}
+
+// A DDS file's DXT1 or DXT3 picture as RGBA (other formats: empty).
+Rgba decode_dds(const std::vector<uint8_t>& f) {
+    Rgba img;
+    if (f.size() < 128 || std::memcmp(f.data(), "DDS ", 4)) return img;
+    auto u32at = [&](size_t o) { uint32_t v; std::memcpy(&v, f.data() + o, 4); return v; };
+    const int h = int(u32at(12)), w = int(u32at(16));
+    const bool dxt1 = !std::memcmp(f.data() + 84, "DXT1", 4), dxt3 = !std::memcmp(f.data() + 84, "DXT3", 4);
+    if ((!dxt1 && !dxt3) || w <= 0 || h <= 0 || w > 4096 || h > 4096) return img;
+    const size_t block = dxt1 ? 8 : 16, bw = size_t(w + 3) / 4, bh = size_t(h + 3) / 4;
+    if (f.size() < 128 + bw * bh * block) return img;
+    img.w = w;
+    img.h = h;
+    img.px.assign(size_t(w) * h * 4, 0);
+    for (size_t by = 0; by < bh; ++by)
+        for (size_t bx = 0; bx < bw; ++bx) {
+            const uint8_t* b = f.data() + 128 + (by * bw + bx) * block;
+            const uint8_t* alpha = dxt3 ? b : nullptr;
+            const uint8_t* col = dxt3 ? b + 8 : b;
+            const uint16_t c0 = uint16_t(col[0] | col[1] << 8), c1 = uint16_t(col[2] | col[3] << 8);
+            uint8_t pal[4][4];
+            rgb565(c0, pal[0]);
+            rgb565(c1, pal[1]);
+            pal[0][3] = pal[1][3] = 255;
+            for (int k = 0; k < 3; ++k) {
+                if (c0 > c1 || dxt3) {
+                    pal[2][k] = uint8_t((2 * pal[0][k] + pal[1][k]) / 3);
+                    pal[3][k] = uint8_t((pal[0][k] + 2 * pal[1][k]) / 3);
+                } else {
+                    pal[2][k] = uint8_t((pal[0][k] + pal[1][k]) / 2);
+                    pal[3][k] = 0;
+                }
+            }
+            pal[2][3] = 255;
+            pal[3][3] = (c0 > c1 || dxt3) ? 255 : 0;
+            const uint32_t idx = uint32_t(col[4] | col[5] << 8 | col[6] << 16 | uint32_t(col[7]) << 24);
+            for (int py = 0; py < 4; ++py)
+                for (int px = 0; px < 4; ++px) {
+                    const size_t x = bx * 4 + size_t(px), y = by * 4 + size_t(py);
+                    if (x >= size_t(w) || y >= size_t(h)) continue;
+                    const int i = py * 4 + px;
+                    uint8_t* o = &img.px[(y * size_t(w) + x) * 4];
+                    std::memcpy(o, pal[(idx >> (2 * i)) & 3], 4);
+                    if (alpha) o[3] = uint8_t(((alpha[i / 2] >> (4 * (i & 1))) & 15) * 17);
+                }
+        }
+    return img;
+}
+
+void paste(Rgba& dst, const Rgba& src, int x0, int y0, bool over = false) {
+    for (int y = 0; y < src.h; ++y)
+        for (int x = 0; x < src.w; ++x) {
+            const int dx = x0 + x, dy = y0 + y;
+            if (dx < 0 || dy < 0 || dx >= dst.w || dy >= dst.h) continue;
+            const uint8_t* s = &src.px[(size_t(y) * src.w + x) * 4];
+            uint8_t* d = &dst.px[(size_t(dy) * dst.w + dx) * 4];
+            if (!over) { std::memcpy(d, s, 4); continue; }
+            const int a = s[3];
+            for (int k = 0; k < 3; ++k) d[k] = uint8_t((s[k] * a + d[k] * (255 - a)) / 255);
+            d[3] = uint8_t(a + d[3] * (255 - a) / 255);
+        }
+}
+
+void flip_v(Rgba& im) {
+    for (int y = 0; y < im.h / 2; ++y)
+        std::swap_ranges(im.px.begin() + ptrdiff_t(size_t(y) * im.w * 4), im.px.begin() + ptrdiff_t(size_t(y + 1) * im.w * 4),
+                         im.px.begin() + ptrdiff_t(size_t(im.h - 1 - y) * im.w * 4));
+}
+
+// The smallest rectangle holding every pixel that isn't fully transparent.
+Rgba crop_alpha(const Rgba& im) {
+    int x0 = im.w, y0 = im.h, x1 = -1, y1 = -1;
+    for (int y = 0; y < im.h; ++y)
+        for (int x = 0; x < im.w; ++x)
+            if (im.px[(size_t(y) * im.w + x) * 4 + 3]) x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+    Rgba out;
+    if (x1 < 0) return out;
+    out.w = x1 - x0 + 1;
+    out.h = y1 - y0 + 1;
+    out.px.resize(size_t(out.w) * out.h * 4);
+    for (int y = 0; y < out.h; ++y)
+        std::memcpy(&out.px[size_t(y) * out.w * 4], &im.px[(size_t(y + y0) * im.w + x0) * 4], size_t(out.w) * 4);
+    return out;
+}
+
+// One entry of an AFS archive, by the end of its stored name.
+bool afs_entry(const std::vector<uint8_t>& afs, const char* name_end, std::vector<uint8_t>& out) {
+    if (afs.size() < 16 || std::memcmp(afs.data(), "AFS", 3)) return false;
+    auto u32at = [&](size_t o) { uint32_t v = 0; if (o + 4 <= afs.size()) std::memcpy(&v, afs.data() + o, 4); return v; };
+    const uint32_t n = u32at(4);
+    if (n == 0 || n > 100000 || 8 + 8 * size_t(n) + 8 > afs.size()) return false;
+    const uint32_t names = u32at(8 + 8 * size_t(n));
+    if (!names || names + 48 * size_t(n) > afs.size()) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        char nm[33] = {};
+        std::memcpy(nm, afs.data() + names + 48 * size_t(i), 32);
+        const size_t len = std::strlen(nm), el = std::strlen(name_end);
+        if (len < el || std::strcmp(nm + len - el, name_end)) continue;
+        const uint32_t off = u32at(8 + 8 * size_t(i)), sz = u32at(12 + 8 * size_t(i));
+        if (size_t(off) + sz > afs.size()) return false;
+        out.assign(afs.begin() + off, afs.begin() + off + sz);
+        return true;
+    }
+    return false;
+}
+
+// The DDS pictures of a zip held in memory, by file name.
+std::map<std::string, Rgba> zip_pictures(const std::vector<uint8_t>& zip) {
+    std::map<std::string, Rgba> out;
+    mz_zip_archive z{};
+    if (!mz_zip_reader_init_mem(&z, zip.data(), zip.size(), 0)) return out;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); ++i) {
+        char name[256];
+        mz_zip_reader_get_filename(&z, i, name, sizeof name);
+        size_t n = 0;
+        void* p = mz_zip_reader_extract_to_heap(&z, i, &n, 0);
+        if (!p) continue;
+        const std::vector<uint8_t> f(static_cast<uint8_t*>(p), static_cast<uint8_t*>(p) + n);
+        mz_free(p);
+        out[name] = decode_dds(f);
+    }
+    mz_zip_reader_end(&z);
+    return out;
+}
+
+SDL_Texture* to_texture(SDL_Renderer* ren, const Rgba& im) {
+    if (im.w <= 0) return nullptr;
+    SDL_Texture* t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, im.w, im.h);
+    if (!t) return nullptr;
+    SDL_UpdateTexture(t, nullptr, im.px.data(), im.w * 4);
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+    return t;
+}
+
+// Load the artwork once the game is installed (until then the launcher keeps its plain look).
+void load_art(SDL_Renderer* ren) {
+    if (g_art.tried) return;
+    std::error_code ec;
+    const char* path = "work/fs/FS/SPR.AFS";
+    if (!std::filesystem::exists(path, ec)) return;  // (not installed yet: tried again later)
+    g_art.tried = true;
+    std::vector<uint8_t> afs;
+    {
+        std::ifstream f(path, std::ios::binary);
+        afs.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    std::vector<uint8_t> zip;
+    // The attract demo's loading pictures: rows of 256, 128, 64 and 32 lines, each 512 + 128 wide.
+    if (afs_entry(afs, "_au_demoload.zip", zip) || afs_entry(afs, "_aj_demoload.zip", zip)) {
+        const auto pics = zip_pictures(zip);
+        for (int which = 0; which < 2; ++which) {
+            Rgba full;
+            full.w = 640;
+            full.h = 480;
+            full.px.assign(640 * 480 * 4, 0);
+            int y = 0, found = 0;
+            for (int row = 0; row < 4; ++row) {
+                int rh = 0;
+                for (int col = 0; col < 2; ++col) {
+                    char suffix[32];
+                    std::snprintf(suffix, sizeof suffix, "_road_bg_%02d_%04d.dds", which, row * 2 + col);
+                    for (const auto& [n, im] : pics)
+                        if (n.size() > std::strlen(suffix) && !n.compare(n.size() - std::strlen(suffix), std::string::npos, suffix) && im.w) {
+                            Rgba tile = im;
+                            flip_v(tile);  // (each tile is stored upside down, like the logo)
+                            paste(full, tile, col ? 512 : 0, y);
+                            rh = im.h;
+                            ++found;
+                        }
+                }
+                y += rh;
+            }
+            if (found == 8) (which ? g_art.heroes : g_art.house) = to_texture(ren, full);
+        }
+    }
+    // The title logo: the words with the red "III" over them (as the game's title screen puts them).
+    if (afs_entry(afs, "_au_title.zip", zip) || afs_entry(afs, "_aj_title.zip", zip)) {
+        const auto pics = zip_pictures(zip);
+        Rgba words, three;
+        for (const auto& [n, im] : pics) {
+            if (n.find("title_g00a_0000") != std::string::npos) words = im;
+            if (n.find("title_g01a_0000") != std::string::npos) three = im;
+        }
+        if (words.w && three.w) {
+            flip_v(words);
+            flip_v(three);
+            words = crop_alpha(words);
+            three = crop_alpha(three);
+            if (words.w && three.w) {
+                Rgba logo;
+                logo.w = std::max(words.w, three.w);
+                logo.h = std::max(three.h, words.h + 49);
+                logo.px.assign(size_t(logo.w) * logo.h * 4, 0);
+                paste(logo, words, (logo.w - words.w) / 2, 49 * three.h / 203, true);
+                paste(logo, three, (logo.w - three.w) / 2 - 1, 0, true);
+                g_art.logo = to_texture(ren, logo);
+                g_art.logo_w = logo.w;
+                g_art.logo_h = logo.h;
+            }
+        }
+    }
+    std::fprintf(stderr, "[launcher] artwork from the game files: %s%s%s\n", g_art.house ? "house " : "", g_art.heroes ? "heroes " : "",
+                 g_art.logo ? "logo" : "");
+}
+
+// A picture filling the window (cut to its shape), darkened to sit behind the menus.
+void draw_background(SDL_Texture* t) {
+    if (!t) return;
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    float tw = 640, th = 480;
+    SDL_GetTextureSize(t, &tw, &th);
+    const float k = std::max(ds.x / tw, ds.y / th);
+    const float w = tw * k, h = th * k, x = (ds.x - w) / 2, y = (ds.y - h) / 2;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(0, 0, 0, 255));
+    dl->AddImage(ImTextureID(intptr_t(t)), ImVec2(x, y), ImVec2(x + w, y + h), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(118, 118, 118, 255));
+    // (and a little more at the top and bottom, where the title and the buttons sit)
+    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(ds.x, ds.y * 0.25f), IM_COL32(0, 0, 0, 140), IM_COL32(0, 0, 0, 140), IM_COL32(0, 0, 0, 0),
+                                IM_COL32(0, 0, 0, 0));
+    dl->AddRectFilledMultiColor(ImVec2(0, ds.y * 0.8f), ds, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 150),
+                                IM_COL32(0, 0, 0, 150));
+}
 
 // ---------------------------------------------------------------- controls page
 // "Set" / "+": the next key, mouse button or gamepad button pressed becomes the binding.
@@ -766,7 +1021,7 @@ void lobby_screen(float ui) {
         const bool p1_ready = host_p1 ? l.host_ready : l.guest_ready, p2_ready = host_p1 ? l.guest_ready : l.host_ready;
         const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
         auto card = [&](const char* id, const char* slot, const std::string& who, bool ready) {
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, kPanel);
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, g_art.heroes ? ImVec4(kPanel.x, kPanel.y, kPanel.z, 0.78f) : kPanel);
             const float h = ImGui::GetTextLineHeightWithSpacing() * 3 + ImGui::GetStyle().WindowPadding.y * 2 + 2;
             ImGui::BeginChild(id, ImVec2(w, h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
             ImGui::PushFont(g_fonts.bold, 0.0f);
@@ -1004,7 +1259,7 @@ bool run() {
     settings::load();
     const SDL_DisplayID display = SDL_GetPrimaryDisplay();
     const float scale = std::max(1.0f, SDL_GetDisplayContentScale(display));
-    // Fit the display: the launcher is laid out for 960x820 (times the display scale), more than small
+    // Fit the display: the launcher is laid out for 960x720 (4:3, the shape of its background pictures; times the display scale), more than small
     // screens have -- a 640x480 / 800x480 / 800x600 arcade CRT cut off the bottom (INSTALL, PLAY). There the
     // UI shrinks to fit, but not below the font's own pixel size (80%: smaller blurs it); what still doesn't
     // fit scrolls (the pages scroll, the buttons stay at the bottom) in a window that fills the screen.
@@ -1017,7 +1272,7 @@ bool run() {
         if (std::sscanf(d, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) area = SDL_Rect{0, 0, w, h};
     }
     float ui = scale;
-    int win_w = int(960 * scale), win_h = int(820 * scale);
+    int win_w = int(960 * scale), win_h = int(720 * scale);
     bool fill = false;
     if (area.w > 0 && area.h > 0) {
         const float room_w = float(area.w) * 0.96f;
@@ -1027,7 +1282,7 @@ bool run() {
             ui = scale * std::max(fit, 0.8f);
             fill = fit < 0.8f;
             win_w = std::max(320, int(std::min(960 * ui, room_w)));
-            win_h = std::max(240, int(std::min(820 * ui, room_h)));
+            win_h = std::max(240, int(std::min(720 * ui, room_h)));
         }
         std::fprintf(stderr, "[launcher] display %dx%d usable: window %dx%d, UI %.0f%%%s\n", area.w, area.h, win_w, win_h,
                      ui * 100 / scale, fill ? ", scrolls" : "");
@@ -1138,20 +1393,38 @@ bool run() {
         if (const char* m = std::getenv("HOTD3_LAUNCHER_MOUSE"); m && std::strchr(m, ','))
             io.AddMousePosEvent(float(std::atof(m)), float(std::atof(std::strchr(m, ',') + 1)));
         ImGui::NewFrame();
+        // The artwork, once the game files are there (checked once a second until then).
+        if (static Uint64 last_try = 0; !g_art.tried && SDL_GetTicks() - last_try > 1000) {
+            last_try = SDL_GetTicks();
+            load_art(ren);
+        }
+        // Background: the house; the two heroes in the Netplay lobby with both players connected.
+        const bool lobby_bg = netplay::status().state == netplay::State::Connected;
+        SDL_Texture* bg = lobby_bg && g_art.heroes ? g_art.heroes : g_art.house;
+        draw_background(bg);
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::SetNextWindowSize(io.DisplaySize);
+        if (bg) ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
         ImGui::Begin("launcher", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        if (bg) ImGui::PopStyleColor();
 
-        // ---- Header: the game's name, a red rule under it.
+        // ---- Header: the game's own logo (from its files), or its name until they're installed; a rule under it.
         {
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            ImGui::PushFont(g_fonts.title, ImGui::GetStyle().FontSizeBase * 1.9f);
-            ImGui::TextColored(kBloodHover, "THE HOUSE OF THE DEAD III");
-            ImGui::PopFont();
-            ImGui::PushFont(g_fonts.bold, 0.0f);
-            ImGui::TextColored(kMuted, "PC RECOMPILATION");
-            ImGui::PopFont();
+            if (g_art.logo) {
+                const float h = 104.0f * ui, w = h * float(g_art.logo_w) / float(g_art.logo_h);
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                dl->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y), ImVec2(p.x + 6 * ui + w, p.y + h));
+                ImGui::Dummy(ImVec2(w, h));
+            } else {
+                ImGui::PushFont(g_fonts.title, ImGui::GetStyle().FontSizeBase * 1.9f);
+                ImGui::TextColored(kBloodHover, "THE HOUSE OF THE DEAD III");
+                ImGui::PopFont();
+                ImGui::PushFont(g_fonts.bold, 0.0f);
+                ImGui::TextColored(kMuted, "PC RECOMPILATION");
+                ImGui::PopFont();
+            }
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const float w = ImGui::GetContentRegionAvail().x;
             dl->AddRectFilled(ImVec2(p.x, p.y + 6 * ui), ImVec2(p.x + w, p.y + 8 * ui), ImGui::GetColorU32(kBloodDim));
@@ -1215,9 +1488,15 @@ bool run() {
 
         const float footer = ImGui::GetFrameHeight() * 1.6f + ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
         const float side_w = 190.0f * ui;
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, kPanel);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, bg ? ImVec4(kPanel.x, kPanel.y, kPanel.z, 0.80f) : kPanel);
         ImGui::BeginChild("nav", ImVec2(side_w, -footer), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
         ImGui::Dummy(ImVec2(0, 6 * ui));
+        // (A CONTENTS heading over the list, as the Windows 98 Welcome window has.)
+        ImGui::SetCursorPosX(18 * ui);
+        ImGui::PushFont(g_fonts.bold, ImGui::GetStyle().FontSizeBase * 0.8f);
+        ImGui::TextColored(kBlood, "CONTENTS");
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0, 2 * ui));
         ImGui::PushFont(g_fonts.bold, 0.0f);
         for (int i = 0; i < int(pages.size()); ++i) {
             if (i == controls_page_i) {  // a gap between the settings sections and the other pages
@@ -1243,6 +1522,7 @@ bool run() {
         ImGui::PopStyleColor();
         ImGui::SameLine(0, 0);
 
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, bg ? ImVec4(0.02f, 0.025f, 0.02f, 0.62f) : ImVec4(0, 0, 0, 0));
         ImGui::BeginChild("page", ImVec2(0, -footer), ImGuiChildFlags_AlwaysUseWindowPadding);
         ImGui::PushFont(g_fonts.bold, ImGui::GetStyle().FontSizeBase * 1.3f);
         ImGui::TextUnformatted(pages[size_t(page)]);
@@ -1345,6 +1625,7 @@ bool run() {
         }
         }
         ImGui::EndChild();
+        ImGui::PopStyleColor();
 
         ImGui::Dummy(ImVec2(0, ImGui::GetStyle().ItemSpacing.y));
         const float bh = ImGui::GetFrameHeight() * 1.6f;
