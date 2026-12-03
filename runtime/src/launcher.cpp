@@ -267,7 +267,7 @@ void load_art(SDL_Renderer* ren) {
             if (found == 8) (which ? g_art.heroes : g_art.house) = to_texture(ren, full);
         }
     }
-    // The title logo: the words with the red "III" over them (as the game's title screen puts them).
+    // The title logo: the words with the red "III" behind them.
     if (afs_entry(afs, "_au_title.zip", zip) || afs_entry(afs, "_aj_title.zip", zip)) {
         const auto pics = zip_pictures(zip);
         Rgba words, three;
@@ -285,8 +285,9 @@ void load_art(SDL_Renderer* ren) {
                 logo.w = std::max(words.w, three.w);
                 logo.h = std::max(three.h, words.h + 49);
                 logo.px.assign(size_t(logo.w) * logo.h * 4, 0);
-                paste(logo, words, (logo.w - words.w) / 2, 49 * three.h / 203, true);
+                // (The III behind the words: Harry, "the III is in front of the text".)
                 paste(logo, three, (logo.w - three.w) / 2 - 1, 0, true);
+                paste(logo, words, (logo.w - words.w) / 2, 49 * three.h / 203, true);
                 // Where the III's strokes end and only the drip goes on (rows narrower than a stroke).
                 int body = three.h;
                 for (int y = three.h - 1; y > 0; --y) {
