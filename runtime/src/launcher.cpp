@@ -74,6 +74,7 @@ struct Art {
     SDL_Texture* heroes = nullptr;
     SDL_Texture* logo = nullptr;
     int logo_w = 0, logo_h = 0;
+    float logo_body = 1.0f;  // share of the logo's height above the blood dripping from the III
     bool tried = false;
 };
 Art g_art;
@@ -284,6 +285,36 @@ void load_art(SDL_Renderer* ren) {
                 logo.px.assign(size_t(logo.w) * logo.h * 4, 0);
                 paste(logo, words, (logo.w - words.w) / 2, 49 * three.h / 203, true);
                 paste(logo, three, (logo.w - three.w) / 2 - 1, 0, true);
+                // Where the III's strokes end and only the drip goes on (rows narrower than a stroke).
+                int body = three.h;
+                for (int y = three.h - 1; y > 0; --y) {
+                    int n = 0;
+                    for (int x = 0; x < three.w; ++x) n += three.px[(size_t(y) * three.w + x) * 4 + 3] > 40;
+                    if (n > 16) { body = y + 1; break; }
+                }
+                // A white outline round it all (Harry: "can you add a white outline to the logo?").
+                constexpr int kR = 3;
+                Rgba out;
+                out.w = logo.w + 2 * kR;
+                out.h = logo.h + 2 * kR;
+                out.px.assign(size_t(out.w) * out.h * 4, 0);
+                for (int y = 0; y < out.h; ++y)
+                    for (int x = 0; x < out.w; ++x) {
+                        int a = 0;
+                        for (int dy = -kR; dy <= kR && a < 255; ++dy)
+                            for (int dx = -kR; dx <= kR; ++dx) {
+                                if (dx * dx + dy * dy > kR * kR + 1) continue;
+                                const int sx = x - kR + dx, sy = y - kR + dy;
+                                if (sx < 0 || sy < 0 || sx >= logo.w || sy >= logo.h) continue;
+                                a = std::max<int>(a, logo.px[(size_t(sy) * logo.w + sx) * 4 + 3]);
+                            }
+                        uint8_t* o = &out.px[(size_t(y) * out.w + x) * 4];
+                        o[0] = o[1] = o[2] = 255;
+                        o[3] = uint8_t(a);
+                    }
+                paste(out, logo, kR, kR, true);
+                logo = std::move(out);
+                g_art.logo_body = float(body + kR) / float(logo.h);
                 g_art.logo = to_texture(ren, logo);
                 g_art.logo_w = logo.w;
                 g_art.logo_h = logo.h;
@@ -1413,10 +1444,13 @@ bool run() {
         {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             if (g_art.logo) {
-                const float h = 104.0f * ui, w = h * float(g_art.logo_w) / float(g_art.logo_h);
+                // Laid out by the logo without the drip under the III (the drip hangs down over the rule), a little
+                // lower than the window's top edge. (Harry: "make it positioned lower, like you ignored the bottom
+                // blood drooling part".)
+                const float h = 120.0f * ui, w = h * float(g_art.logo_w) / float(g_art.logo_h), top = 10.0f * ui;
                 const ImVec2 p = ImGui::GetCursorScreenPos();
-                dl->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y), ImVec2(p.x + 6 * ui + w, p.y + h));
-                ImGui::Dummy(ImVec2(w, h));
+                dl->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
+                ImGui::Dummy(ImVec2(w, top + h * g_art.logo_body));
             } else {
                 ImGui::PushFont(g_fonts.title, ImGui::GetStyle().FontSizeBase * 1.9f);
                 ImGui::TextColored(kBloodHover, "THE HOUSE OF THE DEAD III");
