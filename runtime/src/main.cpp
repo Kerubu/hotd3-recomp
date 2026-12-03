@@ -365,6 +365,7 @@ int main(int argc, char** argv) {
         } else if (win && !vulkan && !gpu::init(win)) {
             win = nullptr;
         }
+        launcher::set_window_icon(win);  // (the red III from the game files; null-safe)
         if (!win) {
             std::fprintf(stderr, "window/graphics: %s\n", SDL_GetError());
             return 1;

@@ -837,6 +837,43 @@ void game_files_page(SDL_Window* win, float label_w) {
     }
 }
 
+// The window and taskbar icon: the red III from the player's own title files (read at run time, never bundled;
+// Harry: "use the red III ... as the window and taskbar icon"), untouched but for being stood the right way up
+// and set on a square. Without the game files installed: no icon of ours (the system's default).
+SDL_Surface* g_icon = nullptr;
+bool g_icon_tried = false;
+SDL_Surface* game_icon() {
+    if (g_icon_tried) return g_icon;
+    std::error_code ec;
+    const char* path = "work/fs/FS/SPR.AFS";
+    if (!std::filesystem::exists(path, ec)) return nullptr;  // (not installed yet: tried again later)
+    g_icon_tried = true;
+    std::vector<uint8_t> afs;
+    {
+        std::ifstream f(path, std::ios::binary);
+        afs.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    std::vector<uint8_t> zip;
+    if (!afs_entry(afs, "_au_title.zip", zip) && !afs_entry(afs, "_aj_title.zip", zip)) return nullptr;
+    Rgba three;
+    for (const auto& [n, im] : zip_pictures(zip))
+        if (n.find("title_g01a_0000") != std::string::npos) three = im;
+    if (!three.w) return nullptr;
+    flip_v(three);
+    three = crop_alpha(three);
+    if (!three.w) return nullptr;
+    const int side = std::max(three.w, three.h);
+    Rgba sq;
+    sq.w = sq.h = side;
+    sq.px.assign(size_t(side) * side * 4, 0);
+    paste(sq, three, (side - three.w) / 2, (side - three.h) / 2, true);
+    SDL_Surface* src = SDL_CreateSurfaceFrom(side, side, SDL_PIXELFORMAT_ABGR8888, sq.px.data(), side * 4);
+    if (!src) return nullptr;
+    g_icon = SDL_ScaleSurface(src, 256, 256, SDL_SCALEMODE_LINEAR);  // (a copy: sq goes away)
+    SDL_DestroySurface(src);
+    return g_icon;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- updates
@@ -1350,6 +1387,7 @@ bool run() {
         std::fprintf(stderr, "[launcher] window: %s\n", SDL_GetError());
         return true;  // no launcher: start with the saved settings
     }
+    set_window_icon(win);
     SDL_Renderer* ren = SDL_CreateRenderer(win, nullptr);
     if (!ren) {
         std::fprintf(stderr, "[launcher] renderer: %s\n", SDL_GetError());
@@ -1886,6 +1924,11 @@ bool run() {
     SDL_DestroyWindow(win);
     if (play && !settings::save()) std::fprintf(stderr, "[launcher] could not save the settings file\n");
     return play;
+}
+
+void set_window_icon(SDL_Window* win) {
+    if (!win) return;
+    if (SDL_Surface* ic = game_icon()) SDL_SetWindowIcon(win, ic);
 }
 
 }  // namespace hotd3::launcher
