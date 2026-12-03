@@ -1568,12 +1568,15 @@ void note_wide(const TriBox& b) {
     if (g_wide_now.size() < 64) g_wide_now.push_back(b);
 }
 bool touches_wide(const TriBox& b) {
-    if (b.y0 < 100.0f) return false;  // (not the score and boss bar along the top)
+    // (Mid-screen only, and only a piece at one end of the wide one, on its line: a wide picture behind the lives
+    // row in the last chapter held the flames over it in the 4:3 place while their bottom slices went out.)
+    if (b.y0 < 100.0f || b.y1 > 380.0f) return false;  // (not the score along the top, nor the lives along the bottom)
     const float h = b.y1 - b.y0;
     for (const auto* v : {&g_wide_now, &g_wide_last})
         for (const TriBox& w : *v) {
             const float wh = w.y1 - w.y0;
-            if (b.x0 <= w.x1 + 2.0f && w.x0 <= b.x1 + 2.0f && b.y0 < w.y1 && w.y0 < b.y1 && std::max(h, wh) <= 2.0f * std::max(1.0f, std::min(h, wh)))
+            const bool at_end = std::fabs(b.x0 - w.x1) <= 2.0f || std::fabs(b.x1 - w.x0) <= 2.0f;
+            if (at_end && std::fabs(b.y0 - w.y0) <= 2.0f && std::max(h, wh) <= 2.0f * std::max(1.0f, std::min(h, wh)))
                 return true;
         }
     return false;
