@@ -460,7 +460,8 @@ public:
         ci.arrayLayers = cube ? 6 : 1;
         ci.samples = VK_SAMPLE_COUNT_1_BIT;
         ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ci.usage = im.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+        // (Depth: sampled too -- the game reads its depth buffer as a texture for the depth of field.)
+        ci.usage = im.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
                             : VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                   (bc || cube ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -470,15 +471,15 @@ public:
         im.mem = alloc(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         VKCHECK(vkBindImageMemory(dev_, im.img, im.mem, 0));
         im.view = make_view(im, false);
-        if (!im.depth) im.view_a1 = make_view(im, true);
-        // Into GENERAL (depth: attachment-optimal) once, before anything uses it.
+        im.view_a1 = make_view(im, true);  // (depth: the depth-only view that shaders sample)
+        // Into GENERAL once, before anything uses it (depth too: it is also sampled).
         end_rendering();
         VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         b.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
         b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
         b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        b.newLayout = im.depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+        b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.image = im.img;
         b.subresourceRange = {aspect(im), 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
@@ -708,7 +709,7 @@ public:
             Image& im = images_[t.id - 1];
             sample_read(im);
             ii[i].sampler = sampler(dc.samp[i]);
-            ii[i].imageView = dc.samp[i].alpha_one && im.view_a1 ? im.view_a1 : im.view;
+            ii[i].imageView = im.depth || (dc.samp[i].alpha_one && im.view_a1) ? im.view_a1 : im.view;
             ii[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
         }
         const RasterState& r = dc.rs;
@@ -993,8 +994,8 @@ private:
         ci.viewType = im.cube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
         ci.format = im.fmt;
         ci.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
-                         alpha_one ? VK_COMPONENT_SWIZZLE_ONE : VK_COMPONENT_SWIZZLE_IDENTITY};
-        ci.subresourceRange = {aspect(im), 0, u32(im.levels), 0, im.cube ? 6u : 1u};
+                         alpha_one && !im.depth ? VK_COMPONENT_SWIZZLE_ONE : VK_COMPONENT_SWIZZLE_IDENTITY};
+        ci.subresourceRange = {im.depth && alpha_one ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : aspect(im), 0, u32(im.levels), 0, im.cube ? 6u : 1u};
         VkImageView v;
         VKCHECK(vkCreateImageView(dev_, &ci, nullptr, &v));
         return v;
@@ -1172,7 +1173,7 @@ private:
         Image* dep = cur_depth_ ? &images_[cur_depth_ - 1] : nullptr;
         // Attachments used otherwise since the last barrier (sampled, copied, or rendered
         // in an earlier pass): order against that first.
-        if (col.write_epoch == epoch_ || col.read_epoch == epoch_ || (dep && dep->write_epoch == epoch_)) full_barrier();
+        if (col.write_epoch == epoch_ || col.read_epoch == epoch_ || (dep && (dep->write_epoch == epoch_ || dep->read_epoch == epoch_))) full_barrier();
         VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         ca.imageView = col.view;
         ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -1181,7 +1182,7 @@ private:
         VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         if (dep) {
             da.imageView = dep->view;
-            da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            da.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
             da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
             da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         }

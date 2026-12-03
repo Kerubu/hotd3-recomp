@@ -114,6 +114,7 @@ struct ZetaSurface {
     u32 base;
     int w, h;    // GPU size
     dev::Tex tex;
+    dev::Tex as_color;  // its depth as a colour texture (the game sampling its depth buffer)
 };
 
 std::vector<ColorSurface> g_color;
@@ -144,6 +145,7 @@ bool wide_surface(const Surface& s) {
 float g_cur_wide = 1.0f;  // uWide for draws into the bound target
 int g_cur_gw = 0, g_cur_gh = 0, g_cur_native_w = 0;  // its GPU size and guest width
 dev::Tex g_cur_color_tex;  // texture of the bound colour target
+dev::Tex g_cur_zeta_tex;   // and of its depth buffer
 
 int g_scale = 1;
 // Addresses the display has scanned out (a few, for double/triple buffering).
@@ -454,7 +456,7 @@ dev::Tex bind_zeta(const Surface& s, int gw, int gh) {
     if (!s.zeta_fmt) return {};
     for (auto& z : g_zeta)
         if (z.base == s.zeta_base && z.w == gw && z.h == gh) return z.tex;
-    ZetaSurface z{s.zeta_base, gw, gh, {}};
+    ZetaSurface z{s.zeta_base, gw, gh, {}, {}};
     z.tex = g_dev->create_texture(gw, gh, 1, dev::Fmt::D24S8);
     g_zeta.push_back(z);
     return z.tex;
@@ -472,6 +474,7 @@ ColorSurface* bind_target(const Surface& s, bool any_layout = false) {
     ColorSurface& cs = bind_color(s, any_layout);
     const dev::Tex z = bind_zeta(s, cs.gw, cs.gh);
     g_dev->set_target(cs.tex, z, cs.gw, cs.gh);
+    g_cur_zeta_tex = z;
     g_cur_wide = cs.wide ? float(g_wide_k) : 1.0f;
     g_cur_gw = cs.gw;
     g_cur_color_tex = cs.tex;
@@ -582,6 +585,57 @@ dev::Tex alias_render_target(const Texture& t, float* wide_k, bool* alpha_one) {
     return {};
 }
 
+// Depth read as a texture. The depth of field samples the depth buffer as a linear A8B8G8R8
+// texture (one byte of depth per channel) to decide how blurred each pixel is. On the
+// hardware that is just the zeta buffer's RAM; here depth stays on the GPU, so turn it into
+// a colour texture holding the same bytes: the D24S8 word (z24 << 8) | stencil read as
+// A8B8G8R8 gives R = stencil, G = z bits 0-7, B = z bits 8-15, A = z bits 16-23.
+dev::Tex alias_zeta(const Texture& t, float* wide_k) {
+    if (t.cube || !t.linear || (t.fmt != 0x3F && t.fmt != 0x3A)) return {};
+    ZetaSurface* hit = nullptr;
+    for (auto& z : g_zeta)
+        if (z.base == t.base && z.tex && z.h == int(t.h) * g_scale && (!hit || z.w > hit->w)) hit = &z;
+    if (!hit) return {};
+    static dev::Program prog;
+    if (!prog)
+        prog = g_dev->program(
+            "#version 450\n"
+            "void main() {\n"
+            "    vec2 p = vec2((VERTEX_ID << 1) & 2, VERTEX_ID & 2);\n"
+            "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+            "}\n",
+            "#version 450\n"
+            "layout(binding = 4) uniform sampler2D depthTex;\n"
+            "layout(location = 0) out vec4 oColor;\n"
+            "void main() {\n"
+            "    uint z = uint(clamp(texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r, 0.0, 1.0) * 16777215.0 + 0.5);\n"
+            "    oColor = vec4(0.0, float(z & 255u), float((z >> 8) & 255u), float(z >> 16)) / 255.0;\n"
+            "}\n");
+    if (!prog) return {};
+    if (!hit->as_color) hit->as_color = g_dev->create_texture(hit->w, hit->h, 1, dev::Fmt::BGRA8);
+    g_dev->set_target(hit->as_color, dev::Tex{}, hit->w, hit->h);
+    dev::Slice ubo;
+    if (!g_dev->stream(16, g_dev->ubo_align(), ubo)) return {};
+    dev::DrawCall dc;
+    dc.prog = prog;
+    dc.ubo0 = ubo;
+    dc.tex[0] = hit->tex;
+    dc.samp[0].min = dc.samp[0].mag = dev::kNearest;
+    dc.samp[0].mip = dev::kMipNone;
+    dc.first = 0;
+    dc.count = 3;
+    const bool ok = g_dev->draw(dc);
+    if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);  // back to the game's target
+    if (!ok) return {};
+    static bool told = false;
+    if (!told) {
+        told = true;
+        std::fprintf(stderr, "[gpu] depth buffer %08x read as a texture (%ux%u): converted on the GPU\n", t.base, t.w, t.h);
+    }
+    if (wide_k) *wide_k = hit->w != int(t.w) * g_scale ? float(g_wide_k) : 1.0f;
+    return hit->as_color;
+}
+
 // Block-compressed formats for the Xbox DXT formats (BGRA8: none, decode on the CPU).
 dev::Fmt bc_format(u32 fmt) {
     switch (fmt) {
@@ -633,6 +687,7 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     if (content) *content = 0;
     if (alpha_one) *alpha_one = false;
     if (const dev::Tex rt = alias_render_target(t, wide_k, alpha_one)) return rt;
+    if (const dev::Tex zt = alias_zeta(t, wide_k)) return zt;
     const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4) | (t.log_d << 12),
                                  t.fmt == 0x0B ? t.palette : 0u};
     CachedTexture& c = g_textures[key];
