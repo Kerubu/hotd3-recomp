@@ -123,6 +123,8 @@ std::string sync_end_message();
 std::string sync_desync_note();
 // A start button was pressed in this session (the game was played).
 bool sync_played();
+// Auto start pressed START for both players this frame (on the agreed controls, so on both PCs alike).
+void sync_mark_played();
 // The game reached the SEGA / WOW logos after it was played (the same frame on both PCs): time to return_to_lobby().
 bool sync_return_due();
 // Synced pause: this player has the pause menu open (both games freeze at the frame the flag arrives).

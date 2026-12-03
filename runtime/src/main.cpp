@@ -474,15 +474,30 @@ int main(int argc, char** argv) {
         if (netplay::sync_active()) {
             if (const std::string why = netplay::sync_end_message(); !why.empty()) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::kWindowTitle, why.c_str(), win);
+                // Gone the moment OK is pressed; the tidying up below (leaving fullscreen, the network thread)
+                // happens out of sight. (Harry: "make it quit instantly the player clicks on the OK button".)
+                SDL_HideWindow(win);
                 running = false;
+                break;
             }
             // The game was played and is back at the SEGA / WOW logos (the board ID lines under them are drawn
             // again, after none for a while): back to the Netplay lobby, both PCs alike.
             // The game was played and is back at the SEGA / WOW logos (decided on the same game frame on both
             // PCs): back to the Netplay lobby a moment later (the other PC may still need this one's last frames).
+            // The SEGA logo is never shown: the window goes at once (no new picture is presented from that frame on)
+            // and the launcher comes back half a second later, the game running on unseen meanwhile so the other PC
+            // gets this one's last frames. (Harry: "make it NOT show the sega logo and make it quit instantly back
+            // to the launcher".)
             if (netplay::sync_return_due()) {
                 static const Uint64 due_at = SDL_GetTicks();
-                if (SDL_GetTicks() - due_at > 1500) netplay::return_to_lobby();
+                static bool hidden = false;
+                if (!hidden) {
+                    hidden = true;
+                    SDL_HideWindow(win);
+                }
+                if (SDL_GetTicks() - due_at > 500) netplay::return_to_lobby();
+                SDL_Delay(5);
+                continue;
             }
             static bool desync_shown = false;
             if (!desync_shown) {

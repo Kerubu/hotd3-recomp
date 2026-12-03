@@ -391,6 +391,9 @@ static void auto_start(PadFrame* f) {
             if (!(done & (1 << p))) f[p].bits |= kPadStart;
         if (!pressed) std::fprintf(stderr, "[netplay] auto start: pressing both START buttons (frame %u)\n", n);
         pressed = true;
+        // (Pressed after the lockstep step looked at the controls: tell it the game was played, or the session
+        // never ended at the logo screen after the rankings.)
+        if (netplay::sync_active()) netplay::sync_mark_played();
     }
 }
 

@@ -1518,6 +1518,11 @@ bool sync_return_due() {
     return g_return_frame != kNone;
 }
 
+void sync_mark_played() {
+    std::lock_guard lk(g_sy_mu);
+    g_played = true;
+}
+
 bool sync_played() {
     static const bool test = std::getenv("HOTD3_NETPLAY_TEST_PLAYED") != nullptr;  // (testing: as if played from the start)
     std::lock_guard lk(g_sy_mu);
