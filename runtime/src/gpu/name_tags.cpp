@@ -142,7 +142,9 @@ void add(float x, float y, float pw, float ph, std::vector<dev::OverlayImage>& i
     const float ext = pgraph::glb::wide_hud() && k > 0 && k < 1.0 ? float(320.0 / k - 320.0) : 0.0f;
     const int cap = std::max(6, int(std::lround(kCapH * ph / 480.0f)));
     for (int p = 0; p < 2; ++p) {
-        if (!pgraph::glb::shells_shown(p)) continue;
+        // (Only for a person playing: the attract demo after GAME OVER draws its players' shells too, and the name
+        // showed there -- an F9 capture.)
+        if (!pgraph::glb::shells_shown(p) || !hotd3::person_playing(p)) continue;
         Tag& t = tags[p];
         if (t.name != names[p] || t.cap != cap) render(t, names[p], cap);
         if (t.px.empty()) continue;
