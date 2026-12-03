@@ -881,9 +881,8 @@ void lobby_screen(float ui) {
         static const char* const kDiff[5] = {"Very easy", "Medium easy", "Normal", "Medium hard", "Very hard"};
         static const char* const kViolence[3] = {"Gratuitous", "Medium", "Mild"};
         static const char* const kBloodNames[8] = {"Red", "Green", "Blue", "Dark", "Light", "Orange", "Purple", "Yellow"};
-        static const char* const kOnOff[2] = {"Off", "On"};
         // (The label column as wide as the longest label at this text size, so labels never run under the boxes.)
-        const float lw = ImGui::CalcTextSize("Advertise sound").x + ImGui::GetStyle().ItemSpacing.x * 3;
+        const float lw = ImGui::CalcTextSize("Game difficulty").x + ImGui::GetStyle().ItemSpacing.x * 3;
         const float cw = std::max(160.0f * ImGui::GetIO().FontGlobalScale, lw);
         auto combo = [&](const char* label, const char* id, uint8_t& v, const char* const* names, int n) {
             ImGui::AlignTextToFramePadding();
@@ -906,7 +905,7 @@ void lobby_screen(float ui) {
         lives("Max life", "##ga_max", w2.max_life, 1);
         combo("Blood color", "##ga_blood", w2.blood, kBloodNames, 2);  // (the game has red and green only)
         combo("Violence", "##ga_violence", w2.violence, kViolence, 3);
-        combo("Advertise sound", "##ga_adv", w2.advertise, kOnOff, 2);
+        // (No Advertise sound here: Harry asked for it gone; the host's saved value is still sent.)
         if (changed) {
             if (w2.max_life < w2.initial_life) {
                 if (w2.initial_life != l.initial_life) w2.max_life = w2.initial_life;
