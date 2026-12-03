@@ -107,7 +107,7 @@ const std::vector<Option> kOptions = {
     {"debug_net_lag", nullptr, "Debug", "Simulated netplay lag",
      "Holds every netplay packet this PC receives for this long, as a far-away connection would. Both PCs should "
      "use the same value.",
-     {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"200", "200 ms"}, {"400", "400 ms"}}, "0"},
+     {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"150", "150 ms (about UK to Australia)"}, {"200", "200 ms"}, {"400", "400 ms"}}, "0"},
     {"shader_cache", "HOTD3_SHADER_CACHE", "Graphics", "Shader cache",
      "On: shaders the game has used are kept on disk (about 50 MB in work/shadercache) and built at "
      "startup, so play is smooth. Off: nothing is kept; every shader is built the first time it is "
