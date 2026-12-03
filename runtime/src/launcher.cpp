@@ -1341,8 +1341,10 @@ bool run() {
                      ui * 100 / scale, fill ? ", scrolls" : "");
     }
     SDL_Window* win = SDL_CreateWindow(game::window_title(), win_w, win_h,
-                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (win && fill && !std::getenv("HOTD3_LAUNCHER_DISPLAY")) SDL_MaximizeWindow(win);  // all of a small screen
+                                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+    // Hidden until the logo and background are loaded and the first picture is drawn (Harry: "make the menu
+    // wait for the logo and background to be loaded first before showing the window").
+    bool win_shown = false;
     if (!win) {
         std::fprintf(stderr, "[launcher] window: %s\n", SDL_GetError());
         return true;  // no launcher: start with the saved settings
@@ -1354,6 +1356,7 @@ bool run() {
         return true;
     }
     SDL_SetRenderVSync(ren, 1);
+    load_art(ren);  // (before the first frame, so the window opens with them)
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -1856,6 +1859,11 @@ bool run() {
             done = true;
         }
         SDL_RenderPresent(ren);
+        if (!win_shown) {
+            win_shown = true;
+            SDL_ShowWindow(win);
+            if (fill && !std::getenv("HOTD3_LAUNCHER_DISPLAY")) SDL_MaximizeWindow(win);  // all of a small screen
+        }
     }
 
     if (netplay::game_role() == netplay::Role::None) netplay::disconnect();  // (in a netplay game: kept)

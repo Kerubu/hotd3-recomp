@@ -200,6 +200,18 @@ private:
         return s;
     }
 
+    // Whether control can go from `in` to code outside this function other than by call or return.
+    bool leaves_function(const Instruction& in) const {
+        const uint32_t next = in.addr + in.insn.length;
+        auto outside = [&](uint32_t t) { return !f_.insns.count(t) || f_.tail_calls.count(t); };
+        switch (flow(in)) {
+            case Flow::Fall: return outside(is_int2d(in) ? next + 1 : next);
+            case Flow::Cond: return outside(rel_target(in)) || outside(next);
+            case Flow::Jump: return outside(rel_target(in));
+            default: return false;
+        }
+    }
+
     void compute_liveness() {
         std::map<uint32_t, uint32_t> live_in;
         bool changed = true;
@@ -209,6 +221,10 @@ private:
                 const auto& in = it->second;
                 uint32_t out = 0;
                 for (uint32_t s : successors(in)) out |= live_in[s];
+                // Leaving the function by a jump or by running on into the next one (a tail call): the code
+                // there may test flags set here (the final chapter's lift: `cmp ebp, 4` at 0x1407d, then
+                // `jz` as the first instruction of the function at 0x14080), so keep them all.
+                if (leaves_function(in)) out = ALL;
                 uint32_t use = 0, def = 0;
                 if (in.insn.meta.category == ZYDIS_CATEGORY_CALL) {
                     def = ALL;  // callee clobbers flags
