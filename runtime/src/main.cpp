@@ -578,7 +578,7 @@ int main(int argc, char** argv) {
         // A present blocks for the display refresh (vsync); with no new frame, poll again shortly.
         const bool presented = gpu::present();
         pause_menu::debug_frame(win, presented);
-        if (!presented) SDL_Delay(1);
+        if (!presented) gpu::wait_for_picture(1);
     }
     // Exit without tearing the renderer down: guest threads (the GPU thread included) are
     // detached and keep running until the process ends, so destroying the Vulkan device or

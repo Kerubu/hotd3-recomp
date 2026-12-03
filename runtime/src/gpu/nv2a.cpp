@@ -608,6 +608,16 @@ void det_vblank(u64 n) {  // vblank n at n/60 s of virtual time
     });
 }
 
+// The main thread waits here between presents, woken by a vblank tick or the game's flip, so a new
+// picture goes up within microseconds of being ready rather than at the next 1 ms poll.
+std::mutex g_wake_m;
+std::condition_variable g_wake_cv;
+u64 g_wake_n = 0;
+void wake_presenter() {
+    { std::lock_guard lk(g_wake_m); ++g_wake_n; }
+    g_wake_cv.notify_all();
+}
+
 void vblank_thread() {
     platform::set_thread_priority(platform::Priority::kTimeCritical);  // a late tick is a late game frame
     constexpr double kPeriod = 1e9 / 60.0;
@@ -694,6 +704,7 @@ void vblank_tick() {
         }
         g.pcrtc_intr |= 1;
         update_irq();
+        wake_presenter();
         if (trace() && g.frames % 3000 == 0) {
             std::fprintf(stderr, "[nv2a] frame %llu: put=%08x get=%08x methods:", (unsigned long long)g.frames, g.dma_put.load(), g.dma_get.load());
             std::lock_guard clk(g.counts_m);
@@ -808,7 +819,7 @@ void reg_write_locked(void*, u32 addr, u32 v, unsigned size) {
             break;
         case PCRTC + 0x100: g.pcrtc_intr &= ~v; update_irq(); break;
         case PCRTC + 0x140: g.pcrtc_intr_en = v; update_irq(); break;
-        case PCRTC + 0x800: g.pcrtc_start = v; pgraph::glb::note_scanout(v); break;
+        case PCRTC + 0x800: g.pcrtc_start = v; pgraph::glb::note_scanout(v); wake_presenter(); break;
         case PFB + 0x410: g.regs[r] = v & ~0x10000u; break;  // WBC: write-back cache flush completes at once
         case USER + 0x40: g.dma_put = v; g.cv.notify_all(); break;
         case USER + 0x44: g.dma_get = v; break;
@@ -857,9 +868,18 @@ void init_hardware() {
 }
 
 void set_scanout(u32 addr) {
-    std::lock_guard lk(g.m);
-    g.pcrtc_start = addr;
-    pgraph::glb::note_scanout(addr);
+    {
+        std::lock_guard lk(g.m);
+        g.pcrtc_start = addr;
+        pgraph::glb::note_scanout(addr);
+    }
+    wake_presenter();
+}
+
+void wait_for_picture(int max_ms) {
+    std::unique_lock lk(g_wake_m);
+    const u64 n = g_wake_n;
+    g_wake_cv.wait_for(lk, std::chrono::milliseconds(max_ms), [&] { return g_wake_n != n; });
 }
 
 namespace {
@@ -1527,7 +1547,14 @@ bool present() {
     // A new picture goes up on the game's own 60 Hz tick only (the buffer named last, read now). Showing a flip
     // seen between ticks at once made the frame pacing uneven on fast displays: 64-70 presents a second for the
     // game's 60 pictures, an unsteady frame time in MSI Afterburner -- Harry: "the frametime isnt locked".
-    const bool fresh = seq != shown_seq;
+    // The game's vblank handler programs the next buffer just after the tick, so presenting on the tick alone
+    // raced it: sometimes the new buffer, sometimes the old one, a doubled frame then a skipped one -- worse
+    // stutter on Harry's G-Sync display, where each present is a refresh. So once per tick: present when the
+    // handler flips, or (a scene drawn into one buffer, no flip) 4 ms after the tick.
+    static u64 seq_seen = 0;
+    static Clock::time_point seq_seen_at{};
+    if (seq != seq_seen) { seq_seen = seq; seq_seen_at = now; }
+    const bool fresh = seq != shown_seq && (start_now != shown_start || now - seq_seen_at >= std::chrono::milliseconds(4));
     choose_pacing();
     if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
