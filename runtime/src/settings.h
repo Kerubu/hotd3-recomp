@@ -41,6 +41,7 @@ void set(const char* key, const std::string& value);
 bool overridden(const char* key);
 // Exports every option that isn't overridden as its environment variable.
 void apply();
+void forget_applied_env();  // before restarting the process: undo apply()'s environment
 std::string file_path();
 
 }  // namespace hotd3::settings

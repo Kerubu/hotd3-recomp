@@ -1492,6 +1492,14 @@ void return_to_lobby() {
                   l.cheats, l.quality, l.synced_pause, l.difficulty, l.initial_life, l.max_life, l.violence, l.blood, l.advertise);
     platform::set_env("HOTD3_NETPLAY_LOBBY", lobby);
     platform::unset_env("HOTD3_GAME_ASSIGN");  // (the next game sets it again; a single-player game must not get it)
+    // (Nor the rest of the netplay game's set-up: single player after a netplay session still ran in lockstep mode --
+    // the slow, synced start -- on the netplay save folder with the lobby's cheats. Harry: "single player runs like
+    // netplay".)
+    settings::forget_applied_env();
+    for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
+                          "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+        platform::unset_env(e);
     platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
     std::fprintf(stderr, "[netplay] the game is back at the logo screen: back to the Netplay lobby\n");
     {

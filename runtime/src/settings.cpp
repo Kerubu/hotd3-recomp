@@ -396,4 +396,13 @@ void apply() {
     }
 }
 
+// Before the process starts itself again (back to the lobby after a netplay game): the values apply() put in the
+// environment go, so the new process reads settings.ini again instead of taking them as the player's own
+// overrides -- with the netplay game's values in them, single player afterwards ran with netplay's cheats, free
+// play and save folder. Values the player set outside stay.
+void forget_applied_env() {
+    for (const auto& o : kOptions)
+        if (o.env && !g_external.count(o.key)) platform::unset_env(o.env);
+}
+
 }  // namespace hotd3::settings

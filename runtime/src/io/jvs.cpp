@@ -372,8 +372,12 @@ static void auto_start(uint64_t frame, PadFrame* f, int me) {
         state = 1;
         std::fprintf(stderr, "[netplay] auto start: done at frame %llu (player %d %s)\n", (unsigned long long)frame, me + 1,
                      in ? "in the game" : "not in the game");
-    } else if ((frame - from) % 40 < 6) {
+    } else if (frame >= from + 600 && (frame - from) % 40 < 6) {  // (not in the first 10 s: START held through the boot
+        // screens and the game never took a press -- a test run)
         f[me].bits |= kPadStart;
+        static int logged = 0;
+        if ((frame - from) % 40 == 0 && logged < 3 && ++logged)
+            std::fprintf(stderr, "[netplay] auto start: pressing player %d's START (frame %llu)\n", me + 1, (unsigned long long)frame);
     }
 }
 
