@@ -371,6 +371,8 @@ void set_reload(int player, bool empty) {
     if (player >= 0 && player <= 1) g_reload[player].store(empty, std::memory_order_relaxed);
 }
 
+bool reload_shown(int player) { return player >= 0 && player <= 1 && g_reload[player].load(std::memory_order_relaxed); }
+
 bool probe(const char* path, int& w, int& h) {
     int n = 0;
     return path && *path && stbi_info(path, &w, &h, &n) && w > 0 && h > 0;

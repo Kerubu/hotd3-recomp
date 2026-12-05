@@ -48,6 +48,9 @@ void set_fast_forward(bool on);
 void set_crosshair(bool on, float size);
 // Whether player p's crosshair shows now, its aim in the game's 640x480 and the size setting.
 bool crosshair_in_picture(int p, float& ax, float& ay, float& size);
+// Whether player p's crosshair belongs on screen now (in play or a menu; not the attract demo, cutscenes,
+// instructions), whatever the crosshair setting.
+bool crosshair_wanted(int p);
 
 void shutdown();
 

@@ -30,6 +30,8 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #endif
 
 #include "gpu/nv2a.h"
+#include "gpu/crosshair_image.h"
+#include "pause.h"
 #include "io/jvs.h"
 #include "settings.h"
 #include "netplay.h"
@@ -734,7 +736,6 @@ SDL_Gamepad* player_pad(const Player& p);
 
 // ---- Controller feedback: vibration on shots and hits, DualSense adaptive triggers (Harry).
 std::atomic<int> g_fb_shot[2] = {}, g_fb_hit[2] = {};
-std::vector<SDL_JoystickID> g_triggers_set;  // DualSense pads given their trigger effects
 // DualSense output report (SDL_SendGamepadEffect), as in SDL's testcontroller: the trigger effects at 10 and 21.
 struct Ds5Effects {
     Uint8 enable1, enable2, rumble_right, rumble_left, headphone_vol, speaker_vol, mic_vol, audio_enable, mic_light,
@@ -754,21 +755,64 @@ void zone_feedback(const int (&strength)[10], Uint8* out) {
     out[1] = Uint8(active), out[2] = Uint8(active >> 8);
     out[3] = Uint8(force), out[4] = Uint8(force >> 8), out[5] = Uint8(force >> 16), out[6] = Uint8(force >> 24);
 }
-// The game takes a trigger as pressed past 49% of its pull (held(): axis > 16000). Gun trigger: a little stiff from
-// 30%, stiff from 40%, free again from 50% -- it breaks away as the shot registers (Harry's spec; the controller's
-// zones are tenths, so "6% before" is the 40-50% tenth). Pump: an even, lighter resistance from 10% on.
-void trigger_effect(const std::string& kind, Uint8* out) {
+// The game takes a trigger as pressed past 49% of its pull (held(): axis > 16000 of 32767; the effects' positions
+// are 0-255 of the pull). Gun trigger (Harry's spec): stiff for the last 10% before that point, free past it -- it
+// breaks away as the shot registers -- and stiff again only once the trigger is let back up to 6% above it.
+// (Resistance in a section of the pull, 0x02: from, to, force; it gives way past the end.) Pump: an even, light
+// resistance (0x21, strength 1-8 per tenth).
+constexpr int kTriggerPress = 125;                  // 49% of 255
+constexpr int kBiteFrom = kTriggerPress - 26;       // 10% before
+constexpr int kRearmBelow = kTriggerPress - 15;     // 6% before
+void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
-    if (kind == "fire") zone_feedback({0, 0, 0, 2, 8, 0, 0, 0, 0, 0}, out);
-    else if (kind == "pump") zone_feedback({0, 3, 3, 3, 3, 3, 3, 3, 3, 3}, out);
-    else out[0] = 0x05;
+    if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kTriggerPress), out[3] = 0xFF;
+    else if (kind == "pump") zone_feedback({0, 2, 2, 2, 2, 2, 2, 2, 2, 2}, out);
+    else out[0] = 0x05;  // (off, or a gun trigger just fired: free until let back up)
 }
-void set_triggers(SDL_Gamepad* g, bool normal) {
+struct PadTriggers {
+    SDL_JoystickID id;
+    bool fired[2];  // right, left: pulled past the press point, not yet let back up to re-arm
+    int sent;       // the fired bits last sent (-1: none yet)
+};
+std::vector<PadTriggers> g_trigger_state;
+void set_triggers(SDL_Gamepad* g, bool normal, bool right_fired = false, bool left_fired = false) {
     Ds5Effects e{};
     e.enable1 = 0x04 | 0x08;  // right and left trigger effects
-    trigger_effect(normal ? "off" : settings::get("ds_right_trigger"), e.right_trigger);
-    trigger_effect(normal ? "off" : settings::get("ds_left_trigger"), e.left_trigger);
+    trigger_effect(normal ? "off" : settings::get("ds_right_trigger"), right_fired, e.right_trigger);
+    trigger_effect(normal ? "off" : settings::get("ds_left_trigger"), left_fired, e.left_trigger);
     SDL_SendGamepadEffect(g, &e, sizeof e);
+}
+// Each update: a DualSense's gun triggers follow their pull (break away at the press, re-arm when let back up).
+void update_triggers() {
+    static const std::string right = settings::get("ds_right_trigger"), left = settings::get("ds_left_trigger");
+    for (SDL_Gamepad* g : g_pads) {
+        if (SDL_GetGamepadType(g) != SDL_GAMEPAD_TYPE_PS5) continue;
+        const SDL_JoystickID id = SDL_GetGamepadID(g);
+        auto it = std::find_if(g_trigger_state.begin(), g_trigger_state.end(), [&](const PadTriggers& t) { return t.id == id; });
+        if (it == g_trigger_state.end()) {
+            g_trigger_state.push_back({id, {false, false}, -1});
+            it = g_trigger_state.end() - 1;
+        }
+        // Only while the player this pad belongs to has a crosshair on screen without the X mark (Harry): normal
+        // triggers in menus, cutscenes, the attract demo, while reloading and during RESCUE!.
+        int owner = -1;
+        for (int i = 0; i < 2; ++i)
+            if (player_pad(g_p[i]) == g) owner = i;
+        const bool live = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner) && !gpu::crosshair::reload_shown(owner);
+        const bool fire[2] = {right == "fire", left == "fire"};
+        const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_LEFT_TRIGGER};
+        for (int t = 0; t < 2; ++t) {
+            const int pos = std::clamp(int(SDL_GetGamepadAxis(g, ax[t])) * 255 / 32767, 0, 255);
+            if (!fire[t]) it->fired[t] = false;
+            else if (!it->fired[t] && pos > kTriggerPress) it->fired[t] = true;
+            else if (it->fired[t] && pos < kRearmBelow) it->fired[t] = false;
+        }
+        const int bits = live ? int(it->fired[0]) | int(it->fired[1]) << 1 : 4;
+        if (bits != it->sent) {
+            it->sent = bits;
+            set_triggers(g, !live, it->fired[0], it->fired[1]);
+        }
+    }
 }
 
 SDL_Gamepad* player_pad(const Player& p) {
@@ -1055,12 +1099,7 @@ void update() {
                 SDL_RumbleGamepad(g, 0x3000, 0xE000, 70);  // a short click
             }
         }
-        for (SDL_Gamepad* g : g_pads)
-            if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5 &&
-                std::find(g_triggers_set.begin(), g_triggers_set.end(), SDL_GetGamepadID(g)) == g_triggers_set.end()) {
-                g_triggers_set.push_back(SDL_GetGamepadID(g));
-                set_triggers(g, false);
-            }
+        update_triggers();
     }
     // Presses on raw devices (counted by their reader threads), taken once per device.
     int raw_presses[2][16] = {};
@@ -1276,7 +1315,7 @@ void feedback(int p, bool shot, bool hit) {
 void reset_feedback() {
     for (SDL_Gamepad* g : g_pads)
         if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5) set_triggers(g, true);
-    g_triggers_set.clear();
+    g_trigger_state.clear();
 }
 
 }  // namespace hotd3::io::input
