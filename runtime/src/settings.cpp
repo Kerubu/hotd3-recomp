@@ -442,16 +442,35 @@ bool g_applied = false;
 bool overridden(const char* key) {
     const Option* o = find(key);
     if (!o || !o->env) return false;
-    return g_applied ? g_external.count(key) != 0 : std::getenv(o->env) != nullptr;
+    const char* v = std::getenv(o->env);
+    return g_applied ? g_external.count(key) != 0 : v && *v;  // (empty: as good as unset)
 }
 
+// HOTD3_SETTINGS_ENV: the variables this program set from the settings, passed on when the game restarts itself
+// (a reboot from the Test Menu, say). Without it the restarted game took them all for the player's own, so
+// "Exit to launcher" showed every setting greyed out as set by the environment (Harry).
 void apply() {
-    if (!g_applied)
+    if (!g_applied) {
+        std::set<std::string> ours;
+        if (const char* l = std::getenv("HOTD3_SETTINGS_ENV")) {
+            std::string all = l, cur;
+            for (char ch : all + ",") {
+                if (ch == ',') { if (!cur.empty()) ours.insert(cur); cur.clear(); }
+                else cur += ch;
+            }
+        }
         for (const auto& o : kOptions)
-            if (o.env && std::getenv(o.env)) g_external.insert(o.key);
+            if (const char* v = o.env ? std::getenv(o.env) : nullptr; v && *v && !ours.count(o.env)) g_external.insert(o.key);
+    }
     g_applied = true;
+    std::string ours;
     for (const auto& o : kOptions)
-        if (o.env && !overridden(o.key)) platform::set_env(o.env, get(o.key).c_str());
+        if (o.env && !overridden(o.key)) {
+            platform::set_env(o.env, get(o.key).c_str());
+            if (!ours.empty()) ours += ',';
+            ours += o.env;
+        }
+    platform::set_env("HOTD3_SETTINGS_ENV", ours.c_str());
     // Shader cache off: ask the drivers not to keep one either (read when the GPU device is
     // created). Values the user set themselves are left alone.
     if (const char* sc = std::getenv("HOTD3_SHADER_CACHE"); sc && !std::strcmp(sc, "0"))
@@ -469,6 +488,7 @@ void apply() {
 void forget_applied_env() {
     for (const auto& o : kOptions)
         if (o.env && !g_external.count(o.key)) platform::unset_env(o.env);
+    platform::unset_env("HOTD3_SETTINGS_ENV");
 }
 
 }  // namespace hotd3::settings

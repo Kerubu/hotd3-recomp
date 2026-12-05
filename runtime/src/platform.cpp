@@ -441,6 +441,9 @@ void set_env(const char* name, const char* value) {
 void unset_env(const char* name) {
 #ifdef _WIN32
     _putenv_s(name, "");
+    // (The C runtime's copy is gone, but the process's own environment, which a started program inherits,
+    // kept the name with an empty value: "Exit to launcher" found every setting set by the environment.)
+    SetEnvironmentVariableA(name, nullptr);
 #else
     unsetenv(name);
 #endif
