@@ -765,7 +765,7 @@ constexpr int kTriggerPress = 125;                  // 49% of 255
 // Harry. Pressing through the stiff part takes it as fired at once.)
 constexpr int kBiteEnd = kTriggerPress - 8;         // 3% before
 constexpr int kBiteFrom = kBiteEnd - 26;            // 10% before that
-constexpr int kRearmBelow = kTriggerPress - 15;     // 6% before
+constexpr int kRearmBelow = kTriggerPress - 5;      // 2% before (6% re-armed too far up: Harry)
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
     if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
