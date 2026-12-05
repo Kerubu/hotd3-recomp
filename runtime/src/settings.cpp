@@ -1,6 +1,7 @@
 #include "platform.h"
 #include "settings.h"
 #include "game.h"
+#include "io/baseboard.h"
 
 #include <SDL3/SDL.h>
 
@@ -101,6 +102,10 @@ const std::vector<Option> kOptions = {
     {"debug_gun_readout", nullptr, "Debug", "Gun position readout",
      "Each gun's position (window and game screen), trigger, reload and start state, in the top left corner.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_outputs", nullptr, "Debug", "Outputs readout",
+     "The recoil / lamp outputs sent to MAMEHooker, QMamehook and the like, live in the top left corner: each one's "
+     "value, a * for half a second when it changes, and how many times recoil and damage have fired.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_model_trace", nullptr, "Debug", "Lift/model trace",
      "Writes which models the game's objects ask for into hotd3.log (for the final chapter's missing lift).",
      {{"st5", "Final chapter models"}, {"all", "Every model"}, {"0", "Off"}}, "st5"},
@@ -137,13 +142,16 @@ const std::vector<Option> kOptions = {
      "the guns. Always shown while \"Mouse cursor\" above is on.",
      {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
-     "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
-     "first time. A custom image below replaces them.",
+     "Gun marks: the game's own (as in its Test Menu and the home versions), read from your game files. "
+     "A custom image below replaces them.",
      {{"gunmark", "Gun marks"}}, "gunmark"},  // (one choice: not shown; the plain cross was removed -- HOTD3_CROSSHAIR_STYLE=simple for testing)
+    {"gunmark_style", "HOTD3_GUNMARK_STYLE", "Display", "Gun mark",
+     "Which of the game's four gun marks to use (the Test Menu's GUN MARK choices). Each has its own reload "
+     "mark with an X. A custom crosshair image below replaces it.",
+     {{"a", "Wheel"}, {"b", "Star"}, {"c", "Ring (default)"}, {"d", "Brackets"}}, "c"},
     {"crosshair_reload", "HOTD3_CROSSHAIR_RELOAD", "Display", "Reload mark",
-     "With the game's gun marks: while you reload, the mark shows an X across its ring in "
-     "place of the centre dot (as in the home versions), until you can shoot again. A picture of it "
-     "(white, tinted per player) can be put in work/hdd/crosshair_reload.png.",
+     "With the game's gun marks: while you reload, the mark shows an X in place of the centre dot "
+     "(the game's own reload mark, as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
@@ -205,6 +213,11 @@ const std::vector<Option> kOptions = {
      "computer's region: USA for the USA and Canada, Japan for Japan, Export anywhere else. \"From the board "
      "dump\" keeps the base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
      {{"system", "From your system"}, {"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "system"},
+    {"language", "HOTD3_LANGUAGE", "Game", "Game language",
+     "The game's language (the test menu's GAME ASSIGNMENTS > LANGUAGE), for the Export region. Japan always "
+     "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
+      {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
@@ -240,6 +253,13 @@ const std::vector<Option> kOptions = {
     {"pad_sensitivity", nullptr, "Controls", "Gamepad aim speed",
      "How fast a gamepad stick moves the crosshair.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}}, "1"},
+    {"pad_rumble", nullptr, "Controls", "Gamepad vibration",
+     "A short click of vibration when your shotgun fires, and a heavy one when you take a hit.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"ds_triggers", nullptr, "Controls", "DualSense adaptive triggers",
+     "The DualSense's triggers take the feel of what they're bound to: a gun trigger's break for Trigger (while "
+     "your crosshair is up), a shotgun pump's resistance for Reload.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
     {"outputs", "HOTD3_OUTPUTS", "Controls", "Recoil / lamp outputs",
      "Sends the game's outputs the way MAME does, for MAMEHooker, QMamehook and similar tools (gun "
      "recoil, rumble, lamps): P1/P2_CtmRecoil at each shot, _Ammo, _Clip, _Life, _Damaged when hit, "
@@ -264,6 +284,7 @@ const std::vector<Option> kOptions = {
     {"p2_coin", nullptr, "Controls", "", "", {}, "pad:back"},
     {"test", nullptr, "Controls", "", "", {}, "key:F2"},
     {"service", nullptr, "Controls", "", "", {}, "key:F1"},
+    {"service2", nullptr, "Controls", "", "", {}, "key:F3"},  // player 2's SERVICE (individual coin chutes)
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
     {"install_dir", nullptr, "Files", "", "", {}, ""},
@@ -297,6 +318,13 @@ bool hidden(const Option& o) { return !std::strcmp(o.key, "sfx_3d_level"); }
 bool shown(const Option& o) {
     if (hidden(o)) return false;
     if (!std::strcmp(o.key, "coin_rate")) return get("free_play") == "off";
+    // Game language: the Export region's only (Japan plays in Japanese, the USA in English) -- Harry.
+    if (!std::strcmp(o.key, "language")) {
+        std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();  // (once: the launcher asks every frame)
+        if (r == "system") r = sys;
+        return r != "japan" && r != "usa";
+    }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
         if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as")) return get("debug_stage_select") == "on";
@@ -425,16 +453,35 @@ bool g_applied = false;
 bool overridden(const char* key) {
     const Option* o = find(key);
     if (!o || !o->env) return false;
-    return g_applied ? g_external.count(key) != 0 : std::getenv(o->env) != nullptr;
+    const char* v = std::getenv(o->env);
+    return g_applied ? g_external.count(key) != 0 : v && *v;  // (empty: as good as unset)
 }
 
+// HOTD3_SETTINGS_ENV: the variables this program set from the settings, passed on when the game restarts itself
+// (a reboot from the Test Menu, say). Without it the restarted game took them all for the player's own, so
+// "Exit to launcher" showed every setting greyed out as set by the environment (Harry).
 void apply() {
-    if (!g_applied)
+    if (!g_applied) {
+        std::set<std::string> ours;
+        if (const char* l = std::getenv("HOTD3_SETTINGS_ENV")) {
+            std::string all = l, cur;
+            for (char ch : all + ",") {
+                if (ch == ',') { if (!cur.empty()) ours.insert(cur); cur.clear(); }
+                else cur += ch;
+            }
+        }
         for (const auto& o : kOptions)
-            if (o.env && std::getenv(o.env)) g_external.insert(o.key);
+            if (const char* v = o.env ? std::getenv(o.env) : nullptr; v && *v && !ours.count(o.env)) g_external.insert(o.key);
+    }
     g_applied = true;
+    std::string ours;
     for (const auto& o : kOptions)
-        if (o.env && !overridden(o.key)) platform::set_env(o.env, get(o.key).c_str());
+        if (o.env && !overridden(o.key)) {
+            platform::set_env(o.env, get(o.key).c_str());
+            if (!ours.empty()) ours += ',';
+            ours += o.env;
+        }
+    platform::set_env("HOTD3_SETTINGS_ENV", ours.c_str());
     // Shader cache off: ask the drivers not to keep one either (read when the GPU device is
     // created). Values the user set themselves are left alone.
     if (const char* sc = std::getenv("HOTD3_SHADER_CACHE"); sc && !std::strcmp(sc, "0"))
@@ -452,6 +499,7 @@ void apply() {
 void forget_applied_env() {
     for (const auto& o : kOptions)
         if (o.env && !g_external.count(o.key)) platform::unset_env(o.env);
+    platform::unset_env("HOTD3_SETTINGS_ENV");
 }
 
 }  // namespace hotd3::settings

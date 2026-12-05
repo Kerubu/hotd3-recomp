@@ -16,6 +16,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "io/input.h"
 #include "io/jvs.h"
+#include "io/outputs.h"
 #include "netplay.h"
 #include "pause.h"
 #include "settings.h"
@@ -30,7 +31,7 @@ SDL_Renderer* g_ren = nullptr;
 int g_w = 0, g_h = 0, g_x = 0, g_y = 0;  // the panel: size and place in the window (pixels)
 float g_scale = 0;
 enum class Page { kMain, kOptions } g_page = Page::kMain;
-bool g_focus_first = false, g_exit = false, g_saving = true;
+bool g_focus_first = false, g_exit = false, g_to_launcher = false, g_saving = true;
 std::vector<uint32_t> g_px;
 uint64_t g_version = 0;
 gpu::dev::OverlayImage g_img{};
@@ -185,6 +186,7 @@ void test_open(bool want, bool options) {
     if (!want && pause::active()) close();
 }
 bool exit_requested() { return g_exit; }
+bool launcher_requested() { return g_to_launcher; }
 // The other player paused the netplay game: a panel says so (no menu; they resume it).
 static int remote_paused_by() { return pause::active() || !netplay::sync_active() ? -1 : netplay::sync_paused_by(); }
 static bool shown() { return pause::active() || remote_paused_by() >= 0; }
@@ -304,6 +306,7 @@ void frame(SDL_Window* win) {
             g_focus_first = true;
         }
         ImGui::Spacing();
+        if (ImGui::Button("Exit to launcher", ImVec2(bw, 0))) g_to_launcher = true;
         if (ImGui::Button("Exit to desktop", ImVec2(bw, 0))) g_exit = true;
     } else {
         const float label_w = bw * 0.48f;
@@ -355,6 +358,27 @@ void frame(SDL_Window* win) {
         last_popup = popup;
     }
     ImGui::Render();
+    // The same picture as last frame (nothing hovered, opened or changed): nothing to draw again. Drawing it in
+    // software at 4K (scale 3, ~1700x1000) took ~38 ms a frame -- the pause menu ran at 25 fps (Harry's log).
+    uint64_t sum = 1469598103934665603ull ^ uint64_t(pw) ^ (uint64_t(ph) << 20);
+    {
+        auto mix = [&](const void* p, size_t n) {
+            const auto* b = static_cast<const unsigned char*>(p);
+            for (size_t i = 0; i < n; ++i) sum = (sum ^ b[i]) * 1099511628211ull;
+        };
+        const ImDrawData* dd = ImGui::GetDrawData();
+        for (const ImDrawList* l : dd->CmdLists) {
+            mix(l->VtxBuffer.Data, size_t(l->VtxBuffer.Size) * sizeof(ImDrawVert));
+            mix(l->IdxBuffer.Data, size_t(l->IdxBuffer.Size) * sizeof(ImDrawIdx));
+            for (const ImDrawCmd& c : l->CmdBuffer) mix(&c.ClipRect, sizeof c.ClipRect);
+        }
+    }
+    static uint64_t last_sum = 0;
+    if (sum == last_sum && g_has_img && g_img.w == pw && g_img.h == ph && fitted && shown()) {
+        ImGui::SetCurrentContext(prev);
+        return;
+    }
+    last_sum = sum;
     SDL_SetRenderDrawColor(g_ren, 0, 0, 0, 0);
     SDL_RenderClear(g_ren);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_ren);
@@ -394,24 +418,34 @@ uint64_t g_dbg_version = 0;
 void debug_frame(SDL_Window* win, bool presented) {
     static const bool fps_on = std::getenv("HOTD3_DEBUG_FPS") && !std::strcmp(std::getenv("HOTD3_DEBUG_FPS"), "1");
     static const bool guns_on = std::getenv("HOTD3_DEBUG_GUNS") && !std::strcmp(std::getenv("HOTD3_DEBUG_GUNS"), "1");
-    if (!fps_on && !guns_on) return;
-    // Frames per second and the longest frame, over the last half second.
-    static Uint64 window_start = 0, last_present = 0;
-    static int frames = 0;
+    static const bool outs_on = std::getenv("HOTD3_DEBUG_OUTPUTS") && !std::strcmp(std::getenv("HOTD3_DEBUG_OUTPUTS"), "1");
+    if (!fps_on && !guns_on && !outs_on) return;
+    // Frames per second and the longest frame, over about the last half second: the intervals between the presents
+    // in it, first to last. (It used to count presents in a window that closed at the first check past 500 ms: 30
+    // or 31 presents in 500-517 ms, so a perfectly steady 60 read anywhere from 58 to 62 -- Harry's "still goes
+    // under 60fps and above sometimes".)
+    static Uint64 first_present = 0, last_present = 0;
+    static int intervals = 0;
     static double fps = 0, worst_ms = 0, cur_worst = 0;
     const Uint64 now = SDL_GetTicksNS();
-    if (!window_start) window_start = now;
     if (presented) {
-        ++frames;
-        if (last_present) cur_worst = std::max(cur_worst, double(now - last_present) / 1e6);
+        if (last_present) {
+            cur_worst = std::max(cur_worst, double(now - last_present) / 1e6);
+            ++intervals;
+        }
+        if (!first_present) first_present = now;
         last_present = now;
-    }
-    if (now - window_start >= 500000000ull) {
-        fps = frames * 1e9 / double(now - window_start);
-        worst_ms = cur_worst;
-        frames = 0;
-        cur_worst = 0;
-        window_start = now;
+        if (now - first_present >= 500000000ull && intervals > 0) {
+            fps = intervals * 1e9 / double(now - first_present);
+            worst_ms = cur_worst;
+            cur_worst = 0;
+            intervals = 0;
+            first_present = now;
+        }
+    } else if (last_present && now - last_present > 1000000000ull) {
+        fps = 0;  // (nothing presented for a second)
+        first_present = 0;
+        intervals = 0;
     }
     std::vector<std::string> lines;
     char buf[160];
@@ -430,6 +464,25 @@ void debug_frame(SDL_Window* win, bool presented) {
                           g.start ? "START" : "-----", g.offscreen ? " OFFSCREEN" : "");
             lines.push_back(buf);
         }
+    }
+    if (outs_on) {  // the outputs as the recoil / lamp tools get them; * = changed in the last half second
+        namespace o = io::outputs;
+        const Uint64 ms = SDL_GetTicks();
+        auto item = [&](o::Id id, const char* label, bool count) {
+            const uint64_t c = o::changed_ms(id);
+            std::string s = std::string(label) + " " + std::to_string(o::value(id)) + (c && ms - c < 500 ? "*" : " ");
+            if (count) s += "(" + std::to_string(o::rises(id)) + ")";
+            return s + "  ";
+        };
+        for (int p = 0; p < 2; ++p) {
+            const auto at = [&](o::Id p1) { return o::Id(int(p1) + p); };
+            lines.push_back("OUT P" + std::to_string(p + 1) + "  " + item(at(o::P1_CtmRecoil), "Recoil", true) +
+                            item(at(o::P1_Damaged), "Damaged", true) + item(at(o::P1_Ammo), "Ammo", false) +
+                            item(at(o::P1_Clip), "Clip", false) + item(at(o::P1_Life), "Life", false) +
+                            item(at(o::P1_LmpStart), "StartLamp", false));
+        }
+        lines.push_back("OUT     " + item(o::Lamp2, "Lamp2", false) + item(o::Lamp3, "Lamp3", false) + item(o::Lamp5, "Lamp5", false) +
+                        item(o::Lamp6, "Lamp6", false) + "pause " + std::to_string(int(o::paused())));
     }
     int ww = 0, wh = 0;
     SDL_GetWindowSizeInPixels(win, &ww, &wh);

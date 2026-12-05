@@ -1,4 +1,5 @@
 #include "gpu/crosshair_image.h"
+#include "ui/game_art.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -6,7 +7,11 @@
 #include <cstring>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <mutex>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -31,6 +36,9 @@ struct Source {
     int from_h = 0;  // gun marks: the picture height they were cut from
     bool sharp = false;  // drawn with nearest filtering (the reload mark's picture: pixel art)
     float ox = 0, oy = 0;  // drawn moved by this many of its own pixels (the reload picture: onto the gun mark's ring)
+    std::vector<uint8_t> batu;  // the game's own reload mark for this gun mark (SPR.AFS), same size; empty: none
+    bool batu_white = false;    // drawn in white in the file (tinted in the player's colour)
+    bool batu_flip = false;     // stored the way the other player's mark points (turned upside down)
 };
 Source g_src[2];
 Source g_xsrc[2];  // the gun marks with an X in the ring (made from g_src)
@@ -38,6 +46,47 @@ std::atomic<bool> g_reload[2]{false, false};
 uint64_t g_version = 0;
 std::mutex g_load_m;  // the window thread and the GPU thread both ask
 uint64_t g_src_version[2] = {0, 0};
+
+// The game's gun marks, straight from its sprite archive (work/fs/FS/SPR.AFS, the common sprites zip):
+// "scr_sight_<style><player>" in four DXT tiles (32x32, 16x32, 32x16, 16x16: a 48x48 picture, each tile
+// stored upside down), drawn 1:1 on the game's 640x480 screen. Styles a-d (the Test Menu's GUN MARK);
+// c, the ring with three prongs, is the one the game shows by default. Each has a reload mark with an X,
+// "..batu": one for both players in white (a, c) or one per player (b, d).
+// Read once for both players; false if the game files aren't there (not installed yet).
+struct SprMarks {
+    bool tried = false, ok = false;
+    game_art::Rgba mark[2], batu[2];
+    bool batu_white = false;
+};
+SprMarks g_spr;
+const SprMarks& spr_marks() {
+    if (g_spr.tried) return g_spr;
+    g_spr.tried = true;
+    std::error_code ec;
+    const char* path = "work/fs/FS/SPR.AFS";
+    if (!std::filesystem::exists(path, ec)) return g_spr;
+    std::vector<uint8_t> afs;
+    {
+        std::ifstream f(path, std::ios::binary);
+        afs.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    std::vector<uint8_t> zip;
+    if (!game_art::afs_entry(afs, "_au_common.zip", zip) && !game_art::afs_entry(afs, "_aj_common.zip", zip)) return g_spr;
+    const auto pics = game_art::zip_pictures(zip);
+    std::string style = "c";
+    if (const char* e = std::getenv("HOTD3_GUNMARK_STYLE"); e && e[0] >= 'a' && e[0] <= 'd' && !e[1]) style = e;
+    for (int p = 0; p < 2; ++p) {
+        g_spr.mark[p] = game_art::sight(pics, style + char('1' + p));
+        g_spr.batu[p] = game_art::sight(pics, style + char('1' + p) + "batu");
+    }
+    if (!g_spr.batu[0].w) {  // (one white X mark for both players)
+        g_spr.batu[0] = g_spr.batu[1] = game_art::sight(pics, style + "batu");
+        g_spr.batu_white = g_spr.batu[0].w > 0;
+    }
+    g_spr.ok = g_spr.mark[0].w && g_spr.mark[1].w;
+    std::fprintf(stderr, "[crosshair] gun marks (style %s) from SPR.AFS: %s\n", style.c_str(), g_spr.ok ? "found" : "not found");
+    return g_spr;
+}
 
 void load(int p, Source& s) {
     s.tried = true;
@@ -48,6 +97,20 @@ void load(int p, Source& s) {
     if (!path || !*path) {
         const char* style = std::getenv("HOTD3_CROSSHAIR_STYLE");
         if (style && !std::strcmp(style, "simple")) return;
+        // The game's own marks, from its files (no Test Menu run needed: issue #3).
+        if (const SprMarks& m = spr_marks(); m.ok) {
+            s.w = s.h = 48;
+            s.rgba = m.mark[p].px;
+            s.from_h = 480;  // (drawn 1:1 on the game's 640x480 screen)
+            if (m.batu[p].w) {
+                s.batu = m.batu[p].px;
+                s.batu_white = m.batu_white;
+                s.batu_flip = m.batu_white && p == 1;  // (the white one points the way player 1's mark does)
+            }
+            std::fprintf(stderr, "[crosshair] player %d: the game's gun mark (SPR.AFS) 48x48%s\n", p + 1,
+                         s.batu.empty() ? "" : ", with its reload mark");
+            return;
+        }
         if (std::FILE* f = std::fopen(gunmark[p].c_str(), "rb")) std::fclose(f);
         else return;
         path = gunmark[p].c_str();
@@ -168,6 +231,21 @@ void make_x(const Source& s, Source& x) {
     }
     if (!n || !cn) return;
     const uint8_t col[3] = {uint8_t(cr / cn), uint8_t(cg / cn), uint8_t(cb / cn)};
+    // The game's own reload mark (SPR.AFS): the same 48x48 frame as the gun mark, so it is drawn in its
+    // place as it is; the white one in the player's colour, turned to point the way their mark does.
+    if (!s.batu.empty() && s.batu.size() == s.rgba.size()) {
+        x.rgba.assign(s.batu.size(), 0);
+        for (size_t t = 0; t < size_t(w) * size_t(h); ++t) {
+            const size_t ty = t / size_t(w), tx = t % size_t(w);
+            const uint8_t* q = &s.batu[((s.batu_flip ? size_t(h) - 1 - ty : ty) * size_t(w) + tx) * 4];
+            uint8_t* o = &x.rgba[t * 4];
+            o[3] = q[3];
+            for (int c = 0; c < 3; ++c) o[c] = s.batu_white ? uint8_t(q[c] * col[c] / 255) : q[c];
+        }
+        x.ox = x.oy = 0;
+        std::fprintf(stderr, "[crosshair] reload mark: the game's own (SPR.AFS)\n");
+        return;
+    }
     // A picture of the reload mark (white, as the home versions keep it: tinted in the player's
     // colour), if one is set or sits in work/hdd: scaled to the gun mark's size.
     {
@@ -272,8 +350,19 @@ uint64_t g_xsrc_version[2] = {0, 0};
 
 }  // namespace
 
+bool game_marks() {
+    std::lock_guard lk(g_load_m);
+    return spr_marks().ok;
+}
+
 bool sharp(int player) {
     if (player < 0 || player > 1) return false;
+    // Scale Filtering set to point sampling: the crosshairs are drawn with nearest filtering too, as the game is.
+    static const bool point = [] {
+        const char* e = std::getenv("HOTD3_SCALE_FILTER");
+        return e && !std::strcmp(e, "point");
+    }();
+    if (point) return true;
     std::lock_guard lk(g_load_m);
     return pick(player).sharp;
 }
@@ -281,6 +370,8 @@ bool sharp(int player) {
 void set_reload(int player, bool empty) {
     if (player >= 0 && player <= 1) g_reload[player].store(empty, std::memory_order_relaxed);
 }
+
+bool reload_shown(int player) { return player >= 0 && player <= 1 && g_reload[player].load(std::memory_order_relaxed); }
 
 bool probe(const char* path, int& w, int& h) {
     int n = 0;

@@ -7,14 +7,13 @@
 //
 // Everything that reads or writes fixed guest addresses depends on the exact executable
 // these were found in (game.h: kXbeSha1). Known so far: the players' lives and shells
-// (cheats, crosshair). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
+// (cheats, crosshair, recoil outputs). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
 // below (cheats, recoil/lamp outputs, free play, widescreen aim and culling) are kept in
 // docs/vc3-hooks-reference.cpp as a guide to what to look for: the same engine family,
 // different addresses.
 //
 // TODO(hotd3), roughly in order:
 //   - free play (HOTD3_FREEPLAY): the credit library's coin settings block.
-//   - outputs (io/outputs.h): ammo, life, recoil pulse per shot, damage.
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
 #include <SDL3/SDL.h>
 #include <miniz.h>
@@ -56,6 +55,8 @@ void request_scene_skip() {}
 // 6 = full) at 0x276760 (P2 0x27698C). Lives are 0 while not playing (attract, continue).
 namespace {
 constexpr uint32_t kLives = 0x00276714, kAmmo = 0x00276760, kPlayerStride = 0x22C;
+// The reload (pump) animation is playing (u8, 1 for its 22 frames; Harry's HOTD3_TRACE_RELOAD run): P1 0x27676C.
+constexpr uint32_t kReloading = 0x0027676C;
 constexpr uint8_t kShells = 6;
 int env_int(const char* name) {
     const char* e = std::getenv(name);
@@ -145,6 +146,58 @@ void cheats() {
         if (lives && n < start_lives[p]) wr<uint8_t>(kLives + off, start_lives[p]);
         if (ammo && rd<uint8_t>(kAmmo + off) < kShells) wr<uint8_t>(kAmmo + off, kShells);
     }
+}
+
+// Outputs for recoil / force-feedback tools (io/outputs.h), from the players' lives and shells each
+// vblank, for a person playing (not the attract demo, so a gun's solenoid stays quiet there): a shot is
+// the shells going down, a hit a life lost. Pulses (recoil, damage) stay on a few vblanks; a shot while
+// one is on turns it off for one vblank first, so every shot is its own pulse. Read before the cheats
+// refill the shells and lives, and the shells remembered after them (remember_outputs).
+struct OutPlayer {
+    int shells = -1, lives = -1;  // as the vblank started (-1: not playing)
+    int recoil = 0, damaged = 0;  // vblanks left on
+    bool recoil_again = false;
+};
+OutPlayer g_out[2];
+constexpr int kRecoilVblanks = 3, kDamageVblanks = 15;
+
+void game_outputs() {
+    namespace o = io::outputs;
+    static const bool trace = std::getenv("HOTD3_TRACE_OUTPUTS") != nullptr;
+    for (int p = 0; p < 2; ++p) {
+        OutPlayer& s = g_out[p];
+        const auto id = [p](o::Id p1) { return o::Id(p1 + p); };  // P1_x, P2_x are next to each other
+        const uint32_t off = uint32_t(p) * kPlayerStride;
+        const bool playing = person_playing(p);
+        const int shells = playing ? rd<uint8_t>(kAmmo + off) : 0;
+        const int raw_lives = rd<uint8_t>(kLives + off);
+        const int lives = playing ? raw_lives : 0;
+        const bool shot = playing && s.shells >= 0 && shells < s.shells && s.shells - shells <= 2;
+        // (the last life: the player is out of the game the same vblank)
+        const bool hit = s.lives > 0 && raw_lives < s.lives;
+        s.shells = playing ? shells : -1;
+        s.lives = playing ? lives : -1;
+        if (shot) {
+            if (s.recoil > 0) s.recoil_again = true, s.recoil = 0;
+            else s.recoil = kRecoilVblanks;
+        } else if (s.recoil > 0) --s.recoil;
+        else if (s.recoil_again) s.recoil_again = false, s.recoil = kRecoilVblanks;
+        if (hit) s.damaged = kDamageVblanks;
+        else if (s.damaged > 0) --s.damaged;
+        o::set(id(o::P1_CtmRecoil), s.recoil > 0);
+        o::set(id(o::P1_Damaged), s.damaged > 0);
+        o::set(id(o::P1_Ammo), shells);
+        o::set(id(o::P1_Clip), shells > 0);
+        o::set(id(o::P1_Life), lives);
+        if (shot || hit) io::input::feedback(p, shot, hit);  // gamepad vibration
+        if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)\n", p + 1, shells);
+        if (trace && hit) std::fprintf(stderr, "[outputs] P%d hit (%d lives)\n", p + 1, lives);
+    }
+}
+// The shells as the next vblank starts from (after infinite ammo refilled them).
+void remember_outputs() {
+    for (int p = 0; p < 2; ++p)
+        if (g_out[p].shells >= 0) g_out[p].shells = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
 }
 }  // namespace
 
@@ -252,8 +305,10 @@ bool debug_stage_return_due() { return g_dbg_return.load(); }
 
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
-    cheats();
     track_people();
+    game_outputs();
+    cheats();
+    remember_outputs();
     debug_stage_tick(vb);
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
@@ -262,24 +317,46 @@ void per_vblank() {
             if (a != last[p]) std::fprintf(stderr, "[ammo] vblank %lu p%d %d\n", g_vblanks.load(), p + 1, a), last[p] = a;
         }
     }
-    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it -- from
-    // the reload press (with shells to load) until the shotgun is full again and can fire (at least
-    // a moment, in case the shells go in at once, or the gun was already full).
-    {
-        static Uint64 seen[2] = {0, 0}, since[2] = {0, 0};
-        static bool reloading[2] = {false, false};
+    // HOTD3_TRACE_RELOAD=1 (dev: finding the reload animation): for 3 s after each reload press, every byte of
+    // that player's data (0x22C bytes around the lives and shells) that changes, each vblank, with the shells.
+    if (static const bool tr = std::getenv("HOTD3_TRACE_RELOAD") != nullptr; tr) {
+        constexpr uint32_t kFrom = kLives - 0x100, kLen = kPlayerStride + 0x100;
+        static std::vector<uint8_t> prev[2];
+        static Uint64 seen[2] = {0, 0}, until[2] = {0, 0};
         const Uint64 now = SDL_GetTicksNS();
         for (int p = 0; p < 2; ++p) {
-            const uint8_t ammo = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
+            const uint32_t base = kFrom + uint32_t(p) * kPlayerStride;
             const Uint64 r = io::input::last_reload_ns(p);
             if (r != seen[p]) {
                 seen[p] = r;
-                if (player_in_game(p)) reloading[p] = true, since[p] = now;  // (full too: the mark shows for the reload)
+                until[p] = now + 3'000'000'000ull;
+                std::fprintf(stderr, "[reload] vblank %lu p%d press, shells %d\n", vb, p + 1, rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride));
+                prev[p].clear();
             }
-            if (reloading[p] && ((ammo >= kShells && now - since[p] > 250'000'000ull) || !player_in_game(p))) reloading[p] = false;
-            // (Also while the RESCUE! popup is up: no shooting until it goes.)
-            gpu::crosshair::set_reload(p, reloading[p] || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
+            if (now > until[p]) continue;
+            std::vector<uint8_t> cur(kLen);
+            for (uint32_t i = 0; i < kLen; ++i) cur[i] = rd<uint8_t>(base + i);
+            if (prev[p].size() == kLen) {
+                std::string line;
+                for (uint32_t i = 0; i < kLen; ++i)
+                    if (cur[i] != prev[p][i]) {
+                        char b[40];
+                        std::snprintf(b, sizeof b, " %06X:%u>%u", base + i, prev[p][i], cur[i]);
+                        line += b;
+                    }
+                if (!line.empty()) std::fprintf(stderr, "[reload] vblank %lu p%d shells %d%s\n", vb, p + 1, rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride), line.c_str());
+            }
+            prev[p] = std::move(cur);
         }
+    }
+    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it, while the game's
+    // reload (pump) animation plays: the player's reload flag (kReloading), 1 for its 22 frames, with a full gun too.
+    // (It used to follow the reload press until the shells were back, at least 250 ms: Harry, "almost as if it is
+    // on a timer".)
+    for (int p = 0; p < 2; ++p) {
+        const bool reloading = player_in_game(p) && rd<uint8_t>(kReloading + uint32_t(p) * kPlayerStride) != 0;
+        // (Also while the RESCUE! popup is up: no shooting until it goes.)
+        gpu::crosshair::set_reload(p, reloading || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
     }
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).

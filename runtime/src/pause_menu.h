@@ -21,6 +21,8 @@ void debug_frame(SDL_Window* win, bool presented);
 const hotd3::gpu::dev::OverlayImage* debug_image();
 // "Exit to desktop" was chosen.
 bool exit_requested();
+// "Exit to launcher" was chosen.
+bool launcher_requested();
 // Changes are saved to settings.ini (not for runs without settings, e.g. --no-settings).
 void set_saving(bool on);
 // (testing) Open the menu (on its options page) / close it, as the pause key would.

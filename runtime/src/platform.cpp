@@ -6,6 +6,9 @@
 
 #include <cstdio>
 #include <thread>
+#include <cmath>
+#include <atomic>
+#include <mutex>
 #include <vector>
 #include <string>
 #ifndef _WIN32
@@ -223,6 +226,103 @@ bool dwm_timing(long long& vblank_ns, long long& period_ns, unsigned long long& 
     count = info.cRefresh;
     return true;
 }
+
+// The vertical blanks of the monitor a window is on, from the display driver (D3DKMTWaitForVerticalBlankEvent on a
+// thread of its own). The compositor's timing (dwm_timing) is one for the whole desktop: with two monitors at
+// different rates it can be the other one's -- Harry's case screen at 74 Hz beside a 60 Hz monitor, and the
+// game's timer never locked on the screen it was on.
+namespace {
+using KmtHandle = UINT;
+struct KmtOpenFromHdc { HDC hDc; KmtHandle hAdapter; LUID AdapterLuid; UINT VidPnSourceId; };
+struct KmtWaitVblank { KmtHandle hAdapter; KmtHandle hDevice; UINT VidPnSourceId; };
+struct KmtClose { KmtHandle hAdapter; };
+using KmtOpenFn = LONG(APIENTRY*)(KmtOpenFromHdc*);
+using KmtWaitFn = LONG(APIENTRY*)(const KmtWaitVblank*);
+using KmtCloseFn = LONG(APIENTRY*)(const KmtClose*);
+struct VblankWatch {
+    std::mutex m;
+    HMONITOR mon = nullptr;
+    long long last_ns = 0;      // the latest vblank (steady clock)
+    double period_ns = 0;       // smoothed interval
+    unsigned long long count = 0;
+    bool failed = false;
+    std::atomic<unsigned> gen{0};  // bumped to stop the thread for the old monitor
+};
+VblankWatch g_vbw;
+void vblank_thread(HMONITOR mon, unsigned gen) {
+    static const HMODULE gdi = LoadLibraryW(L"gdi32.dll");
+    const auto open = gdi ? reinterpret_cast<KmtOpenFn>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTOpenAdapterFromHdc"))) : nullptr;
+    const auto wait = gdi ? reinterpret_cast<KmtWaitFn>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTWaitForVerticalBlankEvent"))) : nullptr;
+    const auto close = gdi ? reinterpret_cast<KmtCloseFn>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTCloseAdapter"))) : nullptr;
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof mi;
+    KmtOpenFromHdc oa{};
+    bool ok = open && wait && GetMonitorInfoW(mon, &mi);
+    if (ok) {
+        oa.hDc = CreateDCW(nullptr, mi.szDevice, nullptr, nullptr);
+        ok = oa.hDc && open(&oa) >= 0;
+        if (oa.hDc) DeleteDC(oa.hDc);
+    }
+    if (!ok) {
+        std::lock_guard lk(g_vbw.m);
+        if (g_vbw.gen == gen) g_vbw.failed = true;
+        return;
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    const KmtWaitVblank wv{oa.hAdapter, 0, oa.VidPnSourceId};
+    long long prev = 0;
+    while (g_vbw.gen.load() == gen) {
+        if (wait(&wv) < 0) {
+            std::lock_guard lk(g_vbw.m);
+            if (g_vbw.gen == gen) g_vbw.failed = true;
+            break;
+        }
+        const long long t =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        std::lock_guard lk(g_vbw.m);
+        if (g_vbw.gen != gen) break;
+        if (prev) {
+            const double d = double(t - prev);
+            // (A missed or doubled wake-up is left out of the average: within 25% of it only.)
+            if (g_vbw.period_ns <= 0) g_vbw.period_ns = d;
+            else if (std::fabs(d - g_vbw.period_ns) < 0.25 * g_vbw.period_ns) g_vbw.period_ns += (d - g_vbw.period_ns) * 0.02;
+        }
+        prev = t;
+        g_vbw.last_ns = t;
+        ++g_vbw.count;
+    }
+    if (close) {
+        const KmtClose ca{oa.hAdapter};
+        close(&ca);
+    }
+}
+}  // namespace
+
+bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsigned long long& count) {
+    if (!hwnd) return false;
+    HMONITOR mon = MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST);
+    std::lock_guard lk(g_vbw.m);
+    if (mon != g_vbw.mon) {
+        g_vbw.mon = mon;
+        g_vbw.last_ns = 0;
+        g_vbw.period_ns = 0;
+        g_vbw.count = 0;
+        g_vbw.failed = false;
+        const unsigned gen = ++g_vbw.gen;
+        std::thread(vblank_thread, mon, gen).detach();
+        return false;
+    }
+    if (g_vbw.failed || !g_vbw.last_ns || g_vbw.count < 30 || g_vbw.period_ns <= 0) return false;
+    vblank_ns = g_vbw.last_ns;
+    period_ns = (long long)g_vbw.period_ns;
+    count = g_vbw.count;
+    return true;
+}
+void* monitor_of(void* hwnd) { return hwnd ? MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST) : nullptr; }
+bool monitor_timing_failed() {
+    std::lock_guard lk(g_vbw.m);
+    return g_vbw.failed;
+}
 #endif
 
 void init_process() {
@@ -341,6 +441,9 @@ void set_env(const char* name, const char* value) {
 void unset_env(const char* name) {
 #ifdef _WIN32
     _putenv_s(name, "");
+    // (The C runtime's copy is gone, but the process's own environment, which a started program inherits,
+    // kept the name with an empty value: "Exit to launcher" found every setting set by the environment.)
+    SetEnvironmentVariableA(name, nullptr);
 #else
     unsetenv(name);
 #endif

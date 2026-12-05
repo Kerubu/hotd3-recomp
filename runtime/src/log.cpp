@@ -194,6 +194,15 @@ void start(const std::string& dir, const std::string& base) {
             fs::copy_file(log, fs::path(dir) / (base + ".netplay.log"), fs::copy_options::overwrite_existing, ec);
         fs::remove(fs::path(dir) / (base + ".prev.log"), ec);
         fs::rename(log, fs::path(dir) / (base + ".prev.log"), ec);
+        // (Windows: the program that started this one -- the game going back to the launcher after a debug stage, or a
+        // netplay game back to the lobby -- may still have the log open for a moment, and the rename fails. Then
+        // the "w" below emptied it: the game's whole log was lost. Wait for it, up to 3 s, else copy it.)
+        for (int i = 0; ec && i < 30; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            ec.clear();
+            fs::rename(log, fs::path(dir) / (base + ".prev.log"), ec);
+        }
+        if (ec) fs::copy_file(log, fs::path(dir) / (base + ".prev.log"), fs::copy_options::overwrite_existing, ec);
     }
 #ifdef _WIN32
     // Windows: a GUI program without a console; both streams append to the file.

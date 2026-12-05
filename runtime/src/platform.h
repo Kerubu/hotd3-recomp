@@ -67,6 +67,12 @@ void set_thread_priority(Priority p);
 // The desktop compositor's (DWM) timing, read without waiting: the time of its latest refresh
 // (steady clock, ns), its refresh period (ns) and refresh count. False if there is no compositor.
 bool dwm_timing(long long& vblank_ns, long long& period_ns, unsigned long long& count);
+// The vertical blanks of the monitor the window (HWND) is on, from the display driver: false until a few have been
+// seen (the first call for a monitor starts watching it); monitor_timing_failed: the driver can't say.
+bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsigned long long& count);
+bool monitor_timing_failed();
+// The monitor (HMONITOR) a window (HWND) is mostly on.
+void* monitor_of(void* hwnd);
 #endif
 // setenv(name, value, overwrite=1) / unsetenv (Windows: _putenv_s).
 void set_env(const char* name, const char* value);

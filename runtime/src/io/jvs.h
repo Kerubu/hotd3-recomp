@@ -17,6 +17,7 @@ struct GunState {
 struct CabinetState {
     GunState gun[2];
     bool coin[2] = {}, test = false, service = false;
+    bool service2 = false;  // player 2's SERVICE (the JVS switch on player 2's side: individual coin chutes)
 };
 
 // Where gun 0/1 is aimed, in 640x480 screen pixels.
@@ -34,7 +35,7 @@ void set_wide_aim(bool on);  // (the pause menu)
 void set_single_shot_weapon(int p, bool single);
 
 // Scripted input for testing (HOTD3_INPUT_SCRIPT=file). Lines: "<vblank> <action> [args]"
-//   coin1|coin2|start1|start2|test|service|pedal1|change1|trigger1|trigger2|offscreen1 [down|up]  (no arg = 4-frame press)
+//   coin1|coin2|start1|start2|test|service|service2|pedal1|change1|trigger1|trigger2|offscreen1 [down|up]  (no arg = 4-frame press)
 //   aim1|aim2 <x 0..1> <y 0..1>
 // Called once per vblank from the video timing thread.
 void script_tick(uint64_t vblank);
@@ -54,7 +55,7 @@ enum Button { kTrigger, kPedal, kChange, kStart, kCoin };
 // clock; 0 = unknown), for the timing in the log.
 void set_button(int p, Button b, int presses, bool down, long long press_event_ns = 0, long long now_ns = 0);
 std::string timing_report();  // input timing since the last call, for the log
-void set_test_service(bool test, bool service);
+void set_test_service(bool test, bool service, bool service2 = false);
 // TEST went down within the last `seconds` (the game reboots for its test menu after TEST).
 bool test_pressed_within(double seconds);
 bool scripted();  // an input script is running: live input stays off

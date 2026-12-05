@@ -44,6 +44,7 @@
 #include "log.h"
 #include "privacy.h"
 #include "launcher.h"
+#include "gpu/crosshair_image.h"
 #include "netplay.h"
 #include "det.h"
 #include "loader.h"
@@ -215,6 +216,7 @@ int main(int argc, char** argv) {
             platform::set_env("HOTD3_NETPLAY_TEST_LATENCY", settings::get("debug_net_lag").c_str());
             platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
+            platform::set_env("HOTD3_DEBUG_OUTPUTS", settings::get("debug_outputs") == "on" ? "1" : "0");
             if (settings::get("debug_native") == "on") {
                 std::fprintf(stderr, "[debug] native graphics for this run\n");
                 for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{
@@ -258,6 +260,12 @@ int main(int argc, char** argv) {
         platform::set_env("HOTD3_WIDESCREEN", "0");
         platform::set_env("HOTD3_VOLUME", "0");
         platform::set_env("HOTD3_CROSSHAIR", "off");
+        // Out of sight: players saw this run's Test Menu (GUN MARK CHECK) on their first start and took it
+        // for the game itself (issue #3). Its window is hidden; OpenGL reads the picture from the game's own
+        // texture, not the window, and without vsync a hidden window's swaps can't stall (Wayland).
+        platform::set_env("HOTD3_RENDERER", "opengl");
+        platform::set_env("HOTD3_VSYNC", "0");
+        platform::set_env("HOTD3_FULLSCREEN", "0");
         std::error_code ec;
         std::filesystem::create_directories("work/hdd", ec);
         // TEST MENU (cursor on EXIT) -> GUN SETTING -> GUN MARK CHECK, guns aimed apart.
@@ -269,6 +277,7 @@ int main(int argc, char** argv) {
         platform::set_env("HOTD3_INPUT_SCRIPT", "work/hdd/gunmark_script.txt");
     } else if (!no_settings && !headless && !io::scripted() && settings::get("crosshair") != "off" &&
                settings::get("crosshair_style") != "simple" && settings::get("gunmarks_tried") != "1" &&
+               !gpu::crosshair::game_marks() &&  // (read straight from SPR.AFS: no Test Menu run)
                !(std::filesystem::exists("work/hdd/gunmark_p1.tga") && std::filesystem::exists("work/hdd/gunmark_p2.tga"))) {
         settings::set("gunmarks_tried", "1");  // (once: a failed try isn't repeated at every start)
         settings::save();
@@ -353,7 +362,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[main] window %dx%d\n", ww, wh);
         }
         win = SDL_CreateWindow(game::window_title(), ww, wh,
-                               SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL));
+                               SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL) |
+                                   (extract_gunmarks ? SDL_WINDOW_HIDDEN : 0));
         if (vulkan && (!win || !gpu::init(win))) {
             // No usable Vulkan: a Vulkan window can't host GL, so start over with OpenGL
             // (the renderer reads HOTD3_RENDERER too).
@@ -406,7 +416,11 @@ int main(int argc, char** argv) {
     // HOTD3_QUIT_AFTER=S (testing): quit the normal way (as closing the window does) after S seconds.
     const double quit_after = std::getenv("HOTD3_QUIT_AFTER") ? std::atof(std::getenv("HOTD3_QUIT_AFTER")) : 0;
     const Uint64 started = SDL_GetTicks();
+    // HOTD3_TRACE_PRESENT: a main-loop pass over 25 ms is logged with where its time went (frame pacing).
+    static const bool trace_loop = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
     while (running) {
+        const Uint64 loop_t0 = SDL_GetTicksNS();
+        Uint64 t_events = 0, t_menu = 0, t_present = 0, t_dbg = 0, n_events = 0;
         if (quit_after > 0 && double(SDL_GetTicks() - started) >= quit_after * 1000) running = false;
         // HOTD3_TEST_F11_AT=S1,S2,... (testing): toggle fullscreen at those seconds, as F11 would.
         if (static const char* f11 = std::getenv("HOTD3_TEST_F11_AT"); f11) {
@@ -427,6 +441,7 @@ int main(int argc, char** argv) {
                 SDL_Event k{};
                 k.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
                 k.key.key = key;
+                k.key.scancode = SDL_GetScancodeFromKey(key, nullptr);  // bindings match the key's place
                 k.key.down = down;
                 SDL_PushEvent(&k);
             };
@@ -469,7 +484,9 @@ int main(int argc, char** argv) {
             capture();
         }
         SDL_Event e;
+        const Uint64 ev_t0 = SDL_GetTicksNS();
         while (SDL_PollEvent(&e)) {
+            ++n_events;
             if (e.type == SDL_EVENT_QUIT) running = false;
             if (pause_menu::handle_event(win, e)) continue;  // the pause menu (opening it; its input)
             // F11 or Alt+Enter: toggle fullscreen (desktop resolution; picture scaled to fit).
@@ -498,9 +515,28 @@ int main(int argc, char** argv) {
             gpu::to_screen_coords(e);
             io::input::handle_event(e);
         }
+        t_events = SDL_GetTicksNS() - ev_t0;
+        const Uint64 menu_t0 = SDL_GetTicksNS();
         if (!pause::active()) io::input::update();  // (paused: the game gets no input)
         pause_menu::frame(win);
+        t_menu = SDL_GetTicksNS() - menu_t0;
         if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
+        // "Exit to launcher": tidied up as for Exit to desktop, then the launcher again (the same arguments).
+        if (pause_menu::launcher_requested()) {
+            SDL_HideWindow(win);
+            if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
+            settings::forget_applied_env();
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+                platform::unset_env(v);
+            io::input::reset_feedback();
+            audio::apu::shutdown();
+            SDL_SetWindowFullscreen(win, false);
+            SDL_SyncWindow(win);
+            io::outputs::stop();
+            log::end("exit to launcher");
+            platform::relaunch_launcher();
+            std::_Exit(0);
+        }
         // Netplay (lockstep): the session ended (15 s without the other PC: "Timed out"), or the games went apart.
         if (netplay::sync_active()) {
             if (const std::string why = netplay::sync_end_message(); !why.empty()) {
@@ -545,6 +581,7 @@ int main(int argc, char** argv) {
             settings::forget_applied_env();
             for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
+            io::input::reset_feedback();
             audio::apu::shutdown();
             SDL_SetWindowFullscreen(win, false);
             log::end("debug stage selection: chapter cleared");
@@ -576,9 +613,25 @@ int main(int argc, char** argv) {
             }
         }
         // A present blocks for the display refresh (vsync); with no new frame, poll again shortly.
+        const Uint64 pr_t0 = SDL_GetTicksNS();
+        const unsigned long long wakes = gpu::wake_count();
         const bool presented = gpu::present();
+        t_present = SDL_GetTicksNS() - pr_t0;
         pause_menu::debug_frame(win, presented);
-        if (!presented) gpu::wait_for_picture(1);
+        t_dbg = SDL_GetTicksNS() - pr_t0 - t_present;
+        const Uint64 w_t0 = SDL_GetTicksNS();
+        if (!presented) gpu::wait_for_picture(1, wakes);
+        const Uint64 t_wait = SDL_GetTicksNS() - w_t0;  // (idle: not counted as work below)
+        if (trace_loop) {
+            const Uint64 total = SDL_GetTicksNS() - loop_t0;
+            // (Also a pass whose work outside the present took over 8 ms: a fresh tick's pass began 13-16 ms late
+            // dozens of times a minute in Harry's test17 log.)
+            if (total > 25'000'000ull || total - t_present - t_wait > 8'000'000ull)
+                std::fprintf(stderr, "[loop] %.1f s: pass took %.1f ms: events %.1f ms (%llu), input+menu %.1f ms, present %.1f ms, "
+                                     "debug overlay %.1f ms, other %.1f ms\n", log::uptime(), total / 1e6, t_events / 1e6,
+                             (unsigned long long)n_events, t_menu / 1e6, t_present / 1e6, t_dbg / 1e6,
+                             (total - t_events - t_menu - t_present - t_dbg) / 1e6);
+        }
     }
     // Exit without tearing the renderer down: guest threads (the GPU thread included) are
     // detached and keep running until the process ends, so destroying the Vulkan device or
@@ -586,6 +639,7 @@ int main(int argc, char** argv) {
     // SDL audio stream), and fullscreen is left so a changed display mode is restored.
     // (Netplay: the other PC is told at once -- "The other player left" -- rather than timing out.)
     if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
+    io::input::reset_feedback();  // (the DualSense's triggers back to normal)
     audio::apu::shutdown();
     SDL_SetWindowFullscreen(win, false);
     SDL_SyncWindow(win);

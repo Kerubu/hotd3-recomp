@@ -27,6 +27,13 @@ void start();
 void stop();
 void set(Id id, int value);
 void set_paused(bool paused);
+// For the debug overlay: an output's name, current value, when it last changed (SDL ticks, ms; 0 never) and how
+// many times it went from 0 to non-zero.
+const char* name(Id id);
+int value(Id id);
+uint64_t changed_ms(Id id);
+unsigned rises(Id id);
+bool paused();
 // The game's JVS general outputs (first byte: start lamps 0x80 P1, 0x10 P2; the others lamps).
 void jvs_general(const uint8_t* data, size_t n);
 

@@ -2,10 +2,12 @@
 #include "gpu/crosshair_image.h"
 #include "platform.h"
 #include "launcher.h"
+#include "ui/game_art.h"
 #include "game.h"
 #include "log.h"
 #include "privacy.h"
 
+#include <cstring>
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -61,6 +63,12 @@ void tooltip(const char* fmt, ...) {
 }
 
 using namespace ui::theme;
+using game_art::Rgba;
+using game_art::decode_dds;
+using game_art::flip_v;
+using game_art::afs_entry;
+using game_art::zip_pictures;
+using game_art::sight;
 ui::Fonts g_fonts;
 void style(float scale) { ui::apply_style(scale); }
 
@@ -71,6 +79,7 @@ void style(float scale) { ui::apply_style(scale); }
 // two DXT3 pictures, stored upside down). Harry: "I want that to be the background, but a little darker
 // to make it look like an actual UI", and the logo as the launcher's title.
 struct Art {
+    SDL_Texture* gunmark[4][3] = {};  // styles a-d: P1, P2, the reload mark (P1's)
     SDL_Texture* house = nullptr;
     SDL_Texture* heroes = nullptr;
     SDL_Texture* logo = nullptr;
@@ -80,65 +89,6 @@ struct Art {
 };
 Art g_art;
 bool g_compact_rows = false;  // this page leaves out the descriptions under its settings (to fit)
-
-struct Rgba {
-    int w = 0, h = 0;
-    std::vector<uint8_t> px;  // R, G, B, A
-};
-
-void rgb565(uint16_t c, uint8_t out[3]) {
-    out[0] = uint8_t(((c >> 11) & 31) * 255 / 31);
-    out[1] = uint8_t(((c >> 5) & 63) * 255 / 63);
-    out[2] = uint8_t((c & 31) * 255 / 31);
-}
-
-// A DDS file's DXT1 or DXT3 picture as RGBA (other formats: empty).
-Rgba decode_dds(const std::vector<uint8_t>& f) {
-    Rgba img;
-    if (f.size() < 128 || std::memcmp(f.data(), "DDS ", 4)) return img;
-    auto u32at = [&](size_t o) { uint32_t v; std::memcpy(&v, f.data() + o, 4); return v; };
-    const int h = int(u32at(12)), w = int(u32at(16));
-    const bool dxt1 = !std::memcmp(f.data() + 84, "DXT1", 4), dxt3 = !std::memcmp(f.data() + 84, "DXT3", 4);
-    if ((!dxt1 && !dxt3) || w <= 0 || h <= 0 || w > 4096 || h > 4096) return img;
-    const size_t block = dxt1 ? 8 : 16, bw = size_t(w + 3) / 4, bh = size_t(h + 3) / 4;
-    if (f.size() < 128 + bw * bh * block) return img;
-    img.w = w;
-    img.h = h;
-    img.px.assign(size_t(w) * h * 4, 0);
-    for (size_t by = 0; by < bh; ++by)
-        for (size_t bx = 0; bx < bw; ++bx) {
-            const uint8_t* b = f.data() + 128 + (by * bw + bx) * block;
-            const uint8_t* alpha = dxt3 ? b : nullptr;
-            const uint8_t* col = dxt3 ? b + 8 : b;
-            const uint16_t c0 = uint16_t(col[0] | col[1] << 8), c1 = uint16_t(col[2] | col[3] << 8);
-            uint8_t pal[4][4];
-            rgb565(c0, pal[0]);
-            rgb565(c1, pal[1]);
-            pal[0][3] = pal[1][3] = 255;
-            for (int k = 0; k < 3; ++k) {
-                if (c0 > c1 || dxt3) {
-                    pal[2][k] = uint8_t((2 * pal[0][k] + pal[1][k]) / 3);
-                    pal[3][k] = uint8_t((pal[0][k] + 2 * pal[1][k]) / 3);
-                } else {
-                    pal[2][k] = uint8_t((pal[0][k] + pal[1][k]) / 2);
-                    pal[3][k] = 0;
-                }
-            }
-            pal[2][3] = 255;
-            pal[3][3] = (c0 > c1 || dxt3) ? 255 : 0;
-            const uint32_t idx = uint32_t(col[4] | col[5] << 8 | col[6] << 16 | uint32_t(col[7]) << 24);
-            for (int py = 0; py < 4; ++py)
-                for (int px = 0; px < 4; ++px) {
-                    const size_t x = bx * 4 + size_t(px), y = by * 4 + size_t(py);
-                    if (x >= size_t(w) || y >= size_t(h)) continue;
-                    const int i = py * 4 + px;
-                    uint8_t* o = &img.px[(y * size_t(w) + x) * 4];
-                    std::memcpy(o, pal[(idx >> (2 * i)) & 3], 4);
-                    if (alpha) o[3] = uint8_t(((alpha[i / 2] >> (4 * (i & 1))) & 15) * 17);
-                }
-        }
-    return img;
-}
 
 void paste(Rgba& dst, const Rgba& src, int x0, int y0, bool over = false) {
     for (int y = 0; y < src.h; ++y)
@@ -154,12 +104,6 @@ void paste(Rgba& dst, const Rgba& src, int x0, int y0, bool over = false) {
         }
 }
 
-void flip_v(Rgba& im) {
-    for (int y = 0; y < im.h / 2; ++y)
-        std::swap_ranges(im.px.begin() + ptrdiff_t(size_t(y) * im.w * 4), im.px.begin() + ptrdiff_t(size_t(y + 1) * im.w * 4),
-                         im.px.begin() + ptrdiff_t(size_t(im.h - 1 - y) * im.w * 4));
-}
-
 // The smallest rectangle holding every pixel that isn't fully transparent.
 Rgba crop_alpha(const Rgba& im) {
     int x0 = im.w, y0 = im.h, x1 = -1, y1 = -1;
@@ -173,46 +117,6 @@ Rgba crop_alpha(const Rgba& im) {
     out.px.resize(size_t(out.w) * out.h * 4);
     for (int y = 0; y < out.h; ++y)
         std::memcpy(&out.px[size_t(y) * out.w * 4], &im.px[(size_t(y + y0) * im.w + x0) * 4], size_t(out.w) * 4);
-    return out;
-}
-
-// One entry of an AFS archive, by the end of its stored name.
-bool afs_entry(const std::vector<uint8_t>& afs, const char* name_end, std::vector<uint8_t>& out) {
-    if (afs.size() < 16 || std::memcmp(afs.data(), "AFS", 3)) return false;
-    auto u32at = [&](size_t o) { uint32_t v = 0; if (o + 4 <= afs.size()) std::memcpy(&v, afs.data() + o, 4); return v; };
-    const uint32_t n = u32at(4);
-    if (n == 0 || n > 100000 || 8 + 8 * size_t(n) + 8 > afs.size()) return false;
-    const uint32_t names = u32at(8 + 8 * size_t(n));
-    if (!names || names + 48 * size_t(n) > afs.size()) return false;
-    for (uint32_t i = 0; i < n; ++i) {
-        char nm[33] = {};
-        std::memcpy(nm, afs.data() + names + 48 * size_t(i), 32);
-        const size_t len = std::strlen(nm), el = std::strlen(name_end);
-        if (len < el || std::strcmp(nm + len - el, name_end)) continue;
-        const uint32_t off = u32at(8 + 8 * size_t(i)), sz = u32at(12 + 8 * size_t(i));
-        if (size_t(off) + sz > afs.size()) return false;
-        out.assign(afs.begin() + off, afs.begin() + off + sz);
-        return true;
-    }
-    return false;
-}
-
-// The DDS pictures of a zip held in memory, by file name.
-std::map<std::string, Rgba> zip_pictures(const std::vector<uint8_t>& zip) {
-    std::map<std::string, Rgba> out;
-    mz_zip_archive z{};
-    if (!mz_zip_reader_init_mem(&z, zip.data(), zip.size(), 0)) return out;
-    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); ++i) {
-        char name[256];
-        mz_zip_reader_get_filename(&z, i, name, sizeof name);
-        size_t n = 0;
-        void* p = mz_zip_reader_extract_to_heap(&z, i, &n, 0);
-        if (!p) continue;
-        const std::vector<uint8_t> f(static_cast<uint8_t*>(p), static_cast<uint8_t*>(p) + n);
-        mz_free(p);
-        out[name] = decode_dds(f);
-    }
-    mz_zip_reader_end(&z);
     return out;
 }
 
@@ -239,6 +143,29 @@ void load_art(SDL_Renderer* ren) {
         afs.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     }
     std::vector<uint8_t> zip;
+    // The gun marks (Display: Gun mark previews), from the common sprites zip.
+    if (afs_entry(afs, "_au_common.zip", zip) || afs_entry(afs, "_aj_common.zip", zip)) {
+        const auto pics = zip_pictures(zip);
+        for (int st = 0; st < 4; ++st) {
+            const std::string n(1, char('a' + st));
+            Rgba x = sight(pics, n + "1batu");
+            if (!x.w) {  // (one white reload mark for both players: shown in player 1's colour)
+                x = sight(pics, n + "batu");
+                const Rgba m = sight(pics, n + "1");
+                double c[3] = {0, 0, 0}, k = 0;
+                for (size_t i = 0; i + 3 < m.px.size(); i += 4)
+                    if (m.px[i + 3] >= 128) { for (int j = 0; j < 3; ++j) c[j] += m.px[i + size_t(j)]; k += 1; }
+                if (k > 0)
+                    for (size_t i = 0; i + 3 < x.px.size(); i += 4)
+                        for (int j = 0; j < 3; ++j) x.px[i + size_t(j)] = uint8_t(x.px[i + size_t(j)] * (c[j] / k) / 255.0);
+            }
+            g_art.gunmark[st][0] = to_texture(ren, sight(pics, n + "1"));
+            g_art.gunmark[st][1] = to_texture(ren, sight(pics, n + "2"));
+            g_art.gunmark[st][2] = to_texture(ren, x);
+            for (SDL_Texture* t : g_art.gunmark[st])
+                if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);  // (pixel art, shown enlarged)
+        }
+    }
     // The attract demo's loading pictures: rows of 256, 128, 64 and 32 lines, each 512 + 128 wide.
     if (afs_entry(afs, "_au_demoload.zip", zip) || afs_entry(afs, "_aj_demoload.zip", zip)) {
         const auto pics = zip_pictures(zip);
@@ -367,6 +294,11 @@ std::string pretty(const std::string& tok) {
     if (c == std::string::npos) return tok;
     const std::string k = tok.substr(0, c), n = tok.substr(c + 1);
     if (k == "key") return n;
+    if (k == "sc") {  // the key's label on this layout (AZERTY shows "A" for the key a QWERTY "Q" sits on)
+        SDL_Scancode sc = n.size() > 1 && n[0] == '#' ? SDL_Scancode(std::atoi(n.c_str() + 1)) : SDL_GetScancodeFromName(n.c_str());
+        const char* label = SDL_GetKeyName(SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false));
+        return label && *label ? std::string(label) : n;
+    }
     if (k == "mouse") return "Mouse " + n;
     if (k == "pad") return "Pad " + n;
     if (k == "joy") return "Gun button " + n;
@@ -389,7 +321,14 @@ std::string key_of(int p, const char* what) { return "p" + std::to_string(p + 1)
 // An input event while capturing -> the binding text (empty: not a bindable input).
 std::string captured(const SDL_Event& e) {
     switch (e.type) {
-        case SDL_EVENT_KEY_DOWN: return std::string("key:") + SDL_GetKeyName(e.key.key);
+        case SDL_EVENT_KEY_DOWN: {
+            // Saved by the key's place, so it works whatever the layout (AZERTY: issue #4). A name with a
+            // comma or colon would break the binding list, so those keys are saved by number.
+            const char* n = SDL_GetScancodeName(e.key.scancode);
+            if (e.key.scancode == SDL_SCANCODE_UNKNOWN) return "";
+            if (!n || !*n || std::strpbrk(n, ",:")) return "sc:#" + std::to_string(int(e.key.scancode));
+            return std::string("sc:") + n;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             switch (e.button.button) {
                 case SDL_BUTTON_LEFT: return "mouse:left";
@@ -412,7 +351,7 @@ std::string captured(const SDL_Event& e) {
 }
 
 // Capture targets with player 2: the cabinet buttons (Controls page) and 3, the fast-forward key (Cheats).
-const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c == 2 ? "pause" : "fast_forward"; }
+const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c == 2 ? "pause" : c == 4 ? "service2" : "fast_forward"; }
 
 // One player's controls (aim device, gamepad, button bindings), saved as that player's settings.
 // (Also the Netplay lobby's "Your controls": Player 1's, whichever side this PC plays.)
@@ -593,12 +532,14 @@ void controls_page(float label_w) {
     // Cabinet buttons
     ImGui::Spacing();
     ImGui::SeparatorText("Cabinet");
-    for (int c = 0; c < 3; ++c) {
+    for (const int c : {0, 1, 4, 2}) {  // (4: player 2's SERVICE, added after fast-forward took 3)
         const char* k = cabinet_key(c);
         ImGui::PushID(k);
         const bool cap = g_cap.player == 2 && g_cap.action == c;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service" : "Pause menu");
+        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service (P1)" : c == 4 ? "Service (P2)" : "Pause menu");
+        if (c == 4 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip("Player 2's SERVICE button: a credit on player 2's side with Individual coin chutes.");
         ImGui::SameLine(label_w);
         const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
         const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
@@ -610,7 +551,7 @@ void controls_page(float label_w) {
         ImGui::SameLine();
         if (ImGui::Button("+", ImVec2(bw, 0))) g_cap = {2, c, true, SDL_GetTicks()};
         ImGui::SameLine();
-        if (c < 2) {
+        if (c != 2) {
             if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k, "");
         } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (Esc can't be captured: it cancels)
             for (const auto& o : settings::options())
@@ -620,7 +561,7 @@ void controls_page(float label_w) {
     }
     ImGui::Spacing();
     ImGui::TextWrapped("Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen "
-                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1: test / service. Pause menu: "
+                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1 / F3: test / service P1 / service P2. Pause menu: "
                        "Esc or the gamepad's guide button by default (any gamepad).");
 #ifdef _WIN32
     ImGui::TextWrapped("Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each "
@@ -641,6 +582,47 @@ std::mutex g_pick_m;
 std::string g_picked[6];  // set by the file dialog callbacks (any thread): zip, chd, install folder, crosshair P1/P2, net boot .bin
 
 void SDLCALL on_pick(void* which, const char* const* list, int);
+
+// Display: the game's four gun marks as pictures under the Gun mark setting (player 1, player 2, the
+// reload mark), each a button that picks it. Harry: "the option to change crosshair ... including an
+// image preview". Nothing shown until the game is installed (the pictures come from its files).
+void gunmark_previews(float label_w) {
+    if (!g_art.gunmark[2][0]) return;
+    const std::string cur = settings::get("gunmark_style");
+    const bool locked = settings::overridden("gunmark_style");
+    const bool custom = !settings::get("crosshair_image_p1").empty() && !settings::get("crosshair_image_p2").empty();
+    static const char* kNames[4] = {"Wheel", "Star", "Ring", "Brackets"};
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float avail = ImGui::GetContentRegionAvail().x - label_w;
+    const float cell = std::max(60.0f, (avail - 3 * st.ItemSpacing.x) / 4);
+    const float img = std::min(48.0f, (cell - 2 * st.FramePadding.x - 2 * 2.0f) / 3);  // three pictures a button
+    ImGui::BeginDisabled(locked || custom);
+    for (int s = 0; s < 4; ++s) {
+        ImGui::PushID(s);
+        if (s) ImGui::SameLine();
+        else ImGui::SetCursorPosX(label_w);
+        const bool sel = cur == std::string(1, char('a' + s));
+        ImGui::BeginGroup();
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const ImVec2 size(cell, img + 2 * st.FramePadding.y + ImGui::GetTextLineHeightWithSpacing());
+        if (ImGui::Selectable("##gm", sel, 0, size)) settings::set("gunmark_style", std::string(1, char('a' + s)));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+            tooltip(custom ? "A custom crosshair image is set for both players: it's used in place of the gun marks."
+                           : "%s: player 1, player 2, and the reload mark.", kNames[s]);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float x0 = p0.x + (cell - 3 * img - 2 * 2.0f) / 2;
+        for (int k = 0; k < 3; ++k)
+            if (SDL_Texture* t = g_art.gunmark[s][k])
+                dl->AddImage(ImTextureID(intptr_t(t)), ImVec2(x0 + k * (img + 2.0f), p0.y + st.FramePadding.y),
+                             ImVec2(x0 + k * (img + 2.0f) + img, p0.y + st.FramePadding.y + img));
+        const ImVec2 ts = ImGui::CalcTextSize(kNames[s]);
+        dl->AddText(ImVec2(p0.x + (cell - ts.x) / 2, p0.y + st.FramePadding.y + img + 2.0f),
+                    ImGui::GetColorU32(sel ? ImGuiCol_Text : ImGuiCol_TextDisabled), kNames[s]);
+        ImGui::EndGroup();
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+}
 
 // The crosshair image rows of the Display section (a file per player; empty: the built-in crosshair).
 void crosshair_image_rows(SDL_Window* win, float label_w) {
@@ -1436,7 +1418,7 @@ bool run() {
                             // (From the aim row, the gamepad aims too -- with the stick the player had, or the right one.)
                             if (!g_detect.pad_only) {
                                 const std::string a = settings::get(key_of(g_detect.player, "aim").c_str());
-                                if (a != "pad" && a != "pad_left") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                                if (a != "pad" && a != "pad_left" && a != "pad_abs" && a != "pad_left_abs") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
                             }
                             settings::set(key_of(g_detect.player, "pad").c_str(), std::to_string(i + 1));
                         }
@@ -1752,6 +1734,7 @@ bool run() {
             }
             if (ImGui::GetCursorScreenPos().y < row_bottom) ImGui::SetCursorScreenPos(ImVec2(row0.x, row_bottom));
             if (!std::strcmp(o.key, "crosshair_size")) crosshair_image_rows(win, label_w);
+            if (!std::strcmp(o.key, "gunmark_style")) gunmark_previews(label_w);
             if (!std::strcmp(o.key, "shader_cache") && cur == "0") {
                 ImGui::SetCursorPosX(label_w);
                 ImGui::PushTextWrapPos(0.0f);
