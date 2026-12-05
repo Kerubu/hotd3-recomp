@@ -742,12 +742,25 @@ struct Ds5Effects {
     Uint8 right_trigger[11], left_trigger[11];
     Uint8 unknown1[6], led_flags, unknown2[2], led_anim, led_brightness, pad_lights, led_r, led_g, led_b;
 };
-// Effects (the controller's own modes): 0x05 off; 0x01 continuous resistance (from, force); 0x02 resistance in a
-// section of the pull (from, to, force), which gives way past its end -- a trigger's break.
+// Effects (the controller's own modes): 0x05 off; 0x21 resistance per tenth of the pull, strength 1-8 each (0: free).
+void zone_feedback(const int (&strength)[10], Uint8* out) {
+    uint32_t force = 0, active = 0;
+    for (int i = 0; i < 10; ++i)
+        if (strength[i] > 0) {
+            force |= uint32_t((strength[i] - 1) & 7) << (3 * i);
+            active |= 1u << i;
+        }
+    out[0] = 0x21;
+    out[1] = Uint8(active), out[2] = Uint8(active >> 8);
+    out[3] = Uint8(force), out[4] = Uint8(force >> 8), out[5] = Uint8(force >> 16), out[6] = Uint8(force >> 24);
+}
+// The game takes a trigger as pressed past 49% of its pull (held(): axis > 16000). Gun trigger: a little stiff from
+// 30%, stiff from 40%, free again from 50% -- it breaks away as the shot registers (Harry's spec; the controller's
+// zones are tenths, so "6% before" is the 40-50% tenth). Pump: an even, lighter resistance from 10% on.
 void trigger_effect(const std::string& kind, Uint8* out) {
     std::memset(out, 0, 11);
-    if (kind == "fire") out[0] = 0x02, out[1] = 0x50, out[2] = 0xA0, out[3] = 0xFF;      // a firm break, then free
-    else if (kind == "pump") out[0] = 0x01, out[1] = 0x20, out[2] = 0xB4;               // heavy all the way, like a pump
+    if (kind == "fire") zone_feedback({0, 0, 0, 2, 8, 0, 0, 0, 0, 0}, out);
+    else if (kind == "pump") zone_feedback({0, 3, 3, 3, 3, 3, 3, 3, 3, 3}, out);
     else out[0] = 0x05;
 }
 void set_triggers(SDL_Gamepad* g, bool normal) {
