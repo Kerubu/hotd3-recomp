@@ -765,7 +765,9 @@ constexpr int kTriggerPress = 125;                  // 49% of 255
 // Harry. Pressing through the stiff part takes it as fired at once.)
 constexpr int kBiteEnd = kTriggerPress - 8;         // 3% before
 constexpr int kBiteFrom = kBiteEnd - 26;            // 10% before that
-constexpr int kRearmBelow = kTriggerPress - 26;     // 10% before (2% and 6% re-armed too close: Harry)
+// Re-armed on the way back up: at 56% of the pull (6% past the press point: Harry) once pulled deeper than that,
+// else when let back up above the stiff part.
+constexpr int kRearmDeep = kTriggerPress + 18;      // 56%
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
     if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
@@ -775,6 +777,7 @@ void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
 struct PadTriggers {
     SDL_JoystickID id;
     bool fired[2];  // right, left: pulled past the press point, not yet let back up to re-arm
+    bool deep[2];   // and since then pulled past the re-arm point
     int sent;       // the fired bits last sent (-1: none yet)
 };
 std::vector<PadTriggers> g_trigger_state;
@@ -793,7 +796,7 @@ void update_triggers(const bool (&shot)[2]) {
         const SDL_JoystickID id = SDL_GetGamepadID(g);
         auto it = std::find_if(g_trigger_state.begin(), g_trigger_state.end(), [&](const PadTriggers& t) { return t.id == id; });
         if (it == g_trigger_state.end()) {
-            g_trigger_state.push_back({id, {false, false}, -1});
+            g_trigger_state.push_back({id, {false, false}, {false, false}, -1});
             it = g_trigger_state.end() - 1;
         }
         // Only while the player this pad belongs to has a crosshair on screen without the X mark (Harry): normal
@@ -806,10 +809,15 @@ void update_triggers(const bool (&shot)[2]) {
         const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_LEFT_TRIGGER};
         for (int t = 0; t < 2; ++t) {
             const int pos = std::clamp(int(SDL_GetGamepadAxis(g, ax[t])) * 255 / 32767, 0, 255);
-            if (!fire[t]) it->fired[t] = false;
-            // (Fired: pulled through the stiff part, or the game took a shot from this player -- whichever comes first.)
-            else if (!it->fired[t] && (pos > kBiteEnd || (owner >= 0 && shot[owner] && pos > kBiteFrom))) it->fired[t] = true;
-            else if (it->fired[t] && pos < kRearmBelow) it->fired[t] = false;
+            if (!fire[t]) {
+                it->fired[t] = false;
+            } else if (!it->fired[t]) {
+                // (Fired: pulled through the stiff part, or the game took a shot from this player -- whichever is first.)
+                if (pos > kBiteEnd || (owner >= 0 && shot[owner] && pos > kBiteFrom)) it->fired[t] = true, it->deep[t] = false;
+            } else {
+                if (pos > kRearmDeep) it->deep[t] = true;
+                if ((it->deep[t] && pos < kRearmDeep) || pos < kBiteFrom) it->fired[t] = false;
+            }
         }
         const int bits = live ? int(it->fired[0]) | int(it->fired[1]) << 1 : 4;
         if (bits != it->sent) {
