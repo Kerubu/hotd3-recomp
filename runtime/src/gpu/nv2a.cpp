@@ -547,6 +547,10 @@ std::atomic<int> g_vs_per_vblank{1};    // display refreshes per guest vblank wh
 // Like the CRTC, the picture shown during a refresh is latched at vblank: the
 // window presents the buffer that was being scanned out at the last guest vblank.
 std::atomic<u64> g_display_seq{0};
+// Every flip the game's vblank handler makes (NV_PCRTC_START written with a new buffer), in order: the presenter
+// shows them one per tick (present: the jitter buffer). Guarded by g.m.
+std::array<u32, 8> g_flip_ring{};
+u64 g_flip_n = 0;
 std::atomic<s64> g_tick_ns{0};  // when the latest vblank tick happened (steady clock, ns): the presenter's pace
 u32 g_display_start = 0;             // under g.m
 
@@ -821,7 +825,9 @@ void reg_write_locked(void*, u32 addr, u32 v, unsigned size) {
             break;
         case PCRTC + 0x100: g.pcrtc_intr &= ~v; update_irq(); break;
         case PCRTC + 0x140: g.pcrtc_intr_en = v; update_irq(); break;
-        case PCRTC + 0x800: g.pcrtc_start = v; pgraph::glb::note_scanout(v); wake_presenter(); break;
+        case PCRTC + 0x800:
+            if (v != g.pcrtc_start) g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
+            g.pcrtc_start = v; pgraph::glb::note_scanout(v); wake_presenter(); break;
         case PFB + 0x410: g.regs[r] = v & ~0x10000u; break;  // WBC: write-back cache flush completes at once
         case USER + 0x40: g.dma_put = v; g.cv.notify_all(); break;
         case USER + 0x44: g.dma_get = v; break;
@@ -1583,23 +1589,61 @@ bool present() {
     // (Not while fast-forwarding: the next tick came before the due time every frame, so the sleep below gave up
     // on each picture and the display stood still while Tab was held.)
     const bool steady = (!g_vs_k || g_fresh_only) && !pause::active() && !fast_ticks;
-    const auto due = tick_at + std::chrono::microseconds(s64(std::clamp(flip_late_ms + 0.5, 0.5, 15.0) * 1000.0));
-    bool fresh = seq != shown_seq && (flipped || now >= due);
-    if (fresh && steady && now < due) {
-        // (Up to 15 ms, not 8: on Harry's PC the flips come 9-12 ms after the tick at any resolution scale, so with
-        // an 8 ms cap every picture went up as its flip came -- unsteady, 8-41 ms apart in the minute line.)
-        platform::sleep_until(due);  // (the same moment after every tick)
+    // Steady presents (each new picture once): a jitter buffer. The game's vblank handler flips 9-12 ms after the
+    // tick on Harry's PC, and now and then so late that the next flip comes in the same tick: presenting the buffer
+    // on screen at a set time after the tick lost one of the two (27-29 skipped a minute, pictures 8-50 ms apart),
+    // whatever the time. So each flip is queued as it comes, and every tick shows the oldest one not yet shown,
+    // 1 ms after the tick: about one frame later than the flip, the same every frame. (Each flipped picture is the
+    // renderer's own copy, kept in one of its four slots, so a frame of waiting doesn't let the game draw over it.)
+    // A tick with nothing queued (a scene drawn into one buffer without flips) shows the buffer on screen 4 ms
+    // after the tick. A backlog of two that lasts half a second drops one, to keep the delay at one frame.
+    static u64 flips_taken = 0;
+    static int backlog_ticks = 0;
+    auto queued = [&](u32& pic) -> u64 {
+        std::lock_guard lk(g.m);
+        if (g_flip_n - flips_taken > 3) flips_taken = g_flip_n - 2;
+        const u64 n = g_flip_n - flips_taken;
+        if (n) pic = g_flip_ring[flips_taken % g_flip_ring.size()] & (mem::kRamSize - 1);
+        return n;
+    };
+    u32 pic = start_now;
+    bool fresh;
+    if (steady) {
+        u32 q = 0;
+        u64 pending = queued(q);
+        auto due = tick_at + std::chrono::microseconds(pending ? 1000 : 4000);
+        fresh = seq != shown_seq;
+        if (fresh && now < due) {
+            platform::sleep_until(due);
+            if (g_display_seq.load(std::memory_order_acquire) != seq) return false;  // (a tick came meanwhile: next pass)
+            pending = queued(q);
+            if (!pending) {
+                due = tick_at + std::chrono::microseconds(4000);
+                platform::sleep_until(due);
+                if (g_display_seq.load(std::memory_order_acquire) != seq) return false;
+                pending = queued(q);
+            }
+            now = Clock::now();
+        }
+        if (fresh) {
+            if (pending) {
+                pic = q;
+                backlog_ticks = pending >= 2 ? backlog_ticks + 1 : 0;
+                std::lock_guard lk(g.m);
+                ++flips_taken;
+                if (backlog_ticks >= 30 && g_flip_n - flips_taken >= 2) ++flips_taken, backlog_ticks = 0;  // (drop one)
+            } else {
+                std::lock_guard lk(g.m);
+                pic = g.pcrtc_start & (mem::kRamSize - 1);
+            }
+        }
+    } else {
+        const auto due = tick_at + std::chrono::microseconds(s64(std::clamp(flip_late_ms + 0.5, 0.5, 15.0) * 1000.0));
+        fresh = seq != shown_seq && (flipped || now >= due);
         {
             std::lock_guard lk(g.m);
-            start_now = g.pcrtc_start & (mem::kRamSize - 1);  // (the newest buffer by then)
+            flips_taken = g_flip_n;  // (the queue starts empty when steady presents come back)
         }
-        if (g_display_seq.load(std::memory_order_acquire) != seq) {  // (a tick came meanwhile: next pass)
-            if (std::getenv("HOTD3_TRACE_PRESENT"))
-                std::fprintf(stderr, "[present] a tick came during the wait (due %.1f ms after its tick)\n",
-                             std::chrono::duration<double, std::milli>(due - tick_at).count());
-            return false;
-        }
-        now = Clock::now();
     }
     if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
@@ -1656,8 +1700,8 @@ bool present() {
     }
     if (fresh) {
         shown_seq = seq;
-        shown_start = start_now;
-        select_picture(start_now);
+        shown_start = pic;
+        select_picture(pic);
         ++uploads;
     }
     const auto t_pr = Clock::now();
