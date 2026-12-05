@@ -765,7 +765,7 @@ constexpr int kTriggerPress = 125;                  // 49% of 255
 // Harry. Pressing through the stiff part takes it as fired at once.)
 constexpr int kBiteEnd = kTriggerPress - 8;         // 3% before
 constexpr int kBiteFrom = kBiteEnd - 26;            // 10% before that
-constexpr int kRearmBelow = kTriggerPress - 5;      // 2% before (6% re-armed too far up: Harry)
+constexpr int kRearmBelow = kTriggerPress - 26;     // 10% before (2% and 6% re-armed too close: Harry)
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
     if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
@@ -786,7 +786,7 @@ void set_triggers(SDL_Gamepad* g, bool normal, bool right_fired = false, bool le
     SDL_SendGamepadEffect(g, &e, sizeof e);
 }
 // Each update: a DualSense's gun triggers follow their pull (break away at the press, re-arm when let back up).
-void update_triggers() {
+void update_triggers(const bool (&shot)[2]) {
     static const std::string right = settings::get("ds_right_trigger"), left = settings::get("ds_left_trigger");
     for (SDL_Gamepad* g : g_pads) {
         if (SDL_GetGamepadType(g) != SDL_GAMEPAD_TYPE_PS5) continue;
@@ -807,7 +807,8 @@ void update_triggers() {
         for (int t = 0; t < 2; ++t) {
             const int pos = std::clamp(int(SDL_GetGamepadAxis(g, ax[t])) * 255 / 32767, 0, 255);
             if (!fire[t]) it->fired[t] = false;
-            else if (!it->fired[t] && pos > kBiteEnd) it->fired[t] = true;
+            // (Fired: pulled through the stiff part, or the game took a shot from this player -- whichever comes first.)
+            else if (!it->fired[t] && (pos > kBiteEnd || (owner >= 0 && shot[owner] && pos > kBiteFrom))) it->fired[t] = true;
             else if (it->fired[t] && pos < kRearmBelow) it->fired[t] = false;
         }
         const int bits = live ? int(it->fired[0]) | int(it->fired[1]) << 1 : 4;
@@ -1091,8 +1092,10 @@ void update() {
         static const bool rumble = settings::get("pad_rumble") != "off";
         static Uint64 hit_until[2] = {};
         const Uint64 ms = SDL_GetTicks();
+        bool shot_now[2] = {};
         for (int i = 0; i < 2; ++i) {
             const int shots = g_fb_shot[i].exchange(0), hits = g_fb_hit[i].exchange(0);
+            shot_now[i] = shots > 0;
             SDL_Gamepad* g = player_pad(g_p[i]);
             if (!g || !rumble) continue;
             if (hits) {
@@ -1102,7 +1105,7 @@ void update() {
                 SDL_RumbleGamepad(g, 0x3000, 0xE000, 70);  // a short click
             }
         }
-        update_triggers();
+        update_triggers(shot_now);
     }
     // Presses on raw devices (counted by their reader threads), taken once per device.
     int raw_presses[2][16] = {};
