@@ -33,6 +33,8 @@ bool sharp(int player);
 // How far player p's image is drawn from the aim point, in its own pixels (the reload picture: onto
 // the gun mark's ring).
 void offset(int player, float& ox, float& oy);
+// Whether the game's gun marks can be read from its sprite archive (work/fs/FS/SPR.AFS).
+bool game_marks();
 // Whether `path` is an image this can read, and its size (the launcher shows it).
 bool probe(const char* path, int& w, int& h);
 

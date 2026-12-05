@@ -44,6 +44,7 @@
 #include "log.h"
 #include "privacy.h"
 #include "launcher.h"
+#include "gpu/crosshair_image.h"
 #include "netplay.h"
 #include "det.h"
 #include "loader.h"
@@ -275,6 +276,7 @@ int main(int argc, char** argv) {
         platform::set_env("HOTD3_INPUT_SCRIPT", "work/hdd/gunmark_script.txt");
     } else if (!no_settings && !headless && !io::scripted() && settings::get("crosshair") != "off" &&
                settings::get("crosshair_style") != "simple" && settings::get("gunmarks_tried") != "1" &&
+               !gpu::crosshair::game_marks() &&  // (read straight from SPR.AFS: no Test Menu run)
                !(std::filesystem::exists("work/hdd/gunmark_p1.tga") && std::filesystem::exists("work/hdd/gunmark_p2.tga"))) {
         settings::set("gunmarks_tried", "1");  // (once: a failed try isn't repeated at every start)
         settings::save();
