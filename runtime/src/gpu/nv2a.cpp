@@ -1908,10 +1908,12 @@ bool crosshair_wanted(int p) {
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     const bool choice = menus && pgraph::glb::choice_screen();
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
-    if (pgraph::glb::cutscene_hides_crosshair(p)) return false;
-    // (Not brought back for RESCUE! and the DANGER box after it: the game hides the player's shells from HOLD
-    // YOUR FIRE! on, and the crosshair goes with them until play resumes -- Harry: it "reappears when it says
-    // RESCUE! when it shouldn't".)
+    // RESCUE! and the DANGER box after it: the player who is being rescued (the game hid their shells at HOLD
+    // YOUR FIRE!) gets no crosshair until play resumes; the other player, shells still up, keeps theirs, shown
+    // as the X mark (hooks.cpp) -- Harry: "it should show the X crosshair mark if you arent the one needing
+    // rescuing". (The popup can count as a cutscene: not hidden for that while their shells are up.)
+    const bool rescue_x = pgraph::glb::rescue_shown() && pgraph::glb::shells_shown(p);
+    if (pgraph::glb::cutscene_hides_crosshair(p) && !rescue_x) return false;
     return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
 }
 
