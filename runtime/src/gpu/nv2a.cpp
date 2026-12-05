@@ -1612,6 +1612,10 @@ bool present() {
         u32 q = 0;
         u64 pending = queued(q);
         auto due = tick_at + std::chrono::microseconds(pending ? 1000 : 4000);
+        // (And never sooner than 12 ms after the last new picture: a tick seen late put two presents 1 ms apart
+        // now and then -- "new pictures every 1.2-33 ms" in Harry's test9 log.)
+        static Clock::time_point last_fresh_present{};
+        if (last_fresh_present.time_since_epoch().count()) due = std::max(due, last_fresh_present + std::chrono::milliseconds(12));
         fresh = seq != shown_seq;
         if (fresh && now < due) {
             platform::sleep_until(due);
@@ -1625,6 +1629,7 @@ bool present() {
             }
             now = Clock::now();
         }
+        if (fresh) last_fresh_present = now;
         if (fresh) {
             if (pending) {
                 pic = q;

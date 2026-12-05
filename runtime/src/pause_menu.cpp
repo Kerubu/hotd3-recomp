@@ -395,23 +395,32 @@ void debug_frame(SDL_Window* win, bool presented) {
     static const bool fps_on = std::getenv("HOTD3_DEBUG_FPS") && !std::strcmp(std::getenv("HOTD3_DEBUG_FPS"), "1");
     static const bool guns_on = std::getenv("HOTD3_DEBUG_GUNS") && !std::strcmp(std::getenv("HOTD3_DEBUG_GUNS"), "1");
     if (!fps_on && !guns_on) return;
-    // Frames per second and the longest frame, over the last half second.
-    static Uint64 window_start = 0, last_present = 0;
-    static int frames = 0;
+    // Frames per second and the longest frame, over about the last half second: the intervals between the presents
+    // in it, first to last. (It used to count presents in a window that closed at the first check past 500 ms: 30
+    // or 31 presents in 500-517 ms, so a perfectly steady 60 read anywhere from 58 to 62 -- Harry's "still goes
+    // under 60fps and above sometimes".)
+    static Uint64 first_present = 0, last_present = 0;
+    static int intervals = 0;
     static double fps = 0, worst_ms = 0, cur_worst = 0;
     const Uint64 now = SDL_GetTicksNS();
-    if (!window_start) window_start = now;
     if (presented) {
-        ++frames;
-        if (last_present) cur_worst = std::max(cur_worst, double(now - last_present) / 1e6);
+        if (last_present) {
+            cur_worst = std::max(cur_worst, double(now - last_present) / 1e6);
+            ++intervals;
+        }
+        if (!first_present) first_present = now;
         last_present = now;
-    }
-    if (now - window_start >= 500000000ull) {
-        fps = frames * 1e9 / double(now - window_start);
-        worst_ms = cur_worst;
-        frames = 0;
-        cur_worst = 0;
-        window_start = now;
+        if (now - first_present >= 500000000ull && intervals > 0) {
+            fps = intervals * 1e9 / double(now - first_present);
+            worst_ms = cur_worst;
+            cur_worst = 0;
+            intervals = 0;
+            first_present = now;
+        }
+    } else if (last_present && now - last_present > 1000000000ull) {
+        fps = 0;  // (nothing presented for a second)
+        first_present = 0;
+        intervals = 0;
     }
     std::vector<std::string> lines;
     char buf[160];
