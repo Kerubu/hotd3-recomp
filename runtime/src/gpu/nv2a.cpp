@@ -547,6 +547,7 @@ std::atomic<int> g_vs_per_vblank{1};    // display refreshes per guest vblank wh
 // Like the CRTC, the picture shown during a refresh is latched at vblank: the
 // window presents the buffer that was being scanned out at the last guest vblank.
 std::atomic<u64> g_display_seq{0};
+std::atomic<s64> g_tick_ns{0};  // when the latest vblank tick happened (steady clock, ns): the presenter's pace
 u32 g_display_start = 0;             // under g.m
 
 s64 to_ns(Clock::time_point t) { return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count(); }
@@ -669,6 +670,7 @@ void vblank_tick() {
         std::lock_guard lk(g.m);
         ++g.frames;
         g_display_start = g.pcrtc_start;
+        g_tick_ns.store(to_ns(Clock::now()), std::memory_order_relaxed);
         g_display_seq.fetch_add(1, std::memory_order_release);
         {
             // HOTD3_TRACE_HITCH: the picture changed this vblank if the game switched
@@ -1527,7 +1529,7 @@ bool present() {
 #endif
     static u64 shown_seq = 0;
     static Clock::time_point last_present{}, last_mode_check{};
-    const auto now = Clock::now();
+    auto now = Clock::now();
     if (now - last_mode_check > std::chrono::seconds(1)) {
         last_mode_check = now;
         update_display_mode();
@@ -1551,11 +1553,41 @@ bool present() {
     // raced it: sometimes the new buffer, sometimes the old one, a doubled frame then a skipped one -- worse
     // stutter on Harry's G-Sync display, where each present is a refresh. So once per tick: present when the
     // handler flips, or (a scene drawn into one buffer, no flip) 4 ms after the tick.
+    // Presenting the moment the handler flipped made each picture's time on screen follow when the game's
+    // thread got round to it: on a G-Sync / FreeSync display, where every present is a refresh, the rate
+    // wobbled 58-62 (Harry's monitor's own counter). So where each new picture is presented once (modes 1
+    // and 2, or no vsync lock), it goes up a fixed time after its tick: long enough for the handler's flip
+    // almost always to be in (learned from how late the flips come, 0.5-8 ms), the same every frame, so the
+    // presents keep the timer's steady 16.67 ms. A flip later than that still goes up as soon as it comes.
     static u64 seq_seen = 0;
-    static Clock::time_point seq_seen_at{};
-    if (seq != seq_seen) { seq_seen = seq; seq_seen_at = now; }
-    const bool fresh = seq != shown_seq && (start_now != shown_start || now - seq_seen_at >= std::chrono::milliseconds(4));
+    static Clock::time_point tick_at{};
+    static double flip_late_ms = 2.0;  // how late after its tick the flip comes (a high estimate)
+    static bool flip_noted = true;
+    if (seq != seq_seen) {
+        seq_seen = seq;
+        const s64 t = g_tick_ns.load(std::memory_order_relaxed);
+        tick_at = t ? Clock::time_point(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(t))) : now;
+        flip_noted = false;
+    }
+    const bool flipped = start_now != shown_start;
+    if (flipped && !flip_noted) {  // (each frame's flip once: rises fast, falls slowly -- near the latest lately; one late outlier moves it a quarter)
+        flip_noted = true;
+        const double late = std::chrono::duration<double, std::milli>(now - tick_at).count();
+        if (late >= 0 && late < 16.0) flip_late_ms += (late - flip_late_ms) * (late > flip_late_ms ? 0.25 : 0.005);
+    }
     choose_pacing();
+    const bool steady = (!g_vs_k || g_fresh_only) && !pause::active();
+    const auto due = tick_at + std::chrono::microseconds(s64(std::clamp(flip_late_ms + 0.5, 0.5, 8.0) * 1000.0));
+    bool fresh = seq != shown_seq && (flipped || now >= due);
+    if (fresh && steady && now < due) {
+        platform::sleep_until(due);  // (under 8 ms: the same moment after every tick)
+        {
+            std::lock_guard lk(g.m);
+            start_now = g.pcrtc_start & (mem::kRamSize - 1);  // (the newest buffer by then)
+        }
+        if (g_display_seq.load(std::memory_order_acquire) != seq) return false;  // (a tick came meanwhile: next pass)
+        now = Clock::now();
+    }
     if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
     static u64 uploads = 0, skipped = 0;
@@ -1576,6 +1608,16 @@ bool present() {
     // longest present work (picture upload + draw, before the swap) show where the time went.
     static u64 m_missed = 0;
     static double m_worst_work = 0, m_worst_gap = 0;
+    // Steadiness of new pictures' presents (what a variable-refresh display shows as its rate).
+    static double m_int_min = 1e9, m_int_max = 0;
+    {
+        static Clock::time_point last_fresh{};
+        if (fresh && last_fresh.time_since_epoch().count()) {
+            const double d = std::chrono::duration<double, std::milli>(now - last_fresh).count();
+            if (d < 50.0) { m_int_min = std::min(m_int_min, d); m_int_max = std::max(m_int_max, d); }
+        }
+        if (fresh) last_fresh = now;
+    }
     {
         static u64 m_presents = 0, m_new = 0, m_skipped = 0;
         static auto m_t0 = now;
@@ -1586,10 +1628,14 @@ bool present() {
         }
         if (now - m_t0 > std::chrono::seconds(60)) {
             std::fprintf(stderr, "[present] last minute: %llu presents, %llu new pictures, %llu skipped; %.2f Hz display, %s%s; "
-                                 "missed refreshes %llu, longest present work %.1f ms, longest gap between presents %.1f ms\n",
+                                 "missed refreshes %llu, longest present work %.1f ms, longest gap between presents %.1f ms; "
+                                 "new pictures every %.2f-%.2f ms (flip %.1f ms after the tick)\n",
                          (unsigned long long)m_presents, (unsigned long long)m_new, (unsigned long long)m_skipped, g_refresh,
                          g_vs_locked ? "phase-locked" : "free timer", g_present_blocks ? ", vsync" : "",
-                         (unsigned long long)m_missed, m_worst_work, m_worst_gap);
+                         (unsigned long long)m_missed, m_worst_work, m_worst_gap, m_int_min < 1e9 ? m_int_min : 0.0, m_int_max,
+                         flip_late_ms);
+            m_int_min = 1e9;
+            m_int_max = 0;
             m_presents = m_new = m_skipped = m_missed = 0;
             m_worst_work = m_worst_gap = 0;
             m_t0 = now;
