@@ -7,14 +7,13 @@
 //
 // Everything that reads or writes fixed guest addresses depends on the exact executable
 // these were found in (game.h: kXbeSha1). Known so far: the players' lives and shells
-// (cheats, crosshair). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
+// (cheats, crosshair, recoil outputs). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
 // below (cheats, recoil/lamp outputs, free play, widescreen aim and culling) are kept in
 // docs/vc3-hooks-reference.cpp as a guide to what to look for: the same engine family,
 // different addresses.
 //
 // TODO(hotd3), roughly in order:
 //   - free play (HOTD3_FREEPLAY): the credit library's coin settings block.
-//   - outputs (io/outputs.h): ammo, life, recoil pulse per shot, damage.
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
 #include <SDL3/SDL.h>
 #include <miniz.h>
@@ -146,6 +145,57 @@ void cheats() {
         if (ammo && rd<uint8_t>(kAmmo + off) < kShells) wr<uint8_t>(kAmmo + off, kShells);
     }
 }
+
+// Outputs for recoil / force-feedback tools (io/outputs.h), from the players' lives and shells each
+// vblank, for a person playing (not the attract demo, so a gun's solenoid stays quiet there): a shot is
+// the shells going down, a hit a life lost. Pulses (recoil, damage) stay on a few vblanks; a shot while
+// one is on turns it off for one vblank first, so every shot is its own pulse. Read before the cheats
+// refill the shells and lives, and the shells remembered after them (remember_outputs).
+struct OutPlayer {
+    int shells = -1, lives = -1;  // as the vblank started (-1: not playing)
+    int recoil = 0, damaged = 0;  // vblanks left on
+    bool recoil_again = false;
+};
+OutPlayer g_out[2];
+constexpr int kRecoilVblanks = 3, kDamageVblanks = 15;
+
+void game_outputs() {
+    namespace o = io::outputs;
+    static const bool trace = std::getenv("HOTD3_TRACE_OUTPUTS") != nullptr;
+    for (int p = 0; p < 2; ++p) {
+        OutPlayer& s = g_out[p];
+        const auto id = [p](o::Id p1) { return o::Id(p1 + p); };  // P1_x, P2_x are next to each other
+        const uint32_t off = uint32_t(p) * kPlayerStride;
+        const bool playing = person_playing(p);
+        const int shells = playing ? rd<uint8_t>(kAmmo + off) : 0;
+        const int raw_lives = rd<uint8_t>(kLives + off);
+        const int lives = playing ? raw_lives : 0;
+        const bool shot = playing && s.shells >= 0 && shells < s.shells && s.shells - shells <= 2;
+        // (the last life: the player is out of the game the same vblank)
+        const bool hit = s.lives > 0 && raw_lives < s.lives;
+        s.shells = playing ? shells : -1;
+        s.lives = playing ? lives : -1;
+        if (shot) {
+            if (s.recoil > 0) s.recoil_again = true, s.recoil = 0;
+            else s.recoil = kRecoilVblanks;
+        } else if (s.recoil > 0) --s.recoil;
+        else if (s.recoil_again) s.recoil_again = false, s.recoil = kRecoilVblanks;
+        if (hit) s.damaged = kDamageVblanks;
+        else if (s.damaged > 0) --s.damaged;
+        o::set(id(o::P1_CtmRecoil), s.recoil > 0);
+        o::set(id(o::P1_Damaged), s.damaged > 0);
+        o::set(id(o::P1_Ammo), shells);
+        o::set(id(o::P1_Clip), shells > 0);
+        o::set(id(o::P1_Life), lives);
+        if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)\n", p + 1, shells);
+        if (trace && hit) std::fprintf(stderr, "[outputs] P%d hit (%d lives)\n", p + 1, lives);
+    }
+}
+// The shells as the next vblank starts from (after infinite ammo refilled them).
+void remember_outputs() {
+    for (int p = 0; p < 2; ++p)
+        if (g_out[p].shells >= 0) g_out[p].shells = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
+}
 }  // namespace
 
 namespace {
@@ -252,8 +302,10 @@ bool debug_stage_return_due() { return g_dbg_return.load(); }
 
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
-    cheats();
     track_people();
+    game_outputs();
+    cheats();
+    remember_outputs();
     debug_stage_tick(vb);
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
