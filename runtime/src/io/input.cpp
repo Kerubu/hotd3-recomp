@@ -761,11 +761,14 @@ void zone_feedback(const int (&strength)[10], Uint8* out) {
 // (Resistance in a section of the pull, 0x02: from, to, force; it gives way past the end.) Pump: an even, light
 // resistance (0x21, strength 1-8 per tenth).
 constexpr int kTriggerPress = 125;                  // 49% of 255
-constexpr int kBiteFrom = kTriggerPress - 26;       // 10% before
+// (The stiff part ends 3% before the press point: ending at it, the game fired while the trigger was still stiff --
+// Harry. Pressing through the stiff part takes it as fired at once.)
+constexpr int kBiteEnd = kTriggerPress - 8;         // 3% before
+constexpr int kBiteFrom = kBiteEnd - 26;            // 10% before that
 constexpr int kRearmBelow = kTriggerPress - 15;     // 6% before
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
-    if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kTriggerPress), out[3] = 0xFF;
+    if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
     else if (kind == "pump") zone_feedback({0, 2, 2, 2, 2, 2, 2, 2, 2, 2}, out);
     else out[0] = 0x05;  // (off, or a gun trigger just fired: free until let back up)
 }
@@ -804,7 +807,7 @@ void update_triggers() {
         for (int t = 0; t < 2; ++t) {
             const int pos = std::clamp(int(SDL_GetGamepadAxis(g, ax[t])) * 255 / 32767, 0, 255);
             if (!fire[t]) it->fired[t] = false;
-            else if (!it->fired[t] && pos > kTriggerPress) it->fired[t] = true;
+            else if (!it->fired[t] && pos > kBiteEnd) it->fired[t] = true;
             else if (it->fired[t] && pos < kRearmBelow) it->fired[t] = false;
         }
         const int bits = live ? int(it->fired[0]) | int(it->fired[1]) << 1 : 4;
