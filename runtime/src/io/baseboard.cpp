@@ -42,6 +42,7 @@ void apply_region();
 void apply_default_gun_adjustment();
 void apply_coin();
 void apply_game_assignments();
+void apply_language();
 
 void load_eeproms() {
     const char* dir = std::getenv("HOTD3_BIOS_DIR");
@@ -60,6 +61,7 @@ void load_eeproms() {
     apply_region();
     apply_coin();
     apply_game_assignments();
+    apply_language();
 }
 
 // ---- Battery-backed storage the game writes: the AN2131QC's external memory (a 128 KiB SRAM on the
@@ -195,7 +197,7 @@ void apply_coin() {
 // PURPLE, YELLOW); data+1 advertise sound (0 OFF, 1 ON) -- found by setting each and reading the test menu.
 // data[0] is the region the block is for (1 USA, 2 Japan, 4 Export): the game ignores a block for another region
 // and uses its own defaults. So the block gets this board's region (a missing block: the game's own defaults
-// first, from a block the game wrote; the gun adjustment in it is kept otherwise). LANGUAGE isn't in it.
+// first, from a block the game wrote; the gun adjustment in it is kept otherwise). data+2 is the LANGUAGE (apply_language).
 void apply_game_assignments() {
     const char* e = std::getenv("HOTD3_GAME_ASSIGN");
     if (!e || !*e) return;
@@ -242,6 +244,41 @@ void apply_game_assignments() {
     said = true;
 }
 
+// HOTD3_LANGUAGE (launcher: Game language): the test menu's GAME ASSIGNMENTS > LANGUAGE, data+2 of the "HOD4EEP0"
+// block: the index into the game's name table at 0x1A8880 (8 bytes each: 1 ENGLISH, 3 GERMAN, 4 FRENCH, 5 SPANISH,
+// 6 ITALIAN; the code at 0xAC464 reads it). Export only: Japan always plays in Japanese, the USA in English.
+// "auto" leaves what the game last saved (the test menu's choice).
+void apply_language() {
+    const char* e = std::getenv("HOTD3_LANGUAGE");
+    if (!e || !*e || !std::strcmp(e, "auto")) return;
+    const int v = !std::strcmp(e, "english") ? 1 : !std::strcmp(e, "german") ? 3 : !std::strcmp(e, "french") ? 4
+                : !std::strcmp(e, "spanish") ? 5 : !std::strcmp(e, "italian") ? 6 : 0;
+    if (!v) return;
+    const size_t base = 0x80;
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    bool ok = at(8) == 0x10 && at(9) == 0;
+    for (size_t i = 0; i < 8; ++i) ok = ok && at(i) == uint8_t("HOD4EEP0"[i]);
+    if (!ok) {
+        // No block yet: the game's defaults (as apply_game_assignments writes them) with this language.
+        static const uint8_t kGameDefault[64] = {1, 1, 1, 0, 2, 0, 0, 0, 118, 0, 0, 0, 220, 0, 0, 0, 27, 0, 0, 0, 136, 0, 0, 0,
+                                                 227, 0, 0, 0, 18, 0, 0, 0, 136, 0, 0, 0, 243, 0, 0, 0, 18, 0, 0, 0, 128, 0, 0, 0,
+                                                 229, 0, 0, 0, 2, 2, 4, 1, 1, 0, 2, 128, 2, 128, 0, 0};
+        for (size_t i = 0; i < 8; ++i) at(i) = uint8_t("HOD4EEP0"[i]);
+        at(8) = 0x10; at(9) = 0;
+        for (size_t i = 0; i < 64; ++i) at(12 + i) = kGameDefault[i];
+        const uint8_t board = g_region[0x1F00];
+        if (board >= 1 && board <= 3) at(12) = board == 1 ? 2 : board == 2 ? 1 : 4;
+    }
+    at(12 + 2) = uint8_t(v);
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum);
+    at(11) = uint8_t(sum >> 8);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[baseboard] language: %s\n", e);
+    said = true;
+}
+
 void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
@@ -264,6 +301,7 @@ void ensure_backup() {
     apply_region();
     apply_coin();
     apply_game_assignments();
+    apply_language();
 }
 
 void save_file(const std::string& path, const std::vector<uint8_t>& data) {
@@ -759,6 +797,7 @@ void forget_dumps() {
     apply_region();
     apply_coin();
     apply_game_assignments();
+    apply_language();
     std::fprintf(stderr, "[baseboard] netplay: base board EEPROM dumps not used (the same on both PCs)\n");
 }
 

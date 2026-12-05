@@ -1526,7 +1526,9 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // boss bar's frame (on the HUD layer) went off to the right on its own.
     // (Also on the route map between chapters, which isn't a cutscene: there the lower slices of its letters
     // went to the edge as score digits and the rest stayed -- the prompt came apart.)
-    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f) return 1;
+    // (From x 160, not 330: the other languages' prompts are longer -- the French PASSER AVEC LA TOUCHE START starts
+    // further left, and its first words stayed in the 4:3 place with a black box through them, issue #2.)
+    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 160.0f) return 1;
     // The score (shown with the show-score option): a row of digits near the top corners, under
     // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
     // (Not in cutscenes, where profiles' lines sit there -- unless the score was up in the last 15 s: when it
@@ -1974,7 +1976,7 @@ bool hud_enabled_impl(const DrawState& d) {
     // drawn in layers whose letters group differently from frame to frame (halves of it were left behind).
     // Only on its own layer (w 0.1001): the boss's health bar sits in the same place, and as the
     // letterbox bars slide away it used to lose its right end to the side.
-    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f;
+    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 160.0f;  // (160: other languages' longer prompts)
     const int near = it == g_hud_prev_side.end() && !skip ? hud_near_side(box) : 99;
     int side = skip ? 1
                : it != g_hud_prev_side.end() ? it->second

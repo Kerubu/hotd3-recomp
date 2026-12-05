@@ -208,6 +208,11 @@ const std::vector<Option> kOptions = {
      "computer's region: USA for the USA and Canada, Japan for Japan, Export anywhere else. \"From the board "
      "dump\" keeps the base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
      {{"system", "From your system"}, {"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "system"},
+    {"language", "HOTD3_LANGUAGE", "Game", "Game language",
+     "The game's language (the test menu's GAME ASSIGNMENTS > LANGUAGE), for the Export region. Japan always "
+     "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
+      {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
