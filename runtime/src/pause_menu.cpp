@@ -30,7 +30,7 @@ SDL_Renderer* g_ren = nullptr;
 int g_w = 0, g_h = 0, g_x = 0, g_y = 0;  // the panel: size and place in the window (pixels)
 float g_scale = 0;
 enum class Page { kMain, kOptions } g_page = Page::kMain;
-bool g_focus_first = false, g_exit = false, g_saving = true;
+bool g_focus_first = false, g_exit = false, g_to_launcher = false, g_saving = true;
 std::vector<uint32_t> g_px;
 uint64_t g_version = 0;
 gpu::dev::OverlayImage g_img{};
@@ -185,6 +185,7 @@ void test_open(bool want, bool options) {
     if (!want && pause::active()) close();
 }
 bool exit_requested() { return g_exit; }
+bool launcher_requested() { return g_to_launcher; }
 // The other player paused the netplay game: a panel says so (no menu; they resume it).
 static int remote_paused_by() { return pause::active() || !netplay::sync_active() ? -1 : netplay::sync_paused_by(); }
 static bool shown() { return pause::active() || remote_paused_by() >= 0; }
@@ -304,6 +305,7 @@ void frame(SDL_Window* win) {
             g_focus_first = true;
         }
         ImGui::Spacing();
+        if (ImGui::Button("Exit to launcher", ImVec2(bw, 0))) g_to_launcher = true;
         if (ImGui::Button("Exit to desktop", ImVec2(bw, 0))) g_exit = true;
     } else {
         const float label_w = bw * 0.48f;

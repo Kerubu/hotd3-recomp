@@ -520,6 +520,21 @@ int main(int argc, char** argv) {
         pause_menu::frame(win);
         t_menu = SDL_GetTicksNS() - menu_t0;
         if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
+        // "Exit to launcher": tidied up as for Exit to desktop, then the launcher again (the same arguments).
+        if (pause_menu::launcher_requested()) {
+            SDL_HideWindow(win);
+            if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
+            settings::forget_applied_env();
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+                platform::unset_env(v);
+            audio::apu::shutdown();
+            SDL_SetWindowFullscreen(win, false);
+            SDL_SyncWindow(win);
+            io::outputs::stop();
+            log::end("exit to launcher");
+            platform::relaunch_launcher();
+            std::_Exit(0);
+        }
         // Netplay (lockstep): the session ended (15 s without the other PC: "Timed out"), or the games went apart.
         if (netplay::sync_active()) {
             if (const std::string why = netplay::sync_end_message(); !why.empty()) {
