@@ -357,6 +357,12 @@ bool game_marks() {
 
 bool sharp(int player) {
     if (player < 0 || player > 1) return false;
+    // Scale Filtering set to point sampling: the crosshairs are drawn with nearest filtering too, as the game is.
+    static const bool point = [] {
+        const char* e = std::getenv("HOTD3_SCALE_FILTER");
+        return e && !std::strcmp(e, "point");
+    }();
+    if (point) return true;
     std::lock_guard lk(g_load_m);
     return pick(player).sharp;
 }

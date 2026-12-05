@@ -314,6 +314,38 @@ void per_vblank() {
             if (a != last[p]) std::fprintf(stderr, "[ammo] vblank %lu p%d %d\n", g_vblanks.load(), p + 1, a), last[p] = a;
         }
     }
+    // HOTD3_TRACE_RELOAD=1 (dev: finding the reload animation): for 3 s after each reload press, every byte of
+    // that player's data (0x22C bytes around the lives and shells) that changes, each vblank, with the shells.
+    if (static const bool tr = std::getenv("HOTD3_TRACE_RELOAD") != nullptr; tr) {
+        constexpr uint32_t kFrom = kLives - 0x100, kLen = kPlayerStride + 0x100;
+        static std::vector<uint8_t> prev[2];
+        static Uint64 seen[2] = {0, 0}, until[2] = {0, 0};
+        const Uint64 now = SDL_GetTicksNS();
+        for (int p = 0; p < 2; ++p) {
+            const uint32_t base = kFrom + uint32_t(p) * kPlayerStride;
+            const Uint64 r = io::input::last_reload_ns(p);
+            if (r != seen[p]) {
+                seen[p] = r;
+                until[p] = now + 3'000'000'000ull;
+                std::fprintf(stderr, "[reload] vblank %lu p%d press, shells %d\n", vb, p + 1, rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride));
+                prev[p].clear();
+            }
+            if (now > until[p]) continue;
+            std::vector<uint8_t> cur(kLen);
+            for (uint32_t i = 0; i < kLen; ++i) cur[i] = rd<uint8_t>(base + i);
+            if (prev[p].size() == kLen) {
+                std::string line;
+                for (uint32_t i = 0; i < kLen; ++i)
+                    if (cur[i] != prev[p][i]) {
+                        char b[40];
+                        std::snprintf(b, sizeof b, " %06X:%u>%u", base + i, prev[p][i], cur[i]);
+                        line += b;
+                    }
+                if (!line.empty()) std::fprintf(stderr, "[reload] vblank %lu p%d shells %d%s\n", vb, p + 1, rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride), line.c_str());
+            }
+            prev[p] = std::move(cur);
+        }
+    }
     // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it -- from
     // the reload press (with shells to load) until the shotgun is full again and can fire (at least
     // a moment, in case the shells go in at once, or the gun was already full).
