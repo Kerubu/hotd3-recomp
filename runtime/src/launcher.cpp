@@ -6,6 +6,7 @@
 #include "log.h"
 #include "privacy.h"
 
+#include <cstring>
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -367,6 +368,11 @@ std::string pretty(const std::string& tok) {
     if (c == std::string::npos) return tok;
     const std::string k = tok.substr(0, c), n = tok.substr(c + 1);
     if (k == "key") return n;
+    if (k == "sc") {  // the key's label on this layout (AZERTY shows "A" for the key a QWERTY "Q" sits on)
+        SDL_Scancode sc = n.size() > 1 && n[0] == '#' ? SDL_Scancode(std::atoi(n.c_str() + 1)) : SDL_GetScancodeFromName(n.c_str());
+        const char* label = SDL_GetKeyName(SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false));
+        return label && *label ? std::string(label) : n;
+    }
     if (k == "mouse") return "Mouse " + n;
     if (k == "pad") return "Pad " + n;
     if (k == "joy") return "Gun button " + n;
@@ -389,7 +395,14 @@ std::string key_of(int p, const char* what) { return "p" + std::to_string(p + 1)
 // An input event while capturing -> the binding text (empty: not a bindable input).
 std::string captured(const SDL_Event& e) {
     switch (e.type) {
-        case SDL_EVENT_KEY_DOWN: return std::string("key:") + SDL_GetKeyName(e.key.key);
+        case SDL_EVENT_KEY_DOWN: {
+            // Saved by the key's place, so it works whatever the layout (AZERTY: issue #4). A name with a
+            // comma or colon would break the binding list, so those keys are saved by number.
+            const char* n = SDL_GetScancodeName(e.key.scancode);
+            if (e.key.scancode == SDL_SCANCODE_UNKNOWN) return "";
+            if (!n || !*n || std::strpbrk(n, ",:")) return "sc:#" + std::to_string(int(e.key.scancode));
+            return std::string("sc:") + n;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             switch (e.button.button) {
                 case SDL_BUTTON_LEFT: return "mouse:left";

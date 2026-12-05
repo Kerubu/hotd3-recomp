@@ -642,7 +642,7 @@ bool raw_ids(const std::string& name, unsigned& vid, unsigned& pid) {
 // ---------------------------------------------------------------- bindings
 struct Input {
     enum Kind { kKey, kMouse, kPad, kJoy } kind;
-    int code;  // SDL keycode, mouse button bit, SDL gamepad button (or 100/101 = left/right trigger), joystick button
+    int code;  // SDL scancode (the key's place, whatever the layout), mouse button bit, SDL gamepad button (or 100/101 = left/right trigger), joystick button
 };
 struct Player {
     std::string aim = "none";
@@ -658,7 +658,7 @@ struct Player {
 Player g_p[2];
 std::vector<SDL_Gamepad*> g_pads;  // connection order
 std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (lightguns' buttons: AimTrak, ...)
-std::vector<SDL_Keycode> g_keys_down;
+std::vector<SDL_Scancode> g_keys_down;  // by place on the keyboard (AZERTY etc.: issue #4)
 std::vector<Input> g_test_bind, g_service_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
 std::vector<Input> g_pause_bind;                 // the pause menu (keys; any gamepad)
 Uint64 g_last_tick = 0;
@@ -687,6 +687,24 @@ int pad_code(const std::string& n) {
     const SDL_GamepadButton b = SDL_GetGamepadButtonFromString(n.c_str());
     return b == SDL_GAMEPAD_BUTTON_INVALID ? -1 : int(b);
 }
+// A key binding -> the key's place on the keyboard. Keys are matched by place (scancode), not by the
+// character they type, so bindings work on any layout (on AZERTY the "5" key types "(": issue #4).
+// "sc:NAME" / "sc:#N": a place, as the launcher saves it (#N for keys whose name has a comma or colon).
+// "key:NAME" (older settings, defaults): the key that types NAME on this layout, shifted or not.
+SDL_Scancode key_scancode(const std::string& kind, const std::string& name) {
+    if (kind == "sc") {
+        if (name.size() > 1 && name[0] == '#') {
+            const int n = std::atoi(name.c_str() + 1);
+            return n > 0 && n < SDL_SCANCODE_COUNT ? SDL_Scancode(n) : SDL_SCANCODE_UNKNOWN;
+        }
+        return SDL_GetScancodeFromName(name.c_str());
+    }
+    const SDL_Keycode k = SDL_GetKeyFromName(name.c_str());
+    SDL_Scancode sc = k != SDLK_UNKNOWN ? SDL_GetScancodeFromKey(k, nullptr) : SDL_SCANCODE_UNKNOWN;
+    if (sc == SDL_SCANCODE_UNKNOWN) sc = SDL_GetScancodeFromName(name.c_str());
+    return sc;
+}
+
 std::vector<Input> parse(const std::string& s) {
     std::vector<Input> out;
     size_t i = 0;
@@ -698,9 +716,9 @@ std::vector<Input> parse(const std::string& s) {
         const size_t c = tok.find(':');
         if (c == std::string::npos) continue;
         const std::string kind = tok.substr(0, c), name = tok.substr(c + 1);
-        if (kind == "key") {
-            const SDL_Keycode k = SDL_GetKeyFromName(name.c_str());
-            if (k != SDLK_UNKNOWN) out.push_back({Input::kKey, int(k)});
+        if (kind == "key" || kind == "sc") {
+            const SDL_Scancode sc = key_scancode(kind, name);
+            if (sc != SDL_SCANCODE_UNKNOWN) out.push_back({Input::kKey, int(sc)});
         } else if (kind == "mouse") {
             if (const int b = mouse_bit(name); b >= 0) out.push_back({Input::kMouse, b});
         } else if (kind == "pad") {
@@ -718,7 +736,7 @@ SDL_Gamepad* player_pad(const Player& p) {
 
 bool held(const Player& p, const Input& in) {
     switch (in.kind) {
-        case Input::kKey: return std::find(g_keys_down.begin(), g_keys_down.end(), SDL_Keycode(in.code)) != g_keys_down.end();
+        case Input::kKey: return std::find(g_keys_down.begin(), g_keys_down.end(), SDL_Scancode(in.code)) != g_keys_down.end();
         case Input::kMouse: {
             const unsigned b = p.raw ? p.raw->buttons.load() : p.mouse_buttons;
             return (b >> in.code) & 1;
@@ -874,8 +892,8 @@ void handle_event(const SDL_Event& e) {
         }
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
-            if (std::find(g_keys_down.begin(), g_keys_down.end(), e.key.key) == g_keys_down.end()) g_keys_down.push_back(e.key.key);
-            count_press(Input::kKey, int(e.key.key), e.key.timestamp);
+            if (std::find(g_keys_down.begin(), g_keys_down.end(), e.key.scancode) == g_keys_down.end()) g_keys_down.push_back(e.key.scancode);
+            count_press(Input::kKey, int(e.key.scancode), e.key.timestamp);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             count_press(Input::kPad, int(e.gbutton.button), e.gbutton.timestamp, e.gbutton.which);
@@ -907,7 +925,7 @@ void handle_event(const SDL_Event& e) {
             }
             break;
         case SDL_EVENT_KEY_UP:
-            std::erase(g_keys_down, e.key.key);
+            std::erase(g_keys_down, e.key.scancode);
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (std::any_of(g_pads.begin(), g_pads.end(), [&](SDL_Gamepad* g) { return SDL_GetGamepadID(g) == e.gdevice.which; }))
@@ -1074,7 +1092,7 @@ void update() {
 
 bool is_pause_event(const SDL_Event& e) {
     for (const Input& in : g_pause_bind) {
-        if (in.kind == Input::kKey && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && int(e.key.key) == in.code) return true;
+        if (in.kind == Input::kKey && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && int(e.key.scancode) == in.code) return true;
         if (in.kind == Input::kPad && in.code < 100 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && int(e.gbutton.button) == in.code)
             return true;
     }

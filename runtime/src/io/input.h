@@ -9,7 +9,9 @@
 //             "none"
 //   pad:      which gamepad belongs to the player: "1", "2", ... (connection order)
 //   bindings: comma-separated inputs per action (trigger, reload, pedal, change, start, coin):
-//             "key:NAME"   keyboard key (SDL key name, e.g. "Space", "1")
+//             "sc:NAME"    keyboard key by its place (SDL scancode name, e.g. "Space", "5"; "sc:#N" for
+//                          scancode N, used for keys whose name has a comma): works on any layout
+//             "key:NAME"   keyboard key that types NAME on this layout (older settings, defaults)
 //             "mouse:BTN"  the player's mouse / lightgun button: left, right, middle, x1, x2
 //             "joy:N"      button N of the aim device's own joystick (a lightgun such as the AimTrak is
 //                          a mouse and a joystick: paired with its mouse by USB ids)

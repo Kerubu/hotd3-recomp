@@ -258,6 +258,12 @@ int main(int argc, char** argv) {
         platform::set_env("HOTD3_WIDESCREEN", "0");
         platform::set_env("HOTD3_VOLUME", "0");
         platform::set_env("HOTD3_CROSSHAIR", "off");
+        // Out of sight: players saw this run's Test Menu (GUN MARK CHECK) on their first start and took it
+        // for the game itself (issue #3). Its window is hidden; OpenGL reads the picture from the game's own
+        // texture, not the window, and without vsync a hidden window's swaps can't stall (Wayland).
+        platform::set_env("HOTD3_RENDERER", "opengl");
+        platform::set_env("HOTD3_VSYNC", "0");
+        platform::set_env("HOTD3_FULLSCREEN", "0");
         std::error_code ec;
         std::filesystem::create_directories("work/hdd", ec);
         // TEST MENU (cursor on EXIT) -> GUN SETTING -> GUN MARK CHECK, guns aimed apart.
@@ -353,7 +359,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[main] window %dx%d\n", ww, wh);
         }
         win = SDL_CreateWindow(game::window_title(), ww, wh,
-                               SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL));
+                               SDL_WINDOW_RESIZABLE | (vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL) |
+                                   (extract_gunmarks ? SDL_WINDOW_HIDDEN : 0));
         if (vulkan && (!win || !gpu::init(win))) {
             // No usable Vulkan: a Vulkan window can't host GL, so start over with OpenGL
             // (the renderer reads HOTD3_RENDERER too).
@@ -427,6 +434,7 @@ int main(int argc, char** argv) {
                 SDL_Event k{};
                 k.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
                 k.key.key = key;
+                k.key.scancode = SDL_GetScancodeFromKey(key, nullptr);  // bindings match the key's place
                 k.key.down = down;
                 SDL_PushEvent(&k);
             };
