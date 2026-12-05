@@ -355,6 +355,27 @@ void frame(SDL_Window* win) {
         last_popup = popup;
     }
     ImGui::Render();
+    // The same picture as last frame (nothing hovered, opened or changed): nothing to draw again. Drawing it in
+    // software at 4K (scale 3, ~1700x1000) took ~38 ms a frame -- the pause menu ran at 25 fps (Harry's log).
+    uint64_t sum = 1469598103934665603ull ^ uint64_t(pw) ^ (uint64_t(ph) << 20);
+    {
+        auto mix = [&](const void* p, size_t n) {
+            const auto* b = static_cast<const unsigned char*>(p);
+            for (size_t i = 0; i < n; ++i) sum = (sum ^ b[i]) * 1099511628211ull;
+        };
+        const ImDrawData* dd = ImGui::GetDrawData();
+        for (const ImDrawList* l : dd->CmdLists) {
+            mix(l->VtxBuffer.Data, size_t(l->VtxBuffer.Size) * sizeof(ImDrawVert));
+            mix(l->IdxBuffer.Data, size_t(l->IdxBuffer.Size) * sizeof(ImDrawIdx));
+            for (const ImDrawCmd& c : l->CmdBuffer) mix(&c.ClipRect, sizeof c.ClipRect);
+        }
+    }
+    static uint64_t last_sum = 0;
+    if (sum == last_sum && g_has_img && g_img.w == pw && g_img.h == ph && fitted && shown()) {
+        ImGui::SetCurrentContext(prev);
+        return;
+    }
+    last_sum = sum;
     SDL_SetRenderDrawColor(g_ren, 0, 0, 0, 0);
     SDL_RenderClear(g_ren);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), g_ren);
