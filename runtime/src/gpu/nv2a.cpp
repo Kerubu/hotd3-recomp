@@ -1637,14 +1637,25 @@ bool present() {
         static Clock::time_point last_fresh_present{};
         if (last_fresh_present.time_since_epoch().count()) due = std::max(due, last_fresh_present + std::chrono::milliseconds(12));
         fresh = seq != shown_seq;
+        static const bool tpace = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
+        auto ms_after_tick = [&](Clock::time_point t) { return std::chrono::duration<double, std::milli>(t - tick_at).count(); };
+        auto lost_tick = [&](const char* where) {  // HOTD3_TRACE_PRESENT: why a tick went by without its present
+            if (tpace)
+                std::fprintf(stderr, "[pace] vblank %llu: next tick came while waiting %s (pass began %.2f ms after the tick, due %.2f, woke %.2f, queued %llu)\n",
+                             (unsigned long long)seq, where, ms_after_tick(now), ms_after_tick(due), ms_after_tick(Clock::now()),
+                             (unsigned long long)pending);
+            return false;
+        };
+        if (fresh && now - tick_at > std::chrono::milliseconds(12) && tpace)
+            std::fprintf(stderr, "[pace] vblank %llu: pass began %.2f ms after its tick\n", (unsigned long long)seq, ms_after_tick(now));
         if (fresh && now < due) {
             platform::sleep_until(due);
-            if (g_display_seq.load(std::memory_order_acquire) != seq) return false;  // (a tick came meanwhile: next pass)
+            if (g_display_seq.load(std::memory_order_acquire) != seq) return lost_tick("for the due time");  // (a tick came meanwhile: next pass)
             pending = queued(q);
             if (!pending) {
                 due = tick_at + std::chrono::microseconds(4000);
                 platform::sleep_until(due);
-                if (g_display_seq.load(std::memory_order_acquire) != seq) return false;
+                if (g_display_seq.load(std::memory_order_acquire) != seq) return lost_tick("for a flip");
                 pending = queued(q);
             }
             now = Clock::now();
