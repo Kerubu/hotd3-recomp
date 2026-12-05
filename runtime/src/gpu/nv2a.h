@@ -26,7 +26,10 @@ bool init(SDL_Window* window);
 // Show the newest frame in the window if there is one; returns false if nothing changed.
 bool present();
 // Wait until the game ticks or flips (a new picture may be ready), at most max_ms.
-void wait_for_picture(int max_ms);
+// The presenter's wake-ups so far (a tick or a flip): read before a present, then wait_for_picture(ms, n)
+// returns at once if one came meanwhile.
+unsigned long long wake_count();
+void wait_for_picture(int max_ms, unsigned long long since);
 // Save the window as the next present shows it (PPM; the F9 capture).
 void request_window_shot(const std::string& path);
 // Map window coordinates in a mouse event to the 640x480 picture (letterboxed).

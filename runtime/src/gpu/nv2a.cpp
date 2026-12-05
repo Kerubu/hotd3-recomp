@@ -884,10 +884,16 @@ void set_scanout(u32 addr) {
     wake_presenter();
 }
 
-void wait_for_picture(int max_ms) {
+unsigned long long wake_count() {
+    std::lock_guard lk(g_wake_m);
+    return g_wake_n;
+}
+// (The count is taken before the present: read here, a tick that came during the present was missed and the wait
+// ran to its timeout -- which on Windows was 8-15 ms, not 1: "pass began 13-16 ms after its tick" dozens of times
+// a minute in Harry's logs, the tick's picture late or skipped.)
+void wait_for_picture(int max_ms, unsigned long long since) {
     std::unique_lock lk(g_wake_m);
-    const u64 n = g_wake_n;
-    g_wake_cv.wait_for(lk, std::chrono::milliseconds(max_ms), [&] { return g_wake_n != n; });
+    g_wake_cv.wait_for(lk, std::chrono::milliseconds(max_ms), [&] { return g_wake_n != since; });
 }
 
 namespace {
