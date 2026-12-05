@@ -1563,10 +1563,14 @@ bool present() {
     static Clock::time_point tick_at{};
     static double flip_late_ms = 2.0;  // how late after its tick the flip comes (a high estimate)
     static bool flip_noted = true;
+    static bool fast_ticks = false;  // ticks closer than a normal frame (fast-forward): no waiting for the due time
     if (seq != seq_seen) {
         seq_seen = seq;
         const s64 t = g_tick_ns.load(std::memory_order_relaxed);
+        const auto prev_tick = tick_at;
         tick_at = t ? Clock::time_point(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(t))) : now;
+        fast_ticks = g_fast_hold.load(std::memory_order_relaxed) ||
+                     (prev_tick.time_since_epoch().count() && tick_at - prev_tick < std::chrono::milliseconds(12));
         flip_noted = false;
     }
     const bool flipped = start_now != shown_start;
@@ -1576,7 +1580,9 @@ bool present() {
         if (late >= 0 && late < 16.0) flip_late_ms += (late - flip_late_ms) * (late > flip_late_ms ? 0.25 : 0.005);
     }
     choose_pacing();
-    const bool steady = (!g_vs_k || g_fresh_only) && !pause::active();
+    // (Not while fast-forwarding: the next tick came before the due time every frame, so the sleep below gave up
+    // on each picture and the display stood still while Tab was held.)
+    const bool steady = (!g_vs_k || g_fresh_only) && !pause::active() && !fast_ticks;
     const auto due = tick_at + std::chrono::microseconds(s64(std::clamp(flip_late_ms + 0.5, 0.5, 8.0) * 1000.0));
     bool fresh = seq != shown_seq && (flipped || now >= due);
     if (fresh && steady && now < due) {
