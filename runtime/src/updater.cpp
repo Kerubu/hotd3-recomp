@@ -27,6 +27,7 @@
 #include <windows.h>
 #include <winhttp.h>
 #else
+#include <cerrno>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -362,11 +363,22 @@ std::string plain(std::string s) {
     return out;
 }
 
+// Linux, run from the release's tar.gz folder (not an AppImage): the update is the new tar.gz, unpacked
+// over that folder (issue: the launcher found nothing to install for the tar.gz players).
+bool tarball() {
+#ifdef _WIN32
+    return false;
+#else
+    const char* ai = std::getenv("APPIMAGE");
+    return !(ai && *ai);
+#endif
+}
+
 const char* asset_suffix() {
 #ifdef _WIN32
     return "windows-x64.exe";
 #else
-    return ".AppImage";
+    return tarball() ? "linux-x86_64.tar.gz" : ".AppImage";
 #endif
 }
 
@@ -376,9 +388,77 @@ fs::path target() {
     return platform::exe_path();
 #else
     const char* ai = std::getenv("APPIMAGE");
-    return ai && *ai ? fs::path(ai) : fs::path();
+    if (ai && *ai) return fs::path(ai);
+    // tar.gz: the program in its folder. (Once an update has replaced it, /proc/self/exe names the
+    // old file, gone: " (deleted)" on the end.)
+    std::string p = platform::exe_path().string();
+    if (const std::string d = " (deleted)"; p.size() > d.size() && !p.compare(p.size() - d.size(), d.size(), d))
+        p.erase(p.size() - d.size());
+    return fs::path(p);
 #endif
 }
+
+#ifndef _WIN32
+// Runs a system tool (tar), without the bundled libraries' path (see fetch). True if it exited with 0.
+bool run_tool(std::vector<std::string> args) {
+    std::vector<std::string> env;
+    for (char** e = environ; *e; ++e)
+        if (std::strncmp(*e, "LD_LIBRARY_PATH=", 16) && std::strncmp(*e, "LD_PRELOAD=", 11)) env.emplace_back(*e);
+    std::vector<char*> envp;
+    for (std::string& e : env) envp.push_back(e.data());
+    envp.push_back(nullptr);
+    std::vector<char*> argv;
+    for (std::string& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    pid_t pid;
+    if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), envp.data()) != 0) return false;
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+// The tar.gz release unpacked over the program's folder: each file in it (under its top folder,
+// "HouseOfTheDead3-recomp/") takes the place of the one there. Everything else in the folder -- the game
+// dumps, settings, saves, shader caches -- is left alone. The running program keeps its old file open
+// until it exits (a rename doesn't touch it). Empty on success, else why not.
+std::string unpack_over(const fs::path& archive, const fs::path& dir) {
+    const fs::path stage = dir / ".hotd3-update";
+    std::error_code ec;
+    fs::remove_all(stage, ec);
+    fs::create_directories(stage, ec);
+    if (ec) return "The program's folder can't be written to.";
+    if (!run_tool({"tar", "-xzf", archive.string(), "-C", stage.string()})) {
+        fs::remove_all(stage, ec);
+        return "The download couldn't be unpacked (is tar installed?).";
+    }
+    // The archive's top folder (one folder holding everything), or the stage itself.
+    fs::path root = stage;
+    {
+        int n = 0;
+        fs::path only;
+        for (const auto& e : fs::directory_iterator(stage, ec)) { ++n; only = e.path(); }
+        if (n == 1 && fs::is_directory(only, ec)) root = only;
+    }
+    std::vector<fs::path> files;
+    for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        if (it->is_regular_file(ec) || it->is_symlink(ec)) files.push_back(it->path());
+    if (ec || files.empty() || !fs::exists(root / target().filename(), ec)) {
+        fs::remove_all(stage, ec);
+        return "The download doesn't hold the program.";
+    }
+    for (const fs::path& f : files) {
+        const fs::path to = dir / fs::relative(f, root, ec);
+        fs::create_directories(to.parent_path(), ec);
+        fs::rename(f, to, ec);
+        if (ec) {
+            fs::remove_all(stage, ec);
+            return "A program file couldn't be replaced: " + to.filename().string();
+        }
+    }
+    fs::remove_all(stage, ec);
+    return "";
+}
+#endif
 
 bool writable_dir(const fs::path& dir) {
     const fs::path probe = dir / ".hotd3-write-test";
@@ -504,9 +584,15 @@ void install() {
         return fail("The program file couldn't be replaced.");
     }
 #else
-    chmod(dl.c_str(), 0755);
-    fs::rename(dl, t, ec);  // (the running AppImage keeps its old file open until it exits)
-    if (ec) return fail("The program file couldn't be replaced.");
+    if (tarball()) {
+        const std::string why = unpack_over(dl, t.parent_path());
+        fs::remove(dl, ec);
+        if (!why.empty()) return fail(why);
+    } else {
+        chmod(dl.c_str(), 0755);
+        fs::rename(dl, t, ec);  // (the running AppImage keeps its old file open until it exits)
+        if (ec) return fail("The program file couldn't be replaced.");
+    }
 #endif
     std::fprintf(stderr, "[update] installed version %s\n", g_latest.c_str());
     g_state = State::kInstalled;
@@ -569,13 +655,21 @@ void restart() {
     }
 #else
     // A new AppImage process of its own (it mounts the new file); this one then ends, and the
-    // AppImage it ran from unmounts.
+    // AppImage it ran from unmounts. (tar.gz: through the folder's start script, which sets the path
+    // to the bundled libraries -- the new version's, which may differ.)
+    fs::path start = t;
+    if (tarball()) {
+        std::error_code ec;
+        const fs::path sh = fs::path(t.string() + ".sh");
+        if (fs::exists(sh, ec)) start = sh;
+        args[0] = start.string();
+    }
     if (fork() == 0) {
         setsid();
         std::vector<char*> argv;
         for (std::string& a : args) argv.push_back(a.data());
         argv.push_back(nullptr);
-        execv(t.c_str(), argv.data());
+        execv(start.c_str(), argv.data());
         std::_Exit(127);
     }
     std::_Exit(0);
@@ -590,6 +684,8 @@ void cleanup() {
     std::error_code ec;
 #ifdef _WIN32
     fs::remove(fs::path(t.string() + ".old"), ec);
+#else
+    if (tarball()) fs::remove_all(t.parent_path() / ".hotd3-update", ec);
 #endif
     fs::remove(fs::path(t.string() + ".download"), ec);
 }
