@@ -216,6 +216,7 @@ int main(int argc, char** argv) {
             platform::set_env("HOTD3_NETPLAY_TEST_LATENCY", settings::get("debug_net_lag").c_str());
             platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
+            platform::set_env("HOTD3_DEBUG_OUTPUTS", settings::get("debug_outputs") == "on" ? "1" : "0");
             if (settings::get("debug_native") == "on") {
                 std::fprintf(stderr, "[debug] native graphics for this run\n");
                 for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{

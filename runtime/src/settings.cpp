@@ -102,6 +102,10 @@ const std::vector<Option> kOptions = {
     {"debug_gun_readout", nullptr, "Debug", "Gun position readout",
      "Each gun's position (window and game screen), trigger, reload and start state, in the top left corner.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_outputs", nullptr, "Debug", "Outputs readout",
+     "The recoil / lamp outputs sent to MAMEHooker, QMamehook and the like, live in the top left corner: each one's "
+     "value, a * for half a second when it changes, and how many times recoil and damage have fired.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_model_trace", nullptr, "Debug", "Lift/model trace",
      "Writes which models the game's objects ask for into hotd3.log (for the final chapter's missing lift).",
      {{"st5", "Final chapter models"}, {"all", "Every model"}, {"0", "Off"}}, "st5"},

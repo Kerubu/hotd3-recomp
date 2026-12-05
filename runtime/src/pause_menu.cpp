@@ -16,6 +16,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 #include "io/input.h"
 #include "io/jvs.h"
+#include "io/outputs.h"
 #include "netplay.h"
 #include "pause.h"
 #include "settings.h"
@@ -417,7 +418,8 @@ uint64_t g_dbg_version = 0;
 void debug_frame(SDL_Window* win, bool presented) {
     static const bool fps_on = std::getenv("HOTD3_DEBUG_FPS") && !std::strcmp(std::getenv("HOTD3_DEBUG_FPS"), "1");
     static const bool guns_on = std::getenv("HOTD3_DEBUG_GUNS") && !std::strcmp(std::getenv("HOTD3_DEBUG_GUNS"), "1");
-    if (!fps_on && !guns_on) return;
+    static const bool outs_on = std::getenv("HOTD3_DEBUG_OUTPUTS") && !std::strcmp(std::getenv("HOTD3_DEBUG_OUTPUTS"), "1");
+    if (!fps_on && !guns_on && !outs_on) return;
     // Frames per second and the longest frame, over about the last half second: the intervals between the presents
     // in it, first to last. (It used to count presents in a window that closed at the first check past 500 ms: 30
     // or 31 presents in 500-517 ms, so a perfectly steady 60 read anywhere from 58 to 62 -- Harry's "still goes
@@ -462,6 +464,25 @@ void debug_frame(SDL_Window* win, bool presented) {
                           g.start ? "START" : "-----", g.offscreen ? " OFFSCREEN" : "");
             lines.push_back(buf);
         }
+    }
+    if (outs_on) {  // the outputs as the recoil / lamp tools get them; * = changed in the last half second
+        namespace o = io::outputs;
+        const Uint64 ms = SDL_GetTicks();
+        auto item = [&](o::Id id, const char* label, bool count) {
+            const uint64_t c = o::changed_ms(id);
+            std::string s = std::string(label) + " " + std::to_string(o::value(id)) + (c && ms - c < 500 ? "*" : " ");
+            if (count) s += "(" + std::to_string(o::rises(id)) + ")";
+            return s + "  ";
+        };
+        for (int p = 0; p < 2; ++p) {
+            const auto at = [&](o::Id p1) { return o::Id(int(p1) + p); };
+            lines.push_back("OUT P" + std::to_string(p + 1) + "  " + item(at(o::P1_CtmRecoil), "Recoil", true) +
+                            item(at(o::P1_Damaged), "Damaged", true) + item(at(o::P1_Ammo), "Ammo", false) +
+                            item(at(o::P1_Clip), "Clip", false) + item(at(o::P1_Life), "Life", false) +
+                            item(at(o::P1_LmpStart), "StartLamp", false));
+        }
+        lines.push_back("OUT     " + item(o::Lamp2, "Lamp2", false) + item(o::Lamp3, "Lamp3", false) + item(o::Lamp5, "Lamp5", false) +
+                        item(o::Lamp6, "Lamp6", false) + "pause " + std::to_string(int(o::paused())));
     }
     int ww = 0, wh = 0;
     SDL_GetWindowSizeInPixels(win, &ww, &wh);
