@@ -415,7 +415,11 @@ int main(int argc, char** argv) {
     // HOTD3_QUIT_AFTER=S (testing): quit the normal way (as closing the window does) after S seconds.
     const double quit_after = std::getenv("HOTD3_QUIT_AFTER") ? std::atof(std::getenv("HOTD3_QUIT_AFTER")) : 0;
     const Uint64 started = SDL_GetTicks();
+    // HOTD3_TRACE_PRESENT: a main-loop pass over 25 ms is logged with where its time went (frame pacing).
+    static const bool trace_loop = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
     while (running) {
+        const Uint64 loop_t0 = SDL_GetTicksNS();
+        Uint64 t_events = 0, t_menu = 0, t_present = 0, t_dbg = 0, n_events = 0;
         if (quit_after > 0 && double(SDL_GetTicks() - started) >= quit_after * 1000) running = false;
         // HOTD3_TEST_F11_AT=S1,S2,... (testing): toggle fullscreen at those seconds, as F11 would.
         if (static const char* f11 = std::getenv("HOTD3_TEST_F11_AT"); f11) {
@@ -479,7 +483,9 @@ int main(int argc, char** argv) {
             capture();
         }
         SDL_Event e;
+        const Uint64 ev_t0 = SDL_GetTicksNS();
         while (SDL_PollEvent(&e)) {
+            ++n_events;
             if (e.type == SDL_EVENT_QUIT) running = false;
             if (pause_menu::handle_event(win, e)) continue;  // the pause menu (opening it; its input)
             // F11 or Alt+Enter: toggle fullscreen (desktop resolution; picture scaled to fit).
@@ -508,8 +514,11 @@ int main(int argc, char** argv) {
             gpu::to_screen_coords(e);
             io::input::handle_event(e);
         }
+        t_events = SDL_GetTicksNS() - ev_t0;
+        const Uint64 menu_t0 = SDL_GetTicksNS();
         if (!pause::active()) io::input::update();  // (paused: the game gets no input)
         pause_menu::frame(win);
+        t_menu = SDL_GetTicksNS() - menu_t0;
         if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
         // Netplay (lockstep): the session ended (15 s without the other PC: "Timed out"), or the games went apart.
         if (netplay::sync_active()) {
@@ -586,9 +595,20 @@ int main(int argc, char** argv) {
             }
         }
         // A present blocks for the display refresh (vsync); with no new frame, poll again shortly.
+        const Uint64 pr_t0 = SDL_GetTicksNS();
         const bool presented = gpu::present();
+        t_present = SDL_GetTicksNS() - pr_t0;
         pause_menu::debug_frame(win, presented);
+        t_dbg = SDL_GetTicksNS() - pr_t0 - t_present;
         if (!presented) gpu::wait_for_picture(1);
+        if (trace_loop) {
+            const Uint64 total = SDL_GetTicksNS() - loop_t0;
+            if (total > 25'000'000ull)
+                std::fprintf(stderr, "[loop] %.1f s: pass took %.1f ms: events %.1f ms (%llu), input+menu %.1f ms, present %.1f ms, "
+                                     "debug overlay %.1f ms, other %.1f ms\n", log::uptime(), total / 1e6, t_events / 1e6,
+                             (unsigned long long)n_events, t_menu / 1e6, t_present / 1e6, t_dbg / 1e6,
+                             (total - t_events - t_menu - t_present - t_dbg) / 1e6);
+        }
     }
     // Exit without tearing the renderer down: guest threads (the GPU thread included) are
     // detached and keep running until the process ends, so destroying the Vulkan device or

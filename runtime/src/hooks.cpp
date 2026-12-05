@@ -55,6 +55,8 @@ void request_scene_skip() {}
 // 6 = full) at 0x276760 (P2 0x27698C). Lives are 0 while not playing (attract, continue).
 namespace {
 constexpr uint32_t kLives = 0x00276714, kAmmo = 0x00276760, kPlayerStride = 0x22C;
+// The reload (pump) animation is playing (u8, 1 for its 22 frames; Harry's HOTD3_TRACE_RELOAD run): P1 0x27676C.
+constexpr uint32_t kReloading = 0x0027676C;
 constexpr uint8_t kShells = 6;
 int env_int(const char* name) {
     const char* e = std::getenv(name);
@@ -346,24 +348,14 @@ void per_vblank() {
             prev[p] = std::move(cur);
         }
     }
-    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it -- from
-    // the reload press (with shells to load) until the shotgun is full again and can fire (at least
-    // a moment, in case the shells go in at once, or the gun was already full).
-    {
-        static Uint64 seen[2] = {0, 0}, since[2] = {0, 0};
-        static bool reloading[2] = {false, false};
-        const Uint64 now = SDL_GetTicksNS();
-        for (int p = 0; p < 2; ++p) {
-            const uint8_t ammo = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
-            const Uint64 r = io::input::last_reload_ns(p);
-            if (r != seen[p]) {
-                seen[p] = r;
-                if (player_in_game(p)) reloading[p] = true, since[p] = now;  // (full too: the mark shows for the reload)
-            }
-            if (reloading[p] && ((ammo >= kShells && now - since[p] > 250'000'000ull) || !player_in_game(p))) reloading[p] = false;
-            // (Also while the RESCUE! popup is up: no shooting until it goes.)
-            gpu::crosshair::set_reload(p, reloading[p] || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
-        }
+    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it, while the game's
+    // reload (pump) animation plays: the player's reload flag (kReloading), 1 for its 22 frames, with a full gun too.
+    // (It used to follow the reload press until the shells were back, at least 250 ms: Harry, "almost as if it is
+    // on a timer".)
+    for (int p = 0; p < 2; ++p) {
+        const bool reloading = player_in_game(p) && rd<uint8_t>(kReloading + uint32_t(p) * kPlayerStride) != 0;
+        // (Also while the RESCUE! popup is up: no shooting until it goes.)
+        gpu::crosshair::set_reload(p, reloading || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
     }
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).

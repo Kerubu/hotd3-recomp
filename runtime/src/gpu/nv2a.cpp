@@ -1591,7 +1591,12 @@ bool present() {
             std::lock_guard lk(g.m);
             start_now = g.pcrtc_start & (mem::kRamSize - 1);  // (the newest buffer by then)
         }
-        if (g_display_seq.load(std::memory_order_acquire) != seq) return false;  // (a tick came meanwhile: next pass)
+        if (g_display_seq.load(std::memory_order_acquire) != seq) {  // (a tick came meanwhile: next pass)
+            if (std::getenv("HOTD3_TRACE_PRESENT"))
+                std::fprintf(stderr, "[present] a tick came during the wait (due %.1f ms after its tick)\n",
+                             std::chrono::duration<double, std::milli>(due - tick_at).count());
+            return false;
+        }
         now = Clock::now();
     }
     if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
