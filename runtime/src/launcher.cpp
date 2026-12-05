@@ -1418,7 +1418,7 @@ bool run() {
                             // (From the aim row, the gamepad aims too -- with the stick the player had, or the right one.)
                             if (!g_detect.pad_only) {
                                 const std::string a = settings::get(key_of(g_detect.player, "aim").c_str());
-                                if (a != "pad" && a != "pad_left") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                                if (a != "pad" && a != "pad_left" && a != "pad_abs" && a != "pad_left_abs") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
                             }
                             settings::set(key_of(g_detect.player, "pad").c_str(), std::to_string(i + 1));
                         }

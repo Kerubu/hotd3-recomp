@@ -666,13 +666,15 @@ std::vector<Input> g_pause_bind;                 // the pause menu (keys; any ga
 Uint64 g_last_tick = 0;
 Uint64 g_loop_gap_max_ns = 0;  // longest time between update() calls since the last report
 
-bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; }
+bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
 // The system mouse drives the players aiming with it; when none does, it also moves (and its
 // buttons fire for) the first player aiming with a gamepad, so mouse and stick both work.
 bool takes_system_mouse(int i) {
     if (g_p[i].aim == "mouse") return true;
-    if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !pad_aim(g_p[i])) return false;
-    return i == 0 || !pad_aim(g_p[0]);
+    // (Not a stick that aims absolutely: it sets the place every update, so the mouse couldn't move it.)
+    const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; };
+    if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !rel(g_p[i])) return false;
+    return i == 0 || !rel(g_p[0]);
 }
 
 // Buttons of a player's aim device. Mice: left, right, middle, x1, x2. Wiimotes: B = left,
@@ -781,16 +783,27 @@ struct PadTriggers {
     int sent;       // the fired bits last sent (-1: none yet)
 };
 std::vector<PadTriggers> g_trigger_state;
-void set_triggers(SDL_Gamepad* g, bool normal, bool right_fired = false, bool left_fired = false) {
+void set_triggers(SDL_Gamepad* g, const std::string& right, const std::string& left, bool right_fired = false,
+                  bool left_fired = false) {
     Ds5Effects e{};
     e.enable1 = 0x04 | 0x08;  // right and left trigger effects
-    trigger_effect(normal ? "off" : settings::get("ds_right_trigger"), right_fired, e.right_trigger);
-    trigger_effect(normal ? "off" : settings::get("ds_left_trigger"), left_fired, e.left_trigger);
+    trigger_effect(right, right_fired, e.right_trigger);
+    trigger_effect(left, left_fired, e.left_trigger);
     SDL_SendGamepadEffect(g, &e, sizeof e);
+}
+// Setting "ds_triggers": each trigger's feel follows what it's bound to for the pad's player -- the gun trigger's
+// break for Trigger, the pump's resistance for Reload, none otherwise (Harry). Input code 101 = R2, 100 = L2.
+std::string trigger_kind(int owner, int code) {
+    if (owner < 0) return "off";
+    for (int a = 0; a < 2; ++a)
+        for (const Input& in : g_p[owner].bind[a])
+            if (in.kind == Input::kPad && in.code == code) return a == 0 ? "fire" : "pump";
+    return "off";
 }
 // Each update: a DualSense's gun triggers follow their pull (break away at the press, re-arm when let back up).
 void update_triggers(const bool (&shot)[2]) {
-    static const std::string right = settings::get("ds_right_trigger"), left = settings::get("ds_left_trigger");
+    static const bool on = settings::get("ds_triggers") != "off";
+    if (!on) return;
     for (SDL_Gamepad* g : g_pads) {
         if (SDL_GetGamepadType(g) != SDL_GAMEPAD_TYPE_PS5) continue;
         const SDL_JoystickID id = SDL_GetGamepadID(g);
@@ -805,7 +818,8 @@ void update_triggers(const bool (&shot)[2]) {
         for (int i = 0; i < 2; ++i)
             if (player_pad(g_p[i]) == g) owner = i;
         const bool live = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner) && !gpu::crosshair::reload_shown(owner);
-        const bool fire[2] = {right == "fire", left == "fire"};
+        const std::string kind[2] = {trigger_kind(owner, 101), trigger_kind(owner, 100)};
+        const bool fire[2] = {kind[0] == "fire", kind[1] == "fire"};
         const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_LEFT_TRIGGER};
         for (int t = 0; t < 2; ++t) {
             const int pos = std::clamp(int(SDL_GetGamepadAxis(g, ax[t])) * 255 / 32767, 0, 255);
@@ -819,10 +833,13 @@ void update_triggers(const bool (&shot)[2]) {
                 if ((it->deep[t] && pos < kRearmDeep) || pos < kBiteFrom) it->fired[t] = false;
             }
         }
-        const int bits = live ? int(it->fired[0]) | int(it->fired[1]) << 1 : 4;
+        // (The gun trigger only while live; the pump keeps its resistance all the time -- Harry.)
+        const std::string eff[2] = {fire[0] && !live ? "off" : kind[0], fire[1] && !live ? "off" : kind[1]};
+        const int bits = (int(it->fired[0]) | int(it->fired[1]) << 1 | int(live) << 2) ^
+                         (int(eff[0] == "fire") << 3 | int(eff[0] == "pump") << 4 | int(eff[1] == "fire") << 5 | int(eff[1] == "pump") << 6);
         if (bits != it->sent) {
             it->sent = bits;
-            set_triggers(g, !live, it->fired[0], it->fired[1]);
+            set_triggers(g, eff[0], eff[1], it->fired[0], it->fired[1]);
         }
     }
 }
@@ -1126,6 +1143,17 @@ void update() {
         if (p.raw) {
             p.x = p.raw->x;
             p.y = p.raw->y;
+        } else if (p.aim == "pad_abs" || p.aim == "pad_left_abs") {
+            // The stick's tilt is the place on the screen (centre = centre, full tilt = the edge): for lightguns
+            // that aim as a joystick (Harry).
+            if (SDL_Gamepad* g = player_pad(p)) {
+                const bool left = p.aim == "pad_left_abs";
+                const float sx = float(SDL_GetGamepadAxis(g, left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX)) / 32767.0f;
+                const float sy = float(SDL_GetGamepadAxis(g, left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)) / 32767.0f;
+                const float ext = io::aim_extent();  // (widescreen: the stick's edge is the wide screen's edge)
+                p.x = std::clamp(320.0f + std::clamp(sx, -1.0f, 1.0f) * (320.0f + ext), -ext, 640.0f + ext);
+                p.y = std::clamp(240.0f + std::clamp(sy, -1.0f, 1.0f) * 240.0f, 0.0f, 480.0f);
+            }
         } else if (p.aim == "pad" || p.aim == "pad_left") {
             if (SDL_Gamepad* g = player_pad(p)) {
                 const bool left = p.aim == "pad_left";
@@ -1266,7 +1294,8 @@ bool crosshair(int p, float& x, float& y) {
 
 std::vector<Device> aim_devices() {
     std::vector<Device> d = {{"mouse", "System mouse"}, {"pad", "Gamepad (right stick)"},
-                             {"pad_left", "Gamepad (left stick)"}, {"none", "None"}};
+                             {"pad_left", "Gamepad (left stick)"}, {"pad_abs", "Gamepad (right stick, absolute)"},
+                             {"pad_left_abs", "Gamepad (left stick, absolute)"}, {"none", "None"}};
     for (const std::string& n : raw_device_names()) d.push_back({"raw:" + n, n + " (raw)"});
 #ifdef __linux__
     for (const WiiDev& w : scan_wii()) d.push_back({"raw:" + w.name, w.name + " (IR pointer, sensor bar)"});
@@ -1328,7 +1357,7 @@ void feedback(int p, bool shot, bool hit) {
 }
 void reset_feedback() {
     for (SDL_Gamepad* g : g_pads)
-        if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5) set_triggers(g, true);
+        if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5) set_triggers(g, "off", "off");
     g_trigger_state.clear();
 }
 
