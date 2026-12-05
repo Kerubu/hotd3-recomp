@@ -1157,6 +1157,17 @@ void toggle_fullscreen() {
                 (!best || modes[i]->refresh_rate > best->refresh_rate))
                 best = modes[i];
     }
+#ifdef _WIN32
+    // Asked for real fullscreen: a real display mode (the desktop's size and refresh), never SDL's
+    // "fullscreen desktop" (a null mode), which is a borderless window again.
+    if (exclusive && !best && desk) {
+        if (!modes) modes = SDL_GetFullscreenDisplayModes(d, &n);
+        for (int i = 0; i < n; ++i)
+            if (modes[i]->w == desk->w && modes[i]->h == desk->h &&
+                (!best || std::fabs(modes[i]->refresh_rate - desk->refresh_rate) < std::fabs(best->refresh_rate - desk->refresh_rate)))
+                best = modes[i];
+    }
+#endif
     SDL_SetWindowFullscreenMode(g_window, best);
     SDL_SetWindowFullscreen(g_window, true);
     reset_surface_soon();
