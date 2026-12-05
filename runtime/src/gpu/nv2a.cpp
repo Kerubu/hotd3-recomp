@@ -1497,7 +1497,16 @@ void report_dwm_timing() {
     long long vb = 0, per = 0;
     unsigned long long cnt = 0;
     static unsigned long long last_cnt = 0;
-    if (!platform::dwm_timing(vb, per, cnt)) {
+    // The monitor the window is on, from the display driver, if it can say; else the compositor's own timing (one
+    // for the whole desktop: with monitors at different rates, maybe another monitor's).
+    void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(g_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    static bool said_source = false;
+    if (platform::monitor_timing(hwnd, vb, per, cnt)) {
+        if (!said_source) std::fprintf(stderr, "[present] timing from this monitor's own vblanks (%.3f ms)\n", double(per) / 1e6);
+        said_source = true;
+    } else if (!platform::monitor_timing_failed()) {
+        return;  // (watching the monitor: a few refreshes until its timing is known)
+    } else if (!platform::dwm_timing(vb, per, cnt)) {
         g_dwm_failed = true;  // no compositor timing: mode 0 from the next present
         g_pacing = -1;
         g_dwm_mode = g_fresh_only = g_dwm_lock = false;
