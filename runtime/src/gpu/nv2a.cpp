@@ -1595,8 +1595,17 @@ bool present() {
         const s64 t = g_tick_ns.load(std::memory_order_relaxed);
         const auto prev_tick = tick_at;
         tick_at = t ? Clock::time_point(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(t))) : now;
-        fast_ticks = g_fast_hold.load(std::memory_order_relaxed) ||
-                     (prev_tick.time_since_epoch().count() && tick_at - prev_tick < std::chrono::milliseconds(12));
+        // (Three short tick intervals in a row, not one: a tick that came a few ms late, the next one on time, is
+        // one short interval -- taken for fast-forward, that tick's picture went by unshown, a stutter now and
+        // then with V-Sync on a 60 Hz display, in Harry's test15 log.)
+        static int short_run = 0;
+        const bool short_gap = prev_tick.time_since_epoch().count() && tick_at - prev_tick < std::chrono::milliseconds(12);
+        short_run = short_gap ? short_run + 1 : 0;
+        fast_ticks = g_fast_hold.load(std::memory_order_relaxed) || short_run >= 3;
+        static const bool tgap = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
+        if (tgap && short_gap)
+            std::fprintf(stderr, "[pace] vblank %llu: only %.2f ms after the tick before\n", (unsigned long long)seq,
+                         std::chrono::duration<double, std::milli>(tick_at - prev_tick).count());
         flip_noted = false;
     }
     const bool flipped = start_now != shown_start;
