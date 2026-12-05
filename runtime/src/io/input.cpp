@@ -730,6 +730,34 @@ std::vector<Input> parse(const std::string& s) {
     return out;
 }
 
+SDL_Gamepad* player_pad(const Player& p);
+
+// ---- Controller feedback: vibration on shots and hits, DualSense adaptive triggers (Harry).
+std::atomic<int> g_fb_shot[2] = {}, g_fb_hit[2] = {};
+std::vector<SDL_JoystickID> g_triggers_set;  // DualSense pads given their trigger effects
+// DualSense output report (SDL_SendGamepadEffect), as in SDL's testcontroller: the trigger effects at 10 and 21.
+struct Ds5Effects {
+    Uint8 enable1, enable2, rumble_right, rumble_left, headphone_vol, speaker_vol, mic_vol, audio_enable, mic_light,
+        audio_mute;
+    Uint8 right_trigger[11], left_trigger[11];
+    Uint8 unknown1[6], led_flags, unknown2[2], led_anim, led_brightness, pad_lights, led_r, led_g, led_b;
+};
+// Effects (the controller's own modes): 0x05 off; 0x01 continuous resistance (from, force); 0x02 resistance in a
+// section of the pull (from, to, force), which gives way past its end -- a trigger's break.
+void trigger_effect(const std::string& kind, Uint8* out) {
+    std::memset(out, 0, 11);
+    if (kind == "fire") out[0] = 0x02, out[1] = 0x50, out[2] = 0xA0, out[3] = 0xFF;      // a firm break, then free
+    else if (kind == "pump") out[0] = 0x01, out[1] = 0x20, out[2] = 0xB4;               // heavy all the way, like a pump
+    else out[0] = 0x05;
+}
+void set_triggers(SDL_Gamepad* g, bool normal) {
+    Ds5Effects e{};
+    e.enable1 = 0x04 | 0x08;  // right and left trigger effects
+    trigger_effect(normal ? "off" : settings::get("ds_right_trigger"), e.right_trigger);
+    trigger_effect(normal ? "off" : settings::get("ds_left_trigger"), e.left_trigger);
+    SDL_SendGamepadEffect(g, &e, sizeof e);
+}
+
 SDL_Gamepad* player_pad(const Player& p) {
     return p.pad >= 1 && p.pad <= int(g_pads.size()) ? g_pads[size_t(p.pad - 1)] : nullptr;
 }
@@ -998,6 +1026,29 @@ void update() {
             if (!SDL_GetWindowMouseGrab(w)) SDL_SetWindowMouseGrab(w, true);
         }
 #endif
+    // Controller feedback (asked for from the game's thread, done here on the window's).
+    {
+        static const bool rumble = settings::get("pad_rumble") != "off";
+        static Uint64 hit_until[2] = {};
+        const Uint64 ms = SDL_GetTicks();
+        for (int i = 0; i < 2; ++i) {
+            const int shots = g_fb_shot[i].exchange(0), hits = g_fb_hit[i].exchange(0);
+            SDL_Gamepad* g = player_pad(g_p[i]);
+            if (!g || !rumble) continue;
+            if (hits) {
+                SDL_RumbleGamepad(g, 0xFFFF, 0xFFFF, 400);  // heavy
+                hit_until[i] = ms + 400;
+            } else if (shots && ms >= hit_until[i]) {
+                SDL_RumbleGamepad(g, 0x3000, 0xE000, 70);  // a short click
+            }
+        }
+        for (SDL_Gamepad* g : g_pads)
+            if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5 &&
+                std::find(g_triggers_set.begin(), g_triggers_set.end(), SDL_GetGamepadID(g)) == g_triggers_set.end()) {
+                g_triggers_set.push_back(SDL_GetGamepadID(g));
+                set_triggers(g, false);
+            }
+    }
     // Presses on raw devices (counted by their reader threads), taken once per device.
     int raw_presses[2][16] = {};
     for (int i = 0; i < 2; ++i)
@@ -1021,7 +1072,7 @@ void update() {
                     const float v = float(std::atof(settings::get("pad_sensitivity").c_str()));
                     return v > 0.05f ? v : 1.0f;
                 }();
-                const float kSpeed = 700.0f * sens;  // game pixels per second at full tilt
+                const float kSpeed = 900.0f * sens;  // game pixels per second at full tilt (700 felt slow at 100%: Harry)
                 p.x = std::clamp(p.x + axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX) * kSpeed * dt, -io::aim_extent(),
                                  640.0f + io::aim_extent());
                 p.y = std::clamp(p.y + axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY) * kSpeed * dt, 0.0f, 480.0f);
@@ -1202,6 +1253,17 @@ std::vector<std::string> raw_device_names(bool* access_ok) {
     if (access_ok) *access_ok = true;
 #endif
     return out;
+}
+
+void feedback(int p, bool shot, bool hit) {
+    if (p < 0 || p > 1) return;
+    if (shot) ++g_fb_shot[p];
+    if (hit) ++g_fb_hit[p];
+}
+void reset_feedback() {
+    for (SDL_Gamepad* g : g_pads)
+        if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5) set_triggers(g, true);
+    g_triggers_set.clear();
 }
 
 }  // namespace hotd3::io::input

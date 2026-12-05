@@ -253,6 +253,15 @@ const std::vector<Option> kOptions = {
     {"pad_sensitivity", nullptr, "Controls", "Gamepad aim speed",
      "How fast a gamepad stick moves the crosshair.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}}, "1"},
+    {"pad_rumble", nullptr, "Controls", "Gamepad vibration",
+     "A short click of vibration when your shotgun fires, and a heavy one when you take a hit.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"ds_right_trigger", nullptr, "Controls", "DualSense R2 feel",
+     "The DualSense's adaptive trigger on R2: a gun trigger's firm break, a pump's heavy pull, or normal.",
+     {{"fire", "Gun trigger"}, {"pump", "Shotgun pump"}, {"off", "Off"}}, "fire"},
+    {"ds_left_trigger", nullptr, "Controls", "DualSense L2 feel",
+     "The DualSense's adaptive trigger on L2: a gun trigger's firm break, a pump's heavy pull, or normal.",
+     {{"fire", "Gun trigger"}, {"pump", "Shotgun pump"}, {"off", "Off"}}, "pump"},
     {"outputs", "HOTD3_OUTPUTS", "Controls", "Recoil / lamp outputs",
      "Sends the game's outputs the way MAME does, for MAMEHooker, QMamehook and similar tools (gun "
      "recoil, rumble, lamps): P1/P2_CtmRecoil at each shot, _Ammo, _Clip, _Life, _Damaged when hit, "

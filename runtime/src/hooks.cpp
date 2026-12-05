@@ -189,6 +189,7 @@ void game_outputs() {
         o::set(id(o::P1_Ammo), shells);
         o::set(id(o::P1_Clip), shells > 0);
         o::set(id(o::P1_Life), lives);
+        if (shot || hit) io::input::feedback(p, shot, hit);  // gamepad vibration
         if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)\n", p + 1, shells);
         if (trace && hit) std::fprintf(stderr, "[outputs] P%d hit (%d lives)\n", p + 1, lives);
     }

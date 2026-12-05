@@ -528,6 +528,7 @@ int main(int argc, char** argv) {
             settings::forget_applied_env();
             for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
+            io::input::reset_feedback();
             audio::apu::shutdown();
             SDL_SetWindowFullscreen(win, false);
             SDL_SyncWindow(win);
@@ -580,6 +581,7 @@ int main(int argc, char** argv) {
             settings::forget_applied_env();
             for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
+            io::input::reset_feedback();
             audio::apu::shutdown();
             SDL_SetWindowFullscreen(win, false);
             log::end("debug stage selection: chapter cleared");
@@ -637,6 +639,7 @@ int main(int argc, char** argv) {
     // SDL audio stream), and fullscreen is left so a changed display mode is restored.
     // (Netplay: the other PC is told at once -- "The other player left" -- rather than timing out.)
     if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
+    io::input::reset_feedback();  // (the DualSense's triggers back to normal)
     audio::apu::shutdown();
     SDL_SetWindowFullscreen(win, false);
     SDL_SyncWindow(win);
