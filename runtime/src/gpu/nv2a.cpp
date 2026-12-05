@@ -1583,10 +1583,12 @@ bool present() {
     // (Not while fast-forwarding: the next tick came before the due time every frame, so the sleep below gave up
     // on each picture and the display stood still while Tab was held.)
     const bool steady = (!g_vs_k || g_fresh_only) && !pause::active() && !fast_ticks;
-    const auto due = tick_at + std::chrono::microseconds(s64(std::clamp(flip_late_ms + 0.5, 0.5, 8.0) * 1000.0));
+    const auto due = tick_at + std::chrono::microseconds(s64(std::clamp(flip_late_ms + 0.5, 0.5, 15.0) * 1000.0));
     bool fresh = seq != shown_seq && (flipped || now >= due);
     if (fresh && steady && now < due) {
-        platform::sleep_until(due);  // (under 8 ms: the same moment after every tick)
+        // (Up to 15 ms, not 8: on Harry's PC the flips come 9-12 ms after the tick at any resolution scale, so with
+        // an 8 ms cap every picture went up as its flip came -- unsteady, 8-41 ms apart in the minute line.)
+        platform::sleep_until(due);  // (the same moment after every tick)
         {
             std::lock_guard lk(g.m);
             start_now = g.pcrtc_start & (mem::kRamSize - 1);  // (the newest buffer by then)
