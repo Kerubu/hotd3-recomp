@@ -603,7 +603,9 @@ int main(int argc, char** argv) {
         if (!presented) gpu::wait_for_picture(1);
         if (trace_loop) {
             const Uint64 total = SDL_GetTicksNS() - loop_t0;
-            if (total > 25'000'000ull)
+            // (Also a pass whose work outside the present took over 8 ms: a fresh tick's pass began 13-16 ms late
+            // dozens of times a minute in Harry's test17 log.)
+            if (total > 25'000'000ull || total - t_present > 8'000'000ull)
                 std::fprintf(stderr, "[loop] %.1f s: pass took %.1f ms: events %.1f ms (%llu), input+menu %.1f ms, present %.1f ms, "
                                      "debug overlay %.1f ms, other %.1f ms\n", log::uptime(), total / 1e6, t_events / 1e6,
                              (unsigned long long)n_events, t_menu / 1e6, t_present / 1e6, t_dbg / 1e6,

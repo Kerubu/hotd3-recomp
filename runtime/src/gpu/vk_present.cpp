@@ -447,7 +447,15 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
     const int f = g_frame;
     wait_presenter(g_cb_value[f]);  // this frame's command buffer is free again
     uint32_t idx = 0;
+    static const bool trace = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
+    const Uint64 acq_t0 = trace ? SDL_GetTicksNS() : 0;
     VkResult r = vkAcquireNextImageKHR(g_dev, g_sc, 1000000000ull, g_acquire_sem[f], VK_NULL_HANDLE, &idx);
+    // HOTD3_TRACE_PRESENT: waiting here for a swapchain image means the display hadn't yet shown the frame before
+    // (FIFO, two images): it missed its refresh -- a repeated frame on screen that the game's own timing can't see.
+    if (trace) {
+        const double ms = double(SDL_GetTicksNS() - acq_t0) / 1e6;
+        if (ms > 2.0) std::fprintf(stderr, "[pace] waited %.2f ms for a swapchain image (the display was a refresh behind)\n", ms);
+    }
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         g_need_rebuild = true;
         return submit_without_present();
