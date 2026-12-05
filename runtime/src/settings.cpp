@@ -137,13 +137,16 @@ const std::vector<Option> kOptions = {
      "the guns. Always shown while \"Mouse cursor\" above is on.",
      {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
-     "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
-     "first time. A custom image below replaces them.",
+     "Gun marks: the game's own (as in its Test Menu and the home versions), read from your game files. "
+     "A custom image below replaces them.",
      {{"gunmark", "Gun marks"}}, "gunmark"},  // (one choice: not shown; the plain cross was removed -- HOTD3_CROSSHAIR_STYLE=simple for testing)
+    {"gunmark_style", "HOTD3_GUNMARK_STYLE", "Display", "Gun mark",
+     "Which of the game's four gun marks to use (the Test Menu's GUN MARK choices). Each has its own reload "
+     "mark with an X. A custom crosshair image below replaces it.",
+     {{"a", "Wheel"}, {"b", "Star"}, {"c", "Ring (default)"}, {"d", "Brackets"}}, "c"},
     {"crosshair_reload", "HOTD3_CROSSHAIR_RELOAD", "Display", "Reload mark",
-     "With the game's gun marks: while you reload, the mark shows an X across its ring in "
-     "place of the centre dot (as in the home versions), until you can shoot again. A picture of it "
-     "(white, tinted per player) can be put in work/hdd/crosshair_reload.png.",
+     "With the game's gun marks: while you reload, the mark shows an X in place of the centre dot "
+     "(the game's own reload mark, as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "

@@ -68,6 +68,7 @@ using game_art::decode_dds;
 using game_art::flip_v;
 using game_art::afs_entry;
 using game_art::zip_pictures;
+using game_art::sight;
 ui::Fonts g_fonts;
 void style(float scale) { ui::apply_style(scale); }
 
@@ -78,6 +79,7 @@ void style(float scale) { ui::apply_style(scale); }
 // two DXT3 pictures, stored upside down). Harry: "I want that to be the background, but a little darker
 // to make it look like an actual UI", and the logo as the launcher's title.
 struct Art {
+    SDL_Texture* gunmark[4][3] = {};  // styles a-d: P1, P2, the reload mark (P1's)
     SDL_Texture* house = nullptr;
     SDL_Texture* heroes = nullptr;
     SDL_Texture* logo = nullptr;
@@ -141,6 +143,29 @@ void load_art(SDL_Renderer* ren) {
         afs.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     }
     std::vector<uint8_t> zip;
+    // The gun marks (Display: Gun mark previews), from the common sprites zip.
+    if (afs_entry(afs, "_au_common.zip", zip) || afs_entry(afs, "_aj_common.zip", zip)) {
+        const auto pics = zip_pictures(zip);
+        for (int st = 0; st < 4; ++st) {
+            const std::string n(1, char('a' + st));
+            Rgba x = sight(pics, n + "1batu");
+            if (!x.w) {  // (one white reload mark for both players: shown in player 1's colour)
+                x = sight(pics, n + "batu");
+                const Rgba m = sight(pics, n + "1");
+                double c[3] = {0, 0, 0}, k = 0;
+                for (size_t i = 0; i + 3 < m.px.size(); i += 4)
+                    if (m.px[i + 3] >= 128) { for (int j = 0; j < 3; ++j) c[j] += m.px[i + size_t(j)]; k += 1; }
+                if (k > 0)
+                    for (size_t i = 0; i + 3 < x.px.size(); i += 4)
+                        for (int j = 0; j < 3; ++j) x.px[i + size_t(j)] = uint8_t(x.px[i + size_t(j)] * (c[j] / k) / 255.0);
+            }
+            g_art.gunmark[st][0] = to_texture(ren, sight(pics, n + "1"));
+            g_art.gunmark[st][1] = to_texture(ren, sight(pics, n + "2"));
+            g_art.gunmark[st][2] = to_texture(ren, x);
+            for (SDL_Texture* t : g_art.gunmark[st])
+                if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);  // (pixel art, shown enlarged)
+        }
+    }
     // The attract demo's loading pictures: rows of 256, 128, 64 and 32 lines, each 512 + 128 wide.
     if (afs_entry(afs, "_au_demoload.zip", zip) || afs_entry(afs, "_aj_demoload.zip", zip)) {
         const auto pics = zip_pictures(zip);
@@ -555,6 +580,47 @@ std::mutex g_pick_m;
 std::string g_picked[6];  // set by the file dialog callbacks (any thread): zip, chd, install folder, crosshair P1/P2, net boot .bin
 
 void SDLCALL on_pick(void* which, const char* const* list, int);
+
+// Display: the game's four gun marks as pictures under the Gun mark setting (player 1, player 2, the
+// reload mark), each a button that picks it. Harry: "the option to change crosshair ... including an
+// image preview". Nothing shown until the game is installed (the pictures come from its files).
+void gunmark_previews(float label_w) {
+    if (!g_art.gunmark[2][0]) return;
+    const std::string cur = settings::get("gunmark_style");
+    const bool locked = settings::overridden("gunmark_style");
+    const bool custom = !settings::get("crosshair_image_p1").empty() && !settings::get("crosshair_image_p2").empty();
+    static const char* kNames[4] = {"Wheel", "Star", "Ring", "Brackets"};
+    const ImGuiStyle& st = ImGui::GetStyle();
+    const float avail = ImGui::GetContentRegionAvail().x - label_w;
+    const float cell = std::max(60.0f, (avail - 3 * st.ItemSpacing.x) / 4);
+    const float img = std::min(48.0f, (cell - 2 * st.FramePadding.x - 2 * 2.0f) / 3);  // three pictures a button
+    ImGui::BeginDisabled(locked || custom);
+    for (int s = 0; s < 4; ++s) {
+        ImGui::PushID(s);
+        if (s) ImGui::SameLine();
+        else ImGui::SetCursorPosX(label_w);
+        const bool sel = cur == std::string(1, char('a' + s));
+        ImGui::BeginGroup();
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const ImVec2 size(cell, img + 2 * st.FramePadding.y + ImGui::GetTextLineHeightWithSpacing());
+        if (ImGui::Selectable("##gm", sel, 0, size)) settings::set("gunmark_style", std::string(1, char('a' + s)));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
+            tooltip(custom ? "A custom crosshair image is set for both players: it's used in place of the gun marks."
+                           : "%s: player 1, player 2, and the reload mark.", kNames[s]);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float x0 = p0.x + (cell - 3 * img - 2 * 2.0f) / 2;
+        for (int k = 0; k < 3; ++k)
+            if (SDL_Texture* t = g_art.gunmark[s][k])
+                dl->AddImage(ImTextureID(intptr_t(t)), ImVec2(x0 + k * (img + 2.0f), p0.y + st.FramePadding.y),
+                             ImVec2(x0 + k * (img + 2.0f) + img, p0.y + st.FramePadding.y + img));
+        const ImVec2 ts = ImGui::CalcTextSize(kNames[s]);
+        dl->AddText(ImVec2(p0.x + (cell - ts.x) / 2, p0.y + st.FramePadding.y + img + 2.0f),
+                    ImGui::GetColorU32(sel ? ImGuiCol_Text : ImGuiCol_TextDisabled), kNames[s]);
+        ImGui::EndGroup();
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+}
 
 // The crosshair image rows of the Display section (a file per player; empty: the built-in crosshair).
 void crosshair_image_rows(SDL_Window* win, float label_w) {
@@ -1666,6 +1732,7 @@ bool run() {
             }
             if (ImGui::GetCursorScreenPos().y < row_bottom) ImGui::SetCursorScreenPos(ImVec2(row0.x, row_bottom));
             if (!std::strcmp(o.key, "crosshair_size")) crosshair_image_rows(win, label_w);
+            if (!std::strcmp(o.key, "gunmark_style")) gunmark_previews(label_w);
             if (!std::strcmp(o.key, "shader_cache") && cur == "0") {
                 ImGui::SetCursorPosX(label_w);
                 ImGui::PushTextWrapPos(0.0f);

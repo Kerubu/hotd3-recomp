@@ -3,6 +3,7 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace hotd3::game_art {
@@ -104,6 +105,33 @@ std::map<std::string, Rgba> zip_pictures(const std::vector<uint8_t>& zip) {
         out[name] = decode_dds(f);
     }
     mz_zip_reader_end(&z);
+    return out;
+}
+
+Rgba sight(const std::map<std::string, Rgba>& pics, const std::string& name) {
+    Rgba out;
+    const int pos[4][2] = {{0, 0}, {32, 0}, {0, 32}, {32, 32}};
+    int found = 0;
+    out.w = out.h = 48;
+    out.px.assign(48 * 48 * 4, 0);
+    for (int t = 0; t < 4; ++t) {
+        char suffix[64];
+        std::snprintf(suffix, sizeof suffix, "_scr_sight_%s_%04d.dds", name.c_str(), t);
+        const size_t sl = std::strlen(suffix);
+        for (const auto& [n, im] : pics) {
+            if (n.size() < sl || n.compare(n.size() - sl, sl, suffix) || !im.w) continue;
+            Rgba tile = im;
+            flip_v(tile);
+            for (int y = 0; y < tile.h; ++y)
+                for (int x = 0; x < tile.w; ++x) {
+                    const int dx = pos[t][0] + x, dy = pos[t][1] + y;
+                    if (dx < 48 && dy < 48) std::memcpy(&out.px[(size_t(dy) * 48 + size_t(dx)) * 4], &tile.px[(size_t(y) * size_t(tile.w) + size_t(x)) * 4], 4);
+                }
+            ++found;
+            break;
+        }
+    }
+    if (found != 4) out = {};
     return out;
 }
 

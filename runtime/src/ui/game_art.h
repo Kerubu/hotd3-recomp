@@ -21,5 +21,8 @@ void flip_v(Rgba& im);
 bool afs_entry(const std::vector<uint8_t>& afs, const char* name_end, std::vector<uint8_t>& out);
 // The DDS pictures of a zip held in memory, by file name.
 std::map<std::string, Rgba> zip_pictures(const std::vector<uint8_t>& zip);
+// A gun mark from the common sprites zip's pictures: "scr_sight_<name>" (e.g. "c1", "c2", "cbatu"), four
+// tiles each stored upside down, put together as 48x48. Empty if a tile is missing.
+Rgba sight(const std::map<std::string, Rgba>& pics, const std::string& name);
 
 }  // namespace hotd3::game_art

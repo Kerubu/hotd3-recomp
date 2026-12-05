@@ -59,32 +59,6 @@ struct SprMarks {
     bool batu_white = false;
 };
 SprMarks g_spr;
-game_art::Rgba sight(const std::map<std::string, game_art::Rgba>& pics, const std::string& name) {
-    game_art::Rgba out;
-    const int pos[4][2] = {{0, 0}, {32, 0}, {0, 32}, {32, 32}};
-    int found = 0;
-    out.w = out.h = 48;
-    out.px.assign(48 * 48 * 4, 0);
-    for (int t = 0; t < 4; ++t) {
-        char suffix[64];
-        std::snprintf(suffix, sizeof suffix, "_scr_sight_%s_%04d.dds", name.c_str(), t);
-        const size_t sl = std::strlen(suffix);
-        for (const auto& [n, im] : pics) {
-            if (n.size() < sl || n.compare(n.size() - sl, sl, suffix) || !im.w) continue;
-            game_art::Rgba tile = im;
-            game_art::flip_v(tile);
-            for (int y = 0; y < tile.h; ++y)
-                for (int x = 0; x < tile.w; ++x) {
-                    const int dx = pos[t][0] + x, dy = pos[t][1] + y;
-                    if (dx < 48 && dy < 48) std::memcpy(&out.px[(size_t(dy) * 48 + size_t(dx)) * 4], &tile.px[(size_t(y) * size_t(tile.w) + size_t(x)) * 4], 4);
-                }
-            ++found;
-            break;
-        }
-    }
-    if (found != 4) out = {};
-    return out;
-}
 const SprMarks& spr_marks() {
     if (g_spr.tried) return g_spr;
     g_spr.tried = true;
@@ -102,11 +76,11 @@ const SprMarks& spr_marks() {
     std::string style = "c";
     if (const char* e = std::getenv("HOTD3_GUNMARK_STYLE"); e && e[0] >= 'a' && e[0] <= 'd' && !e[1]) style = e;
     for (int p = 0; p < 2; ++p) {
-        g_spr.mark[p] = sight(pics, style + char('1' + p));
-        g_spr.batu[p] = sight(pics, style + char('1' + p) + "batu");
+        g_spr.mark[p] = game_art::sight(pics, style + char('1' + p));
+        g_spr.batu[p] = game_art::sight(pics, style + char('1' + p) + "batu");
     }
     if (!g_spr.batu[0].w) {  // (one white X mark for both players)
-        g_spr.batu[0] = g_spr.batu[1] = sight(pics, style + "batu");
+        g_spr.batu[0] = g_spr.batu[1] = game_art::sight(pics, style + "batu");
         g_spr.batu_white = g_spr.batu[0].w > 0;
     }
     g_spr.ok = g_spr.mark[0].w && g_spr.mark[1].w;
