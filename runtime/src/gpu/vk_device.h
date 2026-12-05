@@ -26,6 +26,7 @@ struct Context {
     bool aniso = false;               // samplerAnisotropy enabled
     bool depth_clamp = false;         // depthClamp enabled (depth clamped per pixel, not per vertex)
     bool swapchain = false;           // VK_KHR_swapchain enabled
+    bool fse = false;                 // VK_EXT_full_screen_exclusive enabled (Windows)
     PFN_vkCmdPushDescriptorSetKHR push_descriptor = nullptr;
     VkSurfaceKHR surface = VK_NULL_HANDLE;  // the window's (if any)
 };

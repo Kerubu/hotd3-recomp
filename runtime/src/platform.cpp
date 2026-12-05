@@ -318,6 +318,7 @@ bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsi
     count = g_vbw.count;
     return true;
 }
+void* monitor_of(void* hwnd) { return hwnd ? MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST) : nullptr; }
 bool monitor_timing_failed() {
     std::lock_guard lk(g_vbw.m);
     return g_vbw.failed;

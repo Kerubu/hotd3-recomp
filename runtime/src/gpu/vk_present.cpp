@@ -3,6 +3,7 @@
 // swapchain image at every present.
 #include "gpu/vk_present.h"
 #include "gpu/vk_device.h"
+#include "platform.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 
 namespace hotd3::gpu::vkp {
 namespace {
@@ -244,8 +246,39 @@ bool build_swapchain() {
     ci.presentMode = g_mode;
     ci.clipped = VK_TRUE;
     ci.oldSwapchain = old;
+#ifdef _WIN32
+    // HOTD3_FULLSCREEN_MODE=exclusive in fullscreen: the display to this swapchain alone (VK_EXT_full_screen_exclusive,
+    // application-controlled; acquired below). (The structs of vulkan_win32.h, which volk is built without.)
+    struct FseInfo { VkStructureType sType; void* pNext; int mode; };
+    struct FseWin32 { VkStructureType sType; const void* pNext; void* hmonitor; };
+    static const bool fse_wanted = [] {
+        const char* a = std::getenv("HOTD3_FULLSCREEN_MODE");
+        return a && !std::strcmp(a, "exclusive");
+    }();
+    FseWin32 fw{VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT, nullptr, nullptr};
+    FseInfo fi{VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT, &fw, 3 /* APPLICATION_CONTROLLED */};
+    const bool fse = fse_wanted && c.fse && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN);
+    if (fse) {
+        fw.hmonitor = platform::monitor_of(
+            SDL_GetPointerProperty(SDL_GetWindowProperties(g_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        ci.pNext = &fi;
+    } else if (fse_wanted && !c.fse) {
+        static bool said = false;
+        if (!said) std::fprintf(stderr, "[present] exclusive fullscreen: the Vulkan driver lacks VK_EXT_full_screen_exclusive\n");
+        said = true;
+    }
+#endif
     VKCHECK(vkCreateSwapchainKHR(g_dev, &ci, nullptr, &g_sc));
     if (old) vkDestroySwapchainKHR(g_dev, old, nullptr);
+#ifdef _WIN32
+    if (fse) {
+        using AcquireFn = VkResult(VKAPI_PTR*)(VkDevice, VkSwapchainKHR);
+        const auto acquire = reinterpret_cast<AcquireFn>(vkGetDeviceProcAddr(g_dev, "vkAcquireFullScreenExclusiveModeEXT"));
+        const VkResult fr = acquire ? acquire(g_dev, g_sc) : VK_ERROR_EXTENSION_NOT_PRESENT;
+        std::fprintf(stderr, "[present] exclusive fullscreen (VK_EXT_full_screen_exclusive): %s (%d)\n",
+                     fr == VK_SUCCESS ? "acquired" : "refused", int(fr));
+    }
+#endif
     vkGetSwapchainImagesKHR(g_dev, g_sc, &n, nullptr);
     g_sc_images.resize(n);
     vkGetSwapchainImagesKHR(g_dev, g_sc, &n, g_sc_images.data());
@@ -419,6 +452,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
         g_need_rebuild = true;
         return submit_without_present();
     }
+    if (r == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) g_need_rebuild = true;  // (Alt-Tab: again when back)
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return submit_without_present();
     VkCommandBuffer cb = g_cb[f];
     VKCHECK(vkResetCommandBuffer(cb, 0));
@@ -648,7 +682,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
         r = vkQueuePresentKHR(c.queue, &pi);
     }
     dev::vk::presenter_submitted(value);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) g_need_rebuild = true;
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || r == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) g_need_rebuild = true;
     g_frame = (g_frame + 1) % kFrames;
     if (shot) {
         wait_presenter(value);

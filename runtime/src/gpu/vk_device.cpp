@@ -126,6 +126,9 @@ bool init(SDL_Window* window) {
         const char* const* se = SDL_Vulkan_GetInstanceExtensions(&sn);
         for (Uint32 i = 0; i < sn; ++i) want.push_back(se[i]);
     }
+    // (Real fullscreen on Windows, VK_EXT_full_screen_exclusive, needs this one.)
+    const bool caps2 = window && has_ext(iexts, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+    if (caps2) want.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     if (has_ext(iexts, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {  // MoltenVK
         want.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
@@ -197,6 +200,12 @@ bool init(SDL_Window* window) {
     if (c.surface && has_ext(dexts, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
         dext.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         c.swapchain = true;
+#ifdef _WIN32
+        if (caps2 && has_ext(dexts, "VK_EXT_full_screen_exclusive")) {
+            dext.push_back("VK_EXT_full_screen_exclusive");
+            c.fse = true;
+        }
+#endif
     }
     if (!has_ext(dexts, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) {
         std::fprintf(stderr, "[vk] %s lacks VK_KHR_push_descriptor\n", c.props.deviceName);
