@@ -1,6 +1,7 @@
 #include "platform.h"
 #include "settings.h"
 #include "game.h"
+#include "io/baseboard.h"
 
 #include <SDL3/SDL.h>
 
@@ -306,6 +307,13 @@ bool hidden(const Option& o) { return !std::strcmp(o.key, "sfx_3d_level"); }
 bool shown(const Option& o) {
     if (hidden(o)) return false;
     if (!std::strcmp(o.key, "coin_rate")) return get("free_play") == "off";
+    // Game language: the Export region's only (Japan plays in Japanese, the USA in English) -- Harry.
+    if (!std::strcmp(o.key, "language")) {
+        std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();  // (once: the launcher asks every frame)
+        if (r == "system") r = sys;
+        return r != "japan" && r != "usa";
+    }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
         if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as")) return get("debug_stage_select") == "on";
