@@ -1908,8 +1908,11 @@ bool crosshair_wanted(int p) {
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     const bool choice = menus && pgraph::glb::choice_screen();
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
-    if (pgraph::glb::cutscene_hides_crosshair(p) && !pgraph::glb::rescue_shown()) return false;
-    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice || pgraph::glb::rescue_shown() : choice && started;
+    if (pgraph::glb::cutscene_hides_crosshair(p)) return false;
+    // (Not brought back for RESCUE! and the DANGER box after it: the game hides the player's shells from HOLD
+    // YOUR FIRE! on, and the crosshair goes with them until play resumes -- Harry: it "reappears when it says
+    // RESCUE! when it shouldn't".)
+    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
 }
 
 // Stutter log: since the last call, the GPU thread's time processing the game's commands (including

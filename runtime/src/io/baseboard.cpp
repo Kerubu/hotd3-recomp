@@ -357,7 +357,7 @@ private:
                     if (p < 2) {
                         // Cabinet wiring as on Virtua Cop 3 (same JVS gun I/O). TODO(hotd3): verify in HOTD3's INPUT TEST.
                         if (g.start) v |= 0x8000;
-                        if (st.service && p == 0) v |= 0x4000;
+                        if (p == 0 ? st.service : st.service2) v |= 0x4000;  // (each side's SERVICE switch)
                         if (g.trigger) v |= 0x0200;
                         if (g.offscreen) v |= 0x0100;  // gun screen sensor: set = pointing off screen
                         if (g.change) v |= 0x0080;  // HOTD3: the shotgun's pump (reload); VC3: change weapon

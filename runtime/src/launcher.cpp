@@ -351,7 +351,7 @@ std::string captured(const SDL_Event& e) {
 }
 
 // Capture targets with player 2: the cabinet buttons (Controls page) and 3, the fast-forward key (Cheats).
-const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c == 2 ? "pause" : "fast_forward"; }
+const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c == 2 ? "pause" : c == 4 ? "service2" : "fast_forward"; }
 
 // One player's controls (aim device, gamepad, button bindings), saved as that player's settings.
 // (Also the Netplay lobby's "Your controls": Player 1's, whichever side this PC plays.)
@@ -532,12 +532,14 @@ void controls_page(float label_w) {
     // Cabinet buttons
     ImGui::Spacing();
     ImGui::SeparatorText("Cabinet");
-    for (int c = 0; c < 3; ++c) {
+    for (const int c : {0, 1, 4, 2}) {  // (4: player 2's SERVICE, added after fast-forward took 3)
         const char* k = cabinet_key(c);
         ImGui::PushID(k);
         const bool cap = g_cap.player == 2 && g_cap.action == c;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service" : "Pause menu");
+        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service (P1)" : c == 4 ? "Service (P2)" : "Pause menu");
+        if (c == 4 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip("Player 2's SERVICE button: a credit on player 2's side with Individual coin chutes.");
         ImGui::SameLine(label_w);
         const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
         const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
@@ -549,7 +551,7 @@ void controls_page(float label_w) {
         ImGui::SameLine();
         if (ImGui::Button("+", ImVec2(bw, 0))) g_cap = {2, c, true, SDL_GetTicks()};
         ImGui::SameLine();
-        if (c < 2) {
+        if (c != 2) {
             if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k, "");
         } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (Esc can't be captured: it cancels)
             for (const auto& o : settings::options())
@@ -559,7 +561,7 @@ void controls_page(float label_w) {
     }
     ImGui::Spacing();
     ImGui::TextWrapped("Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen "
-                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1: test / service. Pause menu: "
+                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1 / F3: test / service P1 / service P2. Pause menu: "
                        "Esc or the gamepad's guide button by default (any gamepad).");
 #ifdef _WIN32
     ImGui::TextWrapped("Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each "

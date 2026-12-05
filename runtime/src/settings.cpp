@@ -267,6 +267,7 @@ const std::vector<Option> kOptions = {
     {"p2_coin", nullptr, "Controls", "", "", {}, "pad:back"},
     {"test", nullptr, "Controls", "", "", {}, "key:F2"},
     {"service", nullptr, "Controls", "", "", {}, "key:F1"},
+    {"service2", nullptr, "Controls", "", "", {}, "key:F3"},  // player 2's SERVICE (individual coin chutes)
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
     {"install_dir", nullptr, "Files", "", "", {}, ""},

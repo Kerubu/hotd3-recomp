@@ -659,7 +659,7 @@ Player g_p[2];
 std::vector<SDL_Gamepad*> g_pads;  // connection order
 std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (lightguns' buttons: AimTrak, ...)
 std::vector<SDL_Scancode> g_keys_down;  // by place on the keyboard (AZERTY etc.: issue #4)
-std::vector<Input> g_test_bind, g_service_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
+std::vector<Input> g_test_bind, g_service_bind, g_service2_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
 std::vector<Input> g_pause_bind;                 // the pause menu (keys; any gamepad)
 Uint64 g_last_tick = 0;
 Uint64 g_loop_gap_max_ns = 0;  // longest time between update() calls since the last report
@@ -834,6 +834,7 @@ void init() {
     pair_joysticks();
     g_test_bind = parse(settings::get("test"));
     g_service_bind = parse(settings::get("service"));
+    g_service2_bind = parse(settings::get("service2"));
     g_ff_bind = parse(settings::get("fast_forward"));
     g_pause_bind = parse(settings::get("pause"));
     for (SDL_Gamepad* g : g_pads) std::fprintf(stderr, "[input] gamepad: %s\n", SDL_GetGamepadName(g));
@@ -1081,10 +1082,11 @@ void update() {
     Player cab;  // test / service: keys, gamepad 1, the system mouse's buttons
     cab.pad = 1;
     cab.mouse_buttons = takes_system_mouse(0) ? g_p[0].mouse_buttons : 0;
-    bool test = false, service = false;
+    bool test = false, service = false, service2 = false;
     for (const Input& in : g_test_bind) test = test || held(cab, in);
     for (const Input& in : g_service_bind) service = service || held(cab, in);
-    io::set_test_service(test, service);
+    for (const Input& in : g_service2_bind) service2 = service2 || held(cab, in);
+    io::set_test_service(test, service, service2);
     bool ff = false;
     for (const Input& in : g_ff_bind) ff = ff || held(cab, in);
     gpu::set_fast_forward(ff);
