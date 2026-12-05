@@ -1511,22 +1511,6 @@ void report_dwm_timing() {
     // (one per guest vblank: 120 Hz -> every 2nd).
     const double per_ms = double(per) / 1e6, expected = 1000.0 / g_refresh;
     const bool ok = std::fabs(per_ms - expected) < 0.005 * expected;
-    // A compositor that keeps another rate (another monitor's, with two at different refresh rates -- Harry's
-    // 60 Hz test: the timer never locked, "free timer, vsync", and drifted against the screen: a skip every 8-20 s)
-    // can't give this display's refreshes: after 2 s of that, vsync'd presents every refresh and the lock on their
-    // own timing (mode 0), as with no compositor timing at all.
-    static int off_rate = 0;
-    off_rate = ok ? 0 : off_rate + 1;
-    if (off_rate > 120) {
-        off_rate = 0;
-        g_dwm_failed = true;
-        g_pacing = -1;
-        g_dwm_mode = g_fresh_only = g_dwm_lock = false;
-        g_vs_locked = false;
-        std::fprintf(stderr, "[present] the desktop compositor runs at %.3f ms, not this display's %.3f ms: vsync'd presents every "
-                             "refresh, timer locked on them\n", per_ms, expected);
-        return;
-    }
     if (ok && !g_vs_locked) {
         g_vs_locked = true;
         std::fprintf(stderr, "[present] phase-locked to the desktop compositor (%.3f ms refresh)\n", per_ms);
