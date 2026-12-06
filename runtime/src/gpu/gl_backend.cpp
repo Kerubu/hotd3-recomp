@@ -1487,6 +1487,7 @@ bool shells_lately(u64 frames) {
         if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + frames >= g_epoch) return true;
     return false;
 }
+u64 g_rating_epoch = ~0ull;  // when a rating / popup last went to a side (hud_zone)
 int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool text_layer = true, bool hud_layer = false) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
     // (The shells are 3D models, moved by hud_enabled; flat pieces in their columns are other
@@ -1501,7 +1502,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // second. Captions are on the text layers.)
     const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f &&
                         (hud_layer || g_epoch > g_cutscene_epoch + 2) &&  // (not profiles' lines in cutscenes)
-                        shells_lately(30) && !on_panel(x0, y0, x1, y1) && y1 - y0 >= 20.0f;
+                        (shells_lately(30) || (g_rating_epoch != ~0ull && g_rating_epoch + 2 >= g_epoch)) &&
+                        !on_panel(x0, y0, x1, y1) && y1 - y0 >= 20.0f;
+    // (Or one already out at a side, still on screen: a BONUS LIFE / BONUS SCORE collected just before a cutscene
+    // outlives the shells, and half a second into the cutscene it went back to the 4:3 place -- Harry's F9 capture.)
     // (At least 20 high: a rating's pieces are 32 high, the card's stray corner 13.)
     // (Nor on or beside a big panel: a corner of the WEAK POINT card's highlight box, at the card's right edge,
     // went off to the right edge alone -- a screenshot.)
@@ -1515,8 +1519,8 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (By its centre: while it fades in it is drawn bigger, with a wide glow, and its right end passed x 175 --
     // it showed in the 4:3 place for its first few frames. A settled EXCELLENT spans x 48-144.)
     const float rcx = (x0 + x1) * 0.5f;
-    if (rating && x1 - x0 <= 240.0f && rcx <= 150.0f) return -1;
-    if (rating && x1 - x0 <= 240.0f && rcx >= 490.0f) return 1;
+    if (rating && x1 - x0 <= 240.0f && rcx <= 150.0f) return g_rating_epoch = g_epoch, -1;
+    if (rating && x1 - x0 <= 240.0f && rcx >= 490.0f) return g_rating_epoch = g_epoch, 1;
     // (A lives row on the HUD layer along the bottom reaches further in with more lives: the fourth flame ends at
     // x 208, the fifth at 240 -- in the last chapter the fourth one's top half stayed in the 4:3 place while its
     // bottom slice went out, on both sides -- Harry's F9 capture. The centred common-chute prompt is text, not this.)
