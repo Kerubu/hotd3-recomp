@@ -2155,7 +2155,9 @@ bool staff_roll_draw(const DrawState& d) {
 // to -264 (gone off it) now goes from just off the wide picture's right edge to just off its left -- about a
 // quarter faster, each entry whole, the gaps between them a little wider. Returns how far to move this piece.
 float staff_roll_dx(const DrawState& d) {
-    if (d.bx1 - d.bx0 > 700.0f || d.by1 - d.by0 > 40.0f || d.by0 < 356.0f || d.by1 > 412.0f) return 0.0f;  // (the band itself)
+    // (Not the band itself. The logos at the end -- SEGA, WOW and the rest -- go with the names: Harry saw them
+    // still going past at the old speed when only the names' lines moved.)
+    if (d.bx1 - d.bx0 > 600.0f) return 0.0f;
     // The pieces of an entry come one after another: a piece that starts where the last one ended, or at the
     // entry's left edge (its next row), is the same entry.
     static u64 at = ~0ull;
