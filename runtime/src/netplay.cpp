@@ -1313,8 +1313,9 @@ void force_game_settings() {
         std::fprintf(stderr, "[netplay] experiment: this PC's own region %s and language %s\n", r ? r : "?", g ? g : "?");
     } else {
         platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
-        platform::set_env("HOTD3_LANGUAGE", lg[std::min<int>(l.language, 5)]);
-        std::fprintf(stderr, "[netplay] the host's region %s and language %s on both PCs\n", rg[std::min<int>(l.region, 3)], lg[std::min<int>(l.language, 5)]);
+        // (The language stays each PC's own, as before test 58: different languages played together fine -- Harry.)
+        (void)lg;
+        std::fprintf(stderr, "[netplay] the host's region %s on both PCs; this PC's own language\n", rg[std::min<int>(l.region, 3)]);
     }
     platform::set_env("HOTD3_RATING_SCREEN", "0");  // (the USA region's age rating screen: the same)
     platform::set_env("HOTD3_JAPAN_WARNING", "0");  // (the Japan region's start-up warning: skipped on both PCs)
