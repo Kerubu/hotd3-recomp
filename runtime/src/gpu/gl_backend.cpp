@@ -2369,6 +2369,10 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         g_instructions_epoch = g_epoch;
     }
     if (g_draw_tex0_hash == 0xd3564b460c8e43b8ull) g_four3_epoch = g_epoch;  // NAME ENTRY / rankings banner
+    // (And the name entry's background picture, its top left tile, which has no words on it: the banner is each
+    // language's own word -- in German, NAMENSEINTRAG, the screen was stretched to 16:9 and the letters were off
+    // the board behind them, issue #2 and Harry's F9 capture.)
+    if (g_draw_tex0_hash == 0x55adb783259498bcull && d.bx0 <= 1.0f && d.by0 <= 1.0f && d.bx1 >= 500.0f) g_four3_epoch = g_epoch;
     // (And by its place while it streaks in -- other textures each frame of the transition, so the X waited for it to
     // settle: the word's 256-wide half, on the HUD layer, centred on the screen at the middle's height.)
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
