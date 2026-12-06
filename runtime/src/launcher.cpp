@@ -1864,9 +1864,8 @@ bool run() {
         }
         ImGui::TextColored(kMuted, "Settings are saved when you press PLAY");
         if (ImGui::IsItemHovered()) tooltip("%s", privacy::scrub(settings::file_path()).c_str());  // (in screenshots too)
-        if (SDL_HasGamepad()) {  // (with a controller: how to change page)
-            ImGui::SameLine();
-            ImGui::TextColored(kMuted, "   LB / RB: change page");
+        if (SDL_HasGamepad()) {  // (with a controller: how to get around; on its own line -- it ran under the Quit button)
+            ImGui::TextColored(kMuted, "D-pad: move   A: select   START: Play");
         }
         ImGui::EndGroup();
         ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - bw - qw - ImGui::GetStyle().ItemSpacing.x, row_y));
@@ -1876,7 +1875,11 @@ bool run() {
         ImGui::PushStyleColor(ImGuiCol_Button, kBlood);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kBloodHover);
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, kBloodDim);
-        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        // Controller: START goes to PLAY (Quit is one step left of it, the settings back up); START again plays.
+        // (Harry: "You cant select the PLAY or Quit buttons with a controller".)
+        static bool play_focused = false;
+        const bool pad_start = ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
+        if (ImGui::IsWindowAppearing() || (pad_start && !play_focused)) ImGui::SetKeyboardFocusHere();
         // One button: PLAY once the game is installed; before that INSTALL installs from the
         // picked files. It doesn't start the game: the launcher stays open on Settings so players
         // can set things up first, and the button becomes PLAY.
@@ -1895,7 +1898,10 @@ bool run() {
         else if (can_install) std::snprintf(label, sizeof label, "INSTALL");
         else std::snprintf(label, sizeof label, "PLAY (pick game files)");
         ImGui::BeginDisabled(!ready && !can_install);
-        const bool pressed = ImGui::Button(label, ImVec2(bw, bh)) || (g_press_main && (ready || can_install));
+        const bool was_focused = play_focused;
+        bool pressed = ImGui::Button(label, ImVec2(bw, bh));
+        play_focused = ImGui::IsItemFocused();
+        pressed = pressed || ((g_press_main || (pad_start && was_focused)) && (ready || can_install));
         g_press_main = false;
         if (pressed) {
             if (ready) {
