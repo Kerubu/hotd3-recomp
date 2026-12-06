@@ -341,6 +341,25 @@ void relaunch(bool test_mode) {
     else unset_env("HOTD3_TEST_MODE");
     relaunch_as(false);
 }
+void bring_to_front(void* hwnd) {
+#ifdef _WIN32
+    HWND w = static_cast<HWND>(hwnd);
+    if (!w) return;
+    // Borrow the foreground window's input queue for a moment: Windows then lets this window take the front.
+    const HWND fg = GetForegroundWindow();
+    const DWORD fg_thread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0, me = GetCurrentThreadId();
+    const bool attached = fg_thread && fg_thread != me && AttachThreadInput(me, fg_thread, TRUE);
+    ShowWindow(w, SW_SHOW);
+    SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    BringWindowToTop(w);
+    SetForegroundWindow(w);
+    SetFocus(w);
+    if (attached) AttachThreadInput(me, fg_thread, FALSE);
+#else
+    (void)hwnd;
+#endif
+}
 void relaunch_launcher() { relaunch_as(true); }
 static void relaunch_as(bool launcher) {
     std::vector<std::string> args;
@@ -364,6 +383,7 @@ static void relaunch_as(bool launcher) {
     PROCESS_INFORMATION pi{};
     const std::wstring exe = exe_path().wstring();
     if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        AllowSetForegroundWindow(pi.dwProcessId);  // (its window may come to the front)
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         // (Ended outright: the normal exit runs every library's shutdown, which can hang with the game's threads

@@ -2010,6 +2010,8 @@ bool run() {
         if (!win_shown) {
             win_shown = true;
             SDL_ShowWindow(win);
+            SDL_RaiseWindow(win);
+            platform::bring_to_front(SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
             if (fill && !std::getenv("HOTD3_LAUNCHER_DISPLAY")) SDL_MaximizeWindow(win);  // all of a small screen
         }
     }

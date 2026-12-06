@@ -53,6 +53,10 @@ void wait_event(void* e, unsigned ms);
 void set_args(int argc, char** argv);
 std::vector<std::string> args();
 void relaunch(bool test_mode);
+// A window opened by a relaunched copy (Exit to launcher) to the front: Windows keeps a new program's window
+// behind the others unless it is let through (Harry: "it puts the window behind everything else"). hwnd: the
+// native window (HWND); nothing elsewhere.
+void bring_to_front(void* hwnd);
 void relaunch_launcher();  // the same, into the launcher (netplay: back to the lobby)
 // Run this program again with `args` and wait for it (at most timeout_ms; then it is ended).
 // Its exit code, or -1 if it couldn't start or was ended.
