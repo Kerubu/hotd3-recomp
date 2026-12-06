@@ -305,6 +305,16 @@ void frame(SDL_Window* win) {
             g_page = Page::kOptions;
             g_focus_first = true;
         }
+        // (Not in netplay: each side's controls are its own.)
+        if (!netplay::sync_active()) {
+            static Uint64 swapped_ms = 0;
+            const bool just = swapped_ms && SDL_GetTicks() - swapped_ms < 1500;
+            if (ImGui::Button(just ? "Player controls swapped" : "Swap Player Controls", ImVec2(bw, 0))) {
+                io::input::swap_players();
+                if (g_saving) settings::save();
+                swapped_ms = SDL_GetTicks();
+            }
+        }
         ImGui::Spacing();
         if (ImGui::Button("Exit to launcher", ImVec2(bw, 0))) g_to_launcher = true;
         if (ImGui::Button("Exit to desktop", ImVec2(bw, 0))) g_exit = true;

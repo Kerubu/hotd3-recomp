@@ -1260,6 +1260,28 @@ void release_held() {
     for (Player& p : g_p) p.mouse_buttons = 0;
 }
 
+// Issue #9 (Harry: "Swap Player Controls", also in the pause menu): one player plays solo as Player 2 (G).
+void swap_players() {
+    for (const char* k : {"aim", "pad", "trigger", "reload", "pedal", "change", "start", "coin"}) {
+        const std::string v1 = setting(0, k), v2 = setting(1, k);
+        settings::set(("p1_" + std::string(k)).c_str(), v2);
+        settings::set(("p2_" + std::string(k)).c_str(), v1);
+    }
+    Player& a = g_p[0];
+    Player& b = g_p[1];
+    std::swap(a.aim, b.aim);
+    std::swap(a.pad, b.pad);
+    std::swap(a.raw, b.raw);
+    std::swap(a.joy, b.joy);
+    for (int i = 0; i < 6; ++i) std::swap(a.bind[i], b.bind[i]);
+    for (Player& p : g_p) {
+        p.mouse_buttons = 0;
+        for (int i = 0; i < 6; ++i) p.presses[i] = 0;
+    }
+    g_trigger_state.clear();  // (the DualSense triggers follow the new owners)
+    std::fprintf(stderr, "[input] players' controls swapped: player 1 aims with %s, player 2 with %s\n", a.aim.c_str(), b.aim.c_str());
+}
+
 double take_loop_gap_ms() {
     const double ms = double(g_loop_gap_max_ns) / 1e6;
     g_loop_gap_max_ns = 0;

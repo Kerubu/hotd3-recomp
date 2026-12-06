@@ -41,6 +41,8 @@ void update();
 bool is_pause_event(const SDL_Event& e);
 // Forget held keys and buttons (events missed while the pause menu had them).
 void release_held();
+// Swaps the two players' controls (aim device, gamepad, buttons), in the settings and at once in play.
+void swap_players();
 // Controller feedback for player p's gamepad (any thread; done on the next update): a shot (a short click of
 // vibration) and/or a hit (a heavy one). Setting "pad_rumble".
 void feedback(int p, bool shot, bool hit);
