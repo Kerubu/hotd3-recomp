@@ -1303,20 +1303,11 @@ void force_game_settings() {
         platform::set_env("HOTD3_CUTSCENE_ZOOM", "2");
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
     static const char* const lg[] = {"auto", "english", "german", "french", "spanish", "italian"};
-    // HOTD3_NETPLAY_OWN_REGION=1 (experiment, netplay-own-region.bat): this PC keeps its own Region and language
-    // (Harry: each player on the region they like). Whether the two games stay together that way is what's tested:
-    // the desync check names the frame they went apart.
-    if (const char* own = std::getenv("HOTD3_NETPLAY_OWN_REGION"); own && !std::strcmp(own, "1")) {
-        if (const char* r = std::getenv("HOTD3_REGION"); r && !std::strcmp(r, "system")) platform::set_env("HOTD3_REGION", io::baseboard::system_region());
-        const char* r = std::getenv("HOTD3_REGION");
-        const char* g = std::getenv("HOTD3_LANGUAGE");
-        std::fprintf(stderr, "[netplay] experiment: this PC's own region %s and language %s\n", r ? r : "?", g ? g : "?");
-    } else {
-        platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
-        // (The language stays each PC's own, as before test 58: different languages played together fine -- Harry.)
-        (void)lg;
-        std::fprintf(stderr, "[netplay] the host's region %s on both PCs; this PC's own language\n", rg[std::min<int>(l.region, 3)]);
-    }
+    // (Each PC on its own region was tried: the games went apart within 2 seconds -- Harry's test 63.)
+    platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
+    // (The language stays each PC's own, as before test 58: different languages played together fine -- Harry.)
+    (void)lg;
+    std::fprintf(stderr, "[netplay] the host's region %s on both PCs; this PC's own language\n", rg[std::min<int>(l.region, 3)]);
     platform::set_env("HOTD3_RATING_SCREEN", "0");  // (the USA region's age rating screen: the same)
     platform::set_env("HOTD3_JAPAN_WARNING", "0");  // (the Japan region's start-up warning: skipped on both PCs)
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
