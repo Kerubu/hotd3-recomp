@@ -519,8 +519,7 @@ void controls_page(float label_w) {
         g_detect.player = -1;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        tooltip("Swaps everything between Player 1 and Player 2: aim device, gamepad and buttons. Playing alone on "
-                "Player 2's side plays as G, and you rescue Lisa.");
+        tooltip("Swaps all controls between Player 1 and Player 2.\nUse this to play solo as G instead of Lisa.");
     for (int p = 0; p < 2; ++p) player_controls(p, p == 0 ? "Player 1" : "Player 2", label_w);
     // Gun calibration back to the default (the one set at the first start, for both guns), after asking.
     ImGui::Spacing();
