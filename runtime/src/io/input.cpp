@@ -1148,7 +1148,9 @@ void update() {
                 SDL_RumbleGamepad(g, 0xFFFF, 0xFFFF, 400);  // heavy
                 hit_until[i] = ms + 400;
             } else if (shots && ms >= hit_until[i]) {
-                SDL_RumbleGamepad(g, 0x3000, 0xE000, 70);  // a short click
+                // A sharp kick, as a light gun's recoil: both motors flat out for a moment (it was low and short
+                // enough to barely feel -- Harry: "needs to feel like a 'CLICK' effect").
+                SDL_RumbleGamepad(g, 0xFFFF, 0xFFFF, 110);
             }
         }
         update_triggers(shot_now);
