@@ -1824,6 +1824,13 @@ bool hud_enabled_impl(const DrawState& d) {
                 if (flying && flames_now.size() < 32) flames_now.push_back({cx, cy});
             // (Whatever its depth: in the DBR lab the flame's glow, 64x32 drawn additively, sits at a shell's depth
             // and size, so it was taken for a shell -- not one of the column's -- and stayed at the 4:3 place.)
+            // (Any blended draw at a shell's depth and size is the flame too: the shells themselves are opaque. In the
+            // DBR lab's boss arena the flame's texture is redrawn as it burns, so its content -- the hash above -- only
+            // matched now and then; in the other frames it and its glow stayed at the 4:3 place. Every F9 capture
+            // happened to catch a matching frame -- Harry's trace runs.)
+            } else if (d.blend && hotd3_shell(d)) {
+                flying = true;
+                if (flames_now.size() < 32) flames_now.push_back({cx, cy});
             } else if (flame_size && near_flame(cx, cy)) {
                 flying = true;
             } else
