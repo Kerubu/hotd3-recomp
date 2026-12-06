@@ -292,6 +292,17 @@ void frame(SDL_Window* win) {
     ImGui::SetWindowFontScale(1.6f);
     ImGui::TextColored(kGreen, remote >= 0 || g_page == Page::kMain ? "PAUSED" : "OPTIONS");
     ImGui::SetWindowFontScale(1.0f);
+    // Netplay: the connection as it is now (Harry: "show the ping ms in the pause menu ... and the frame delay").
+    if (netplay::sync_active()) {
+        const netplay::Status ns = netplay::status();
+        // (In Harry's form: "65ms, 2f delay".)
+        const std::string ping = ns.ping_ms >= 0 ? std::to_string(ns.ping_ms) + "ms" : "--ms";
+        const std::string line = "Netplay: " + ping + ", " +
+                                 (netplay::sync_host_authority() ? std::string("Host Input Authority")
+                                                                 : std::to_string(netplay::sync_input_delay()) + "f delay");
+        const char* buf = line.c_str();
+        ImGui::TextUnformatted(buf);
+    }
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();

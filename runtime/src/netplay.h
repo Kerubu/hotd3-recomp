@@ -125,6 +125,9 @@ bool sync_active();
 void sync_frame(uint64_t frame, io::PadFrame* pads);
 // The session ended (timed out / the other player left): the message to show, empty while it goes on.
 std::string sync_end_message();
+// In game: the input delay now (frames; it follows the connection with automatic delay) and the buffer mode.
+int sync_input_delay();
+bool sync_host_authority();
 // A desync was detected ("desync at frame N"), else empty.
 std::string sync_desync_note();
 // A start button was pressed in this session (the game was played).

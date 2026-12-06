@@ -1368,6 +1368,8 @@ void sync_begin() {
 }
 
 bool sync_active() { return g_sync_on; }
+int sync_input_delay() { std::lock_guard lk(g_sy_mu); return g_delay; }
+bool sync_host_authority() { return g_hia; }
 
 std::string sync_end_message() {
     std::lock_guard lk(g_sy_mu);
