@@ -136,6 +136,9 @@ int sync_paused_by();
 // The game is back at the SEGA / WOW logos: restart into the launcher's Netplay lobby with the other PC
 // (the host hosts again, the guest joins again). Doesn't return.
 void return_to_lobby();
+// The session ended (the other PC left, a time-out, the games went apart): to the launcher's main page.
+void end_to_launcher();
+void clear_game_env();
 // (Launcher, host, after hosting again) the lobby settings the last game had.
 void apply_resumed_lobby();
 

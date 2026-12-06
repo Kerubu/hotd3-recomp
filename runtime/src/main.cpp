@@ -543,12 +543,22 @@ int main(int argc, char** argv) {
         // Netplay (lockstep): the session ended (15 s without the other PC: "Timed out"), or the games went apart.
         if (netplay::sync_active()) {
             if (const std::string why = netplay::sync_end_message(); !why.empty()) {
+                // The game halts at once (no frames, no sound) while the message shows; on OK the window goes and
+                // the launcher comes back. (Harry: the game kept running behind the message; "halt the game
+                // immediately, then when OK is pressed ... returns the player back to the launcher page".)
+                pause::set(true);
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::window_title(), why.c_str(), win);
-                // Gone the moment OK is pressed; the tidying up below (leaving fullscreen, the network thread)
-                // happens out of sight. (Harry: "make it quit instantly the player clicks on the OK button".)
                 SDL_HideWindow(win);
-                running = false;
-                break;
+                settings::forget_applied_env();
+                for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+                    platform::unset_env(v);
+                io::input::reset_feedback();
+                audio::apu::shutdown();
+                SDL_SetWindowFullscreen(win, false);
+                io::outputs::stop();
+                log::end(("netplay: " + why).c_str());
+                netplay::end_to_launcher();
+                std::_Exit(0);
             }
             // The game was played and is back at the SEGA / WOW logos (the board ID lines under them are drawn
             // again, after none for a while): back to the Netplay lobby, both PCs alike.
