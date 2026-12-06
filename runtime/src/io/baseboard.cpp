@@ -42,6 +42,7 @@ void apply_region();
 void apply_default_gun_adjustment();
 void apply_coin();
 void apply_game_assignments();
+void apply_region_mark();
 void apply_language();
 
 void load_eeproms() {
@@ -59,6 +60,7 @@ void load_eeproms() {
     }
     apply_default_gun_adjustment();
     apply_region();
+    apply_region_mark();
     apply_coin();
     apply_game_assignments();
     apply_language();
@@ -190,6 +192,27 @@ void apply_coin() {
     said = true;
 }
 
+// The "HOD4EEP0" block (gun adjustment, game assignments, language) is for one region (data[0]: 1 USA, 2 Japan,
+// 4 Export): the game ignores a block for another region and starts from its defaults -- the gun adjustment
+// too, so each Region setting had its own calibration (Harry). The block is given the board's region, so one
+// calibration and one set of game assignments go with every region.
+void apply_region_mark() {
+    const uint8_t board = g_region[0x1F00];
+    if (board < 1 || board > 3) return;
+    const uint8_t mark = board == 1 ? 2 : board == 2 ? 1 : 4;
+    const size_t base = 0x80;
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    if (std::memcmp(&g_region[ic11_at(base)], "HOD4EEP0", 8) || at(8) != 0x10 || at(9) != 0) return;
+    const uint8_t was = at(12);
+    if (was == mark || (was != 1 && was != 2 && was != 4)) return;
+    at(12) = mark;
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum);
+    at(11) = uint8_t(sum >> 8);
+    std::fprintf(stderr, "[baseboard] settings block (gun adjustment, game assignments) moved from region mark %u to %u\n", unsigned(was), unsigned(mark));
+}
+
 // HOTD3_GAME_ASSIGN (netplay: the host's game assignments, the same on both PCs) = "difficulty,initial life,
 // max life,violence,blood colour,advertise sound": the test menu's GAME ASSIGNMENTS. They live in the "HOD4EEP0"
 // block (see apply_default_gun_adjustment): data+52 difficulty 0-4 (VERY EASY .. VERY HARD), initial and max life
@@ -299,6 +322,7 @@ void ensure_backup() {
         std::fclose(f);
     }
     apply_region();
+    apply_region_mark();
     apply_coin();
     apply_game_assignments();
     apply_language();
@@ -795,6 +819,7 @@ void forget_dumps() {
     std::fill(g_region.begin(), g_region.end(), uint8_t(0xFF));
     apply_default_gun_adjustment();
     apply_region();
+    apply_region_mark();
     apply_coin();
     apply_game_assignments();
     apply_language();
