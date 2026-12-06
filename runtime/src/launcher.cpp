@@ -505,6 +505,22 @@ void controls_page(float label_w) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", o.help);
         ImGui::PopID();
     }
+    // Swap the two players' controls (issue #9): one player can play solo as Player 2 (G, rescuing Lisa), as on
+    // the cabinet with gun 2, without binding everything again.
+    ImGui::Spacing();
+    if (ImGui::Button("Swap Player Controls")) {
+        for (const char* k : {"aim", "pad", "trigger", "reload", "pedal", "change", "start", "coin"}) {
+            const std::string k1 = key_of(0, k), k2 = key_of(1, k);
+            const std::string v1 = settings::get(k1.c_str()), v2 = settings::get(k2.c_str());
+            settings::set(k1.c_str(), v2);
+            settings::set(k2.c_str(), v1);
+        }
+        g_cap.player = -1;
+        g_detect.player = -1;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        tooltip("Swaps everything between Player 1 and Player 2: aim device, gamepad and buttons. Playing alone on "
+                "Player 2's side plays as G, and you rescue Lisa.");
     for (int p = 0; p < 2; ++p) player_controls(p, p == 0 ? "Player 1" : "Player 2", label_w);
     // Gun calibration back to the default (the one set at the first start, for both guns), after asking.
     ImGui::Spacing();
