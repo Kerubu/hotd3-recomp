@@ -1559,6 +1559,17 @@ bool run() {
         if (const char* m = std::getenv("HOTD3_LAUNCHER_MOUSE"); m && std::strchr(m, ','))
             io.AddMousePosEvent(float(std::atof(m)), float(std::atof(std::strchr(m, ',') + 1)));
         ImGui::NewFrame();
+        // Fullscreen launcher (Harry): the Launcher page's choice, F11 switches it (kept when PLAY saves the settings).
+        if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
+            settings::set("launcher_fullscreen", settings::get("launcher_fullscreen") == "1" ? "0" : "1");
+        {
+            const bool want_fs = settings::get("launcher_fullscreen") == "1";
+            static bool is_fs = false;
+            if (want_fs != is_fs) {
+                is_fs = want_fs;
+                SDL_SetWindowFullscreen(win, want_fs);  // (borderless, at the desktop's resolution)
+            }
+        }
         // The artwork, once the game files are there (checked once a second until then).
         if (static Uint64 last_try = 0; !g_art.tried && SDL_GetTicks() - last_try > 1000) {
             last_try = SDL_GetTicks();

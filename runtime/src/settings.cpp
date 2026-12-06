@@ -330,6 +330,8 @@ const std::vector<Option> kOptions = {
     {"netplay_lobby", nullptr, "Netplay", "", "", {}, ""},        // the host's other lobby settings
     {"skip_launcher", nullptr, "Launcher", "Show this launcher",
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
+    {"launcher_fullscreen", nullptr, "Launcher", "Launcher window",
+     "Show this launcher in a window or on the whole screen. F11 switches between them.", {{"0", "Window"}, {"1", "Fullscreen"}}, "0"},
 };
 
 std::string trim(const std::string& s) {
