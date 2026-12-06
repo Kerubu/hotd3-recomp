@@ -7,6 +7,7 @@ namespace hotd3::pause {
 
 bool active();
 void set(bool paused);
-unsigned resumes();  // times the game was resumed (frame timing skips the paused gap)
+unsigned resumes();
+void freeze_now();  // stop the game outright, netplay or not (the netplay session ended)  // times the game was resumed (frame timing skips the paused gap)
 
 }  // namespace hotd3::pause

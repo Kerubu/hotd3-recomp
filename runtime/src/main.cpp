@@ -546,7 +546,7 @@ int main(int argc, char** argv) {
                 // The game halts at once (no frames, no sound) while the message shows; on OK the window goes and
                 // the launcher comes back. (Harry: the game kept running behind the message; "halt the game
                 // immediately, then when OK is pressed ... returns the player back to the launcher page".)
-                pause::set(true);
+                pause::freeze_now();
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::window_title(), why.c_str(), win);
                 SDL_HideWindow(win);
                 settings::forget_applied_env();
