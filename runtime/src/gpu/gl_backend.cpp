@@ -2256,7 +2256,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
 
     // Stutter log: the route map's P marker and the end of its route line, each frame they move
     // (after a game over the P should glide; this tells a game-side step back from a display one).
-    if (d.flat2d && (g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull || g_draw_tex0_hash == 0x522dbf49fe609fb6ull)) {
+    static const bool trace_map = std::getenv("HOTD3_TRACE_MAP") != nullptr;  // (dev; it was always on, up to 3000 log lines)
+    if (trace_map && d.flat2d && (g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull || g_draw_tex0_hash == 0x522dbf49fe609fb6ull)) {
         static int lines = 0;
         static float last[2][2] = {{-1, -1}, {-1, -1}};
         const int k = g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull ? 0 : 1;
