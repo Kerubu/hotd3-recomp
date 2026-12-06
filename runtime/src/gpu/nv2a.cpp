@@ -1974,17 +1974,24 @@ void shutdown() {
 // than at the mouse. It moves once per game frame (60 a second), so it is less smooth than the mouse.
 // The game keeps each player's aim in the player's record (kLives + 0x40; found by aiming two places in a
 // game and comparing RAM): x right and y up from the screen centre, in 640x480 pixels. In the widescreen
-// side areas, past the game's 4:3 screen, the mouse goes on with the last difference between the two.
+// side areas the game aims there too (hooks.cpp wide_aim, test 66 on). While the game has no aim on the screen (its
+// gun block's "on screen" flag, 0x2CB5F0 + 0x34 per gun, is clear: aimed past the picture's edge, or the reload's
+// moment off screen) its aim reads 0,0, the screen centre: the mouse goes on with the last difference between the
+// two. (Harry: with In-Game Aim the crosshair "likes to act up when you aim outside": it jumped to the centre, and
+// past x 400 -- most of a 16:9 side area -- it went back to the mouse.)
 void game_aim(int p, float& ax, float& ay) {
     static const bool on = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_MOUNT"); return e && !std::strcmp(e, "game"); }();
     if (!on || !hotd3::person_playing(p) || !pgraph::glb::shells_shown(p)) return;
-    constexpr u32 kAim = 0x00276754, kStride = 0x22C;
+    constexpr u32 kAim = 0x00276754, kStride = 0x22C, kOnScreen = 0x002CB5F0, kGunStride = 0x34;
     float g[2];
     std::memcpy(g, host_ptr(kAim + u32(p & 1) * kStride), sizeof g);
-    if (!std::isfinite(g[0]) || !std::isfinite(g[1]) || std::fabs(g[0]) > 400.0f || std::fabs(g[1]) > 300.0f) return;
+    const bool on_screen = *static_cast<const u8*>(host_ptr(kOnScreen + u32(p & 1) * kGunStride)) != 0;
+    const float ext = io::aim_extent();
     static float off[2][2] = {{0, 0}, {0, 0}};
-    const float gx = 320.0f + g[0], gy = 240.0f - g[1];
-    if (ax >= 0.0f && ax <= 640.0f) {
+    const bool valid = on_screen && std::isfinite(g[0]) && std::isfinite(g[1]) && std::fabs(g[0]) <= 330.0f + ext &&
+                       std::fabs(g[1]) <= 250.0f;
+    if (valid && ax >= -ext && ax <= 640.0f + ext) {
+        const float gx = 320.0f + g[0], gy = 240.0f - g[1];
         off[p & 1][0] = gx - ax, off[p & 1][1] = gy - ay;
         ax = gx, ay = gy;
     } else {
