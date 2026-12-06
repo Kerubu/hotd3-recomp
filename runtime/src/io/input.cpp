@@ -394,6 +394,12 @@ RawState* win_state_for(HANDLE h) {
 void win_mouse(HANDLE h, const RAWMOUSE& m) {
     RawState* st = win_state_for(h);
     if (!st) return;
+    {  // (for bug reports: how the device reports its place)
+        static std::atomic<bool> said{false};
+        if ((m.lLastX || m.lLastY) && !said.exchange(true))
+            std::fprintf(stderr, "[input] %s reports %s positions (flags 0x%x)\n", st->name.c_str(),
+                         (m.usFlags & MOUSE_MOVE_ABSOLUTE) ? "absolute" : "relative", unsigned(m.usFlags));
+    }
     if (m.usFlags & MOUSE_MOVE_ABSOLUTE) {  // lightguns, tablets: a place on the screen
         const bool virt = m.usFlags & MOUSE_VIRTUAL_DESKTOP;
         const int ox = virt ? GetSystemMetrics(SM_XVIRTUALSCREEN) : 0, oy = virt ? GetSystemMetrics(SM_YVIRTUALSCREEN) : 0;
@@ -1193,6 +1199,20 @@ void update() {
             for (const Input& in : p.bind[a]) {
                 st[a] = st[a] || held(p, in);
                 if (in.kind == Input::kMouse && p.raw && in.code < 16) pr[a] += raw_presses[i][in.code];
+            }
+        }
+        // For bug reports (issue #7: a gun "not working" left nothing in the log): each player's first press of
+        // each button, and the first aim from a separate mouse or gun, once per session.
+        {
+            static bool said[2][6] = {}, aimed[2] = {};
+            for (int a = 0; a < 6; ++a)
+                if ((pr[a] > 0 || st[a]) && !said[i][a]) {
+                    said[i][a] = true;
+                    std::fprintf(stderr, "[input] player %d: first %s press\n", i + 1, kActions[a]);
+                }
+            if (p.raw && !aimed[i] && (std::fabs(p.x - 320.0f) > 1.0f || std::fabs(p.y - 240.0f) > 1.0f)) {
+                aimed[i] = true;
+                std::fprintf(stderr, "[input] player %d: first aim from %s at %.0f,%.0f\n", i + 1, p.aim.c_str(), p.x, p.y);
             }
         }
         // Netplay host: the other player's slot is played from their PC (aim, held buttons, presses);
