@@ -2044,13 +2044,18 @@ bool hud_enabled_impl(const DrawState& d) {
                      it != g_hud_prev_side.end() ? it->second : 99, near, int(text), (unsigned long long)g_cutscene_epoch);
     // The continue countdown's digit goes with the CONTINUE? above it (with two players, player 2's
     // CONTINUE? went out to the right and its digit stayed nearer the middle -- Harry's F9 capture).
-    // Known by the word's first tile; the digit is drawn after it, below it and within its width.
+    // The digit is drawn after the word, right below it (64 high) and within its width.
+    // (Known by the word's line, not its first tile: each language draws its own word -- in German the
+    // word went out and the digit stayed in the 4:3 place, Harry's F9 capture. The word: pieces 28-36 high
+    // that moved, on one line mid-screen; its left end is the first piece's.)
     {
-        constexpr u64 kContinueTile = 0x758ed43bc321b657ull;
-        static struct { int side = 0; u64 epoch = ~0ull; float x0 = 0, y1 = 0; } cont;
-        if (g_draw_tex0_hash == kContinueTile && side) cont = {side, g_epoch, box.x0, box.y1};
-        else if (!side && cont.epoch != ~0ull && cont.epoch + 1 >= g_epoch && box.y0 >= cont.y1 - 2.0f && box.y1 <= cont.y1 + 80.0f &&
-                 box.x0 >= cont.x0 - 8.0f && box.x1 <= cont.x0 + 200.0f)
+        static struct { int side = 0; u64 epoch = ~0ull; float x0 = 0, y0 = 0, y1 = 0; } cont;
+        const float h = box.y1 - box.y0;
+        if (side && h >= 28.0f && h <= 36.0f && box.y0 >= 150.0f && box.y1 <= 300.0f) {
+            if (cont.epoch == g_epoch && cont.side == side && std::fabs(box.y0 - cont.y0) <= 2.0f) cont.x0 = std::min(cont.x0, box.x0);
+            else cont = {side, g_epoch, box.x0, box.y0, box.y1};
+        } else if (!side && cont.epoch != ~0ull && cont.epoch + 1 >= g_epoch && h >= 48.0f && h <= 80.0f && box.y0 >= cont.y1 - 2.0f &&
+                   box.y0 <= cont.y1 + 16.0f && box.x0 >= cont.x0 - 8.0f && box.x1 <= cont.x0 + 200.0f)
             side = cont.side;
     }
     // A thin slice (8 lines) right under a piece that moved this frame, within its width, goes with it: in a
