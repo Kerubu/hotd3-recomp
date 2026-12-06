@@ -25,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -2501,22 +2502,28 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (u.wide_shift == 3.0f && title_logo_draw(d))
         u.wide_shift = 0.0f;
     // HOTD3_TRACE_FLAME: the shell flames' draws (the DBR lab's boss arena: the flame showed in the 4:3 place while
-    // F9 captures had it moved -- what a normal frame does with it).
+    // F9 captures had it moved -- what a normal frame does with it). Kept in memory, the last 600, and written to the
+    // log when an F9 capture starts: the frames just before it, as they were drawn without the capture.
     if (static const bool tf = std::getenv("HOTD3_TRACE_FLAME") != nullptr;
         tf && (g_draw_tex0_hash == 0x5cfb6144fa9b5fabull || g_draw_tex0_hash == 0x511e587842d9c755ull)) {
-        static int n = 0;
+        static std::deque<std::string> ring;
+        static u64 dumped = ~0ull;
         float lo = 9, hi = -9;
         for (float sd : g_hud_sides) lo = std::min(lo, sd), hi = std::max(hi, sd);
-        // (The usual flames -- moved whole, one side -- only now and then: the first trace filled its 2000 lines with
-        // them in chapter 1, before the boss arena.)
-        static int usual = 0;
-        const bool odd = g_draw_tex0_hash == 0x5cfb6144fa9b5fabull || !hud || lo != hi || std::fabs(lo) != 1.0f || u.wide_shift != 4.0f;
-        if ((odd || usual++ % 200 == 0) && n++ < 4000) {
-            std::fprintf(stderr, "[flame] epoch %llu tex %016llx path %s box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g ls %g hud %d why %d shift %g wide %g base %d sides %zu (%g..%g) verts %zu flat %d\n",
-                         (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, g_trace_path, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1,
-                         d.bz0, d.bz1, g_layer_scale, int(hud), g_hud_reason, u.wide_shift, u.wide, g_hud_base, g_hud_sides.size(), lo, hi,
-                         g_draw_vertices, int(d.flat2d));
+        char b[512];
+        std::snprintf(b, sizeof b, "[flame] epoch %llu tex %016llx path %s box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g ls %g hud %d why %d shift %g wide %g base %d sides %zu (%g..%g) verts %zu flat %d capture %d",
+                      (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, g_trace_path, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1,
+                      d.bz0, d.bz1, g_layer_scale, int(hud), g_hud_reason, u.wide_shift, u.wide, g_hud_base, g_hud_sides.size(), lo, hi,
+                      g_draw_vertices, int(d.flat2d), int(tracing_now()));
+        if (tracing_now() && dumped != g_epoch) {
+            dumped = g_epoch;
+            std::fprintf(stderr, "[flame] F9 capture at epoch %llu: the last %zu flame draws before it\n", (unsigned long long)g_epoch, ring.size());
+            for (const std::string& l : ring) std::fprintf(stderr, "%s\n", l.c_str());
+            ring.clear();
         }
+        ring.push_back(b);
+        if (ring.size() > 600) ring.pop_front();
+        if (tracing_now()) std::fprintf(stderr, "%s\n", b);
     }
     u.hud_base = g_hud_base;
     if (hud) {
