@@ -3610,10 +3610,11 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
 // like the arcade's CRT showed it -- darker blacks and a steeper low end, the whites barely brighter.
 // Points (0-255, in -> out) measured from a reference pair; straight lines between them.
 // "Adjusted - Darker" (HOTD3_CONTRAST=2): the same curve's change from the original doubled (Harry: the black
-// level adjusted by 50% instead of 25%).
+// level adjusted by 50% instead of 25%). "Adjusted - Darkest" (3): Darker's curve with a raised black point -- the
+// darkest 12 of 255 go to black and the rest is stretched back to full range, so dark areas look blacker.
 int contrast_level() {
     const char* e = std::getenv("HOTD3_CONTRAST");
-    return e && (*e == '1' || *e == '2') ? *e - '0' : 0;
+    return e && *e >= '1' && *e <= '3' ? *e - '0' : 0;
 }
 bool contrast_on() { return contrast_level() != 0; }
 dev::Tex g_contrast_tmp;
@@ -3621,7 +3622,7 @@ int g_contrast_w = 0, g_contrast_h = 0;
 void apply_contrast(dev::Tex pic, int w, int h) {
     static dev::Program prog;
     if (!prog) {
-        const std::string strength = contrast_level() == 2 ? "2.0" : "1.0";
+        const std::string strength = contrast_level() >= 2 ? "2.0" : "1.0", black = contrast_level() == 3 ? "12.0" : "0.0";
         prog = g_dev->program(
             "#version 450\n"
             "void main() {\n"
@@ -3637,7 +3638,8 @@ void apply_contrast(dev::Tex pic, int w, int h) {
             "    float x = clamp(v, 0.0, 1.0) * 255.0;\n"
             "    for (int i = 1; i < 10; ++i)\n"
             "        if (x <= X[i]) { float y = mix(Y[i - 1], Y[i], (x - X[i - 1]) / (X[i] - X[i - 1]));\n"
-            "                         return clamp(x + (y - x) * " + strength + ", 0.0, 255.0) / 255.0; }\n"
+            "                         y = clamp(x + (y - x) * " + strength + ", 0.0, 255.0);\n"
+            "                         return clamp((y - " + black + ") / (255.0 - " + black + "), 0.0, 1.0); }\n"
             "    return 1.0;\n"
             "}\n"
             "void main() {\n"
