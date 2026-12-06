@@ -1302,12 +1302,22 @@ void force_game_settings() {
     if (const char* z = std::getenv("HOTD3_CUTSCENE_ZOOM"); z && (!std::strcmp(z, "1") || !std::strcmp(z, "on")))
         platform::set_env("HOTD3_CUTSCENE_ZOOM", "2");
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
-    platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
     static const char* const lg[] = {"auto", "english", "german", "french", "spanish", "italian"};
-    platform::set_env("HOTD3_LANGUAGE", lg[std::min<int>(l.language, 5)]);
+    // HOTD3_NETPLAY_OWN_REGION=1 (experiment, netplay-own-region.bat): this PC keeps its own Region and language
+    // (Harry: each player on the region they like). Whether the two games stay together that way is what's tested:
+    // the desync check names the frame they went apart.
+    if (const char* own = std::getenv("HOTD3_NETPLAY_OWN_REGION"); own && !std::strcmp(own, "1")) {
+        if (const char* r = std::getenv("HOTD3_REGION"); r && !std::strcmp(r, "system")) platform::set_env("HOTD3_REGION", io::baseboard::system_region());
+        const char* r = std::getenv("HOTD3_REGION");
+        const char* g = std::getenv("HOTD3_LANGUAGE");
+        std::fprintf(stderr, "[netplay] experiment: this PC's own region %s and language %s\n", r ? r : "?", g ? g : "?");
+    } else {
+        platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
+        platform::set_env("HOTD3_LANGUAGE", lg[std::min<int>(l.language, 5)]);
+        std::fprintf(stderr, "[netplay] the host's region %s and language %s on both PCs\n", rg[std::min<int>(l.region, 3)], lg[std::min<int>(l.language, 5)]);
+    }
     platform::set_env("HOTD3_RATING_SCREEN", "0");  // (the USA region's age rating screen: the same)
     platform::set_env("HOTD3_JAPAN_WARNING", "0");  // (the Japan region's start-up warning: skipped on both PCs)
-    std::fprintf(stderr, "[netplay] the host's region %s and language %s on both PCs\n", rg[std::min<int>(l.region, 3)], lg[std::min<int>(l.language, 5)]);
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
     platform::set_env("HOTD3_FREE_PLAY", "on");
     platform::set_env("HOTD3_COIN_CHUTE", "common");
