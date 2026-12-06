@@ -53,10 +53,6 @@ const std::vector<Option> kOptions = {
     {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
      "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
-    {"recomp_credits", "HOTD3_RECOMP_CREDITS", "Display", "Recompilation credits",
-     "The recompilation team's names after the copyright line at the end of the staff roll, in the credits' own "
-     "lettering (made from your game files).",
-     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",
@@ -143,6 +139,9 @@ const std::vector<Option> kOptions = {
      {{"640x480", "640x480"}, {"960x720", "960x720"}, {"1280x960", "1280x960"}, {"1280x720", "1280x720"},
       {"1600x900", "1600x900"}, {"1920x1080", "1920x1080"}, {"2560x1440", "2560x1440"}, {"3840x2160", "3840x2160"}},
      "640x480"},
+    {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
+     "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
@@ -191,8 +190,9 @@ const std::vector<Option> kOptions = {
      "The \"MAIN BD ID / MEDIA BD ID\" lines the arcade board prints under the SEGA and WOW logos at start-up "
      "and in the attract loop.",
      {{"off", "Shown (as the arcade)"}, {"on", "Hidden"}}, "off"},
-    {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
-     "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
+    {"recomp_credits", "HOTD3_RECOMP_CREDITS", "Display", "Recompilation credits",
+     "The recompilation team's names after the copyright line at the end of the staff roll, in the credits' own "
+     "lettering (made from your game files).\nWe won't judge you for turning this off...",
      {{"1", "On"}, {"0", "Off"}}, "1"},
     {"audio", "HOTD3_AUDIO", "Audio", "Sound", "", {{"1", "On"}, {"0", "Off"}}, "1"},
     {"volume", "HOTD3_VOLUME", "Audio", "Master volume", "Loudness of everything: music and sound together.",
