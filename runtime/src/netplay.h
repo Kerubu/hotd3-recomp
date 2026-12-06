@@ -45,6 +45,7 @@ struct Lobby {
     uint8_t region = 0;         // 0 japan, 1 usa, 2 export, 3 from the board dump
     uint8_t free_play = 0;      // 0 from the board dump, 1 on, 2 off
     uint8_t coin_chute = 0;     // 0 from the board dump, 1 common, 2 individual
+    uint8_t language = 0;       // 0 the test menu's (a fresh netplay save: the game's default), 1 english, 2 german, 3 french, 4 spanish, 5 italian
 };
 
 struct Status {

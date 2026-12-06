@@ -55,7 +55,7 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 7;
+constexpr uint8_t kProto = 8;
 // (Read once: the network thread must not call getenv while the main thread sets variables -- setenv
 // can move the environment under it: a crash seen in testing.)
 bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") != nullptr; return on; }
@@ -138,6 +138,7 @@ void put_lobby(Buf& b, const Lobby& l) {
     b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
     b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute); b.u8(l.synced_pause);
     b.u8(l.difficulty); b.u8(l.initial_life); b.u8(l.max_life); b.u8(l.violence); b.u8(l.blood); b.u8(l.advertise);
+    b.u8(l.language);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
@@ -154,6 +155,7 @@ Lobby get_lobby(Reader& r) {
     l.violence = std::min<uint8_t>(r.u8(), 2);
     l.blood = std::min<uint8_t>(r.u8(), 7);
     l.advertise = std::min<uint8_t>(r.u8(), 1);
+    l.language = std::min<uint8_t>(r.u8(), 5);
     return l;
 }
 
@@ -891,6 +893,12 @@ void start() {
         l.region = rg == "japan" ? 0 : rg == "usa" ? 1 : rg == "export" ? 2 : 3;
     }
     {
+        // (The game's language, for the Export region: each PC's own before -- the two games then went apart and
+        // crashed, a GitHub report: "connecting in Japanese" against English.)
+        const std::string lg = settings::get("language");
+        l.language = lg == "english" ? 1 : lg == "german" ? 2 : lg == "french" ? 3 : lg == "spanish" ? 4 : lg == "italian" ? 5 : 0;
+    }
+    {
         const std::string fp = settings::get("free_play"), ch = settings::get("coin_chute");
         l.free_play = fp == "on" ? 1 : fp == "off" ? 2 : 0;
         l.coin_chute = ch == "common" ? 1 : ch == "individual" ? 2 : 0;
@@ -1295,6 +1303,9 @@ void force_game_settings() {
         platform::set_env("HOTD3_CUTSCENE_ZOOM", "2");
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
     platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
+    static const char* const lg[] = {"auto", "english", "german", "french", "spanish", "italian"};
+    platform::set_env("HOTD3_LANGUAGE", lg[std::min<int>(l.language, 5)]);
+    std::fprintf(stderr, "[netplay] the host's region %s and language %s on both PCs\n", rg[std::min<int>(l.region, 3)], lg[std::min<int>(l.language, 5)]);
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
     platform::set_env("HOTD3_FREE_PLAY", "on");
     platform::set_env("HOTD3_COIN_CHUTE", "common");
@@ -1548,7 +1559,7 @@ void return_to_lobby() {
     settings::forget_applied_env();
     for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
                           "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
-                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
         platform::unset_env(e);
     platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
     std::fprintf(stderr, "[netplay] the game is back at the logo screen: back to the Netplay lobby\n");
