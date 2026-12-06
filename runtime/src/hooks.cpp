@@ -658,8 +658,35 @@ static void model_trace(Cpu& c, uint32_t entry) {
     }
 }
 
+// Custom Board ID text (settings "Board ID text" shown, and its two lines filled in): the game prints the lines
+// under the SEGA and WOW logos with fn 0x83F80, through the system font's print (0xF9CD0) with the formats
+// "MAIN  BD ID %s\n" (0x18D3FC) and "MEDIA BD ID %s\n" (0x18D3EC). A print with one of those formats is pointed
+// at the player's own line instead, written in spare RAM (0x07F00000: above the kernel's data, below the GPU's).
+static void board_id_text(Cpu& c) {
+    static const std::string line[2] = {[] { const char* e = std::getenv("HOTD3_BOARD_ID_LINE1"); return std::string(e ? e : ""); }(),
+                                        [] { const char* e = std::getenv("HOTD3_BOARD_ID_LINE2"); return std::string(e ? e : ""); }()};
+    if (line[0].empty() && line[1].empty()) return;
+    const uint32_t fmt = rd<uint32_t>(c.esp + 4);
+    const int i = fmt == 0x0018D3FCu ? 0 : fmt == 0x0018D3ECu ? 1 : -1;
+    if (i < 0 || line[i].empty()) return;
+    constexpr uint32_t kBuf = 0x07F00000u;
+    std::string s;
+    for (char ch : line[i].substr(0, 40)) {
+        if (ch < 32 || ch > 126) continue;
+        if (ch == '%') s += '%';  // (it's a format)
+        s += ch;
+    }
+    s += '\n';
+    const uint32_t at = kBuf + 0x100u * uint32_t(i);
+    for (size_t k = 0; k <= s.size(); ++k) wr<uint8_t>(at + uint32_t(k), k < s.size() ? uint8_t(s[k]) : 0);
+    wr<uint32_t>(c.esp + 4, at);
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x000f9cd0:  // the system font's print: the Board ID lines' custom text
+            board_id_text(c);
+            return;
         case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
             debug_stage_start(c);
             return;

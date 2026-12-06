@@ -484,6 +484,26 @@ void player_controls(int p, const char* title, float label_w) {
     }
 }
 
+// Custom Board ID text: the two lines under the SEGA and WOW logos, in place of the board's own (empty: as the arcade).
+void board_id_rows(float label_w) {
+    static const char* const keys[2] = {"board_id_line1", "board_id_line2"};
+    static const char* const hints[2] = {"MAIN  BD ID (the board's own)", "MEDIA BD ID (the board's own)"};
+    for (int i = 0; i < 2; ++i) {
+        ImGui::PushID(keys[i]);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(i == 0 ? "Custom Board ID text" : "");
+        if (i == 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip("Your own text for the two Board ID lines. Leave a line empty to keep the board's own.");
+        ImGui::SameLine(label_w);
+        char buf[41] = {};
+        const std::string v = settings::get(keys[i]);
+        std::snprintf(buf, sizeof buf, "%s", v.c_str());
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputTextWithHint("##text", hints[i], buf, sizeof buf)) settings::set(keys[i], buf);
+        ImGui::PopID();
+    }
+}
+
 void controls_page(float label_w) {
     // Controller API (Windows), gamepad aim speed, ...
     for (const auto& o : settings::options()) {
@@ -1750,6 +1770,7 @@ bool run() {
             if (ImGui::GetCursorScreenPos().y < row_bottom) ImGui::SetCursorScreenPos(ImVec2(row0.x, row_bottom));
             if (!std::strcmp(o.key, "crosshair_size")) crosshair_image_rows(win, label_w);
             if (!std::strcmp(o.key, "gunmark_style")) gunmark_previews(label_w);
+            if (!std::strcmp(o.key, "hide_board_id") && cur == "off") board_id_rows(label_w);
             if (!std::strcmp(o.key, "shader_cache") && cur == "0") {
                 ImGui::SetCursorPosX(label_w);
                 ImGui::PushTextWrapPos(0.0f);

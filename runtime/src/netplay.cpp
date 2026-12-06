@@ -1286,7 +1286,9 @@ void force_game_settings() {
     platform::set_env("HOTD3_WIDESCREEN", ws[l.widescreen & 3]);
     platform::set_env("HOTD3_WIDE_AIM", l.wide_aim ? "1" : "0");
     platform::set_env("HOTD3_UNCENSORED", "1");
-    platform::set_env("HOTD3_RECOMP_CREDITS", "1");  // (the staff roll's list in RAM: the same for both players)  // (cutscene timing differs: the same for both players)
+    platform::set_env("HOTD3_RECOMP_CREDITS", "1");
+    platform::unset_env("HOTD3_BOARD_ID_LINE1");  // (custom Board ID text: written in RAM, so the board's own for both)
+    platform::unset_env("HOTD3_BOARD_ID_LINE2");  // (the staff roll's list in RAM: the same for both players)  // (cutscene timing differs: the same for both players)
     // HUD in widescreen, cutscene bars and subtitles: each player's own (only drawn differently). Except
     // "Zoomed to fill", which changes the game's camera: in netplay it shows as "On, without borders".
     if (const char* z = std::getenv("HOTD3_CUTSCENE_ZOOM"); z && (!std::strcmp(z, "1") || !std::strcmp(z, "on")))
@@ -1546,7 +1548,7 @@ void return_to_lobby() {
     settings::forget_applied_env();
     for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
                           "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
-                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
         platform::unset_env(e);
     platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
     std::fprintf(stderr, "[netplay] the game is back at the logo screen: back to the Netplay lobby\n");

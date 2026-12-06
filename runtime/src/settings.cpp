@@ -190,6 +190,9 @@ const std::vector<Option> kOptions = {
      "The \"MAIN BD ID / MEDIA BD ID\" lines the arcade board prints under the SEGA and WOW logos at start-up "
      "and in the attract loop.",
      {{"off", "Shown (as the arcade)"}, {"on", "Hidden"}}, "off"},
+    // (Text fields under "Board ID text" in the launcher while it's shown; empty: the board's own line.)
+    {"board_id_line1", "HOTD3_BOARD_ID_LINE1", "Display", "", "", {}, ""},
+    {"board_id_line2", "HOTD3_BOARD_ID_LINE2", "Display", "", "", {}, ""},
     {"recomp_credits", "HOTD3_RECOMP_CREDITS", "Display", "Recompilation credits",
      "The recompilation team's names after the copyright line at the end of the staff roll, in the credits' own "
      "lettering (made from your game files).\nWe won't judge you for turning this off...",
