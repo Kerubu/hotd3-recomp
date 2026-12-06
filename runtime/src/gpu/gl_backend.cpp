@@ -2505,9 +2505,13 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     if (static const bool tf = std::getenv("HOTD3_TRACE_FLAME") != nullptr;
         tf && (g_draw_tex0_hash == 0x5cfb6144fa9b5fabull || g_draw_tex0_hash == 0x511e587842d9c755ull)) {
         static int n = 0;
-        if (n++ < 2000) {
-            float lo = 9, hi = -9;
-            for (float sd : g_hud_sides) lo = std::min(lo, sd), hi = std::max(hi, sd);
+        float lo = 9, hi = -9;
+        for (float sd : g_hud_sides) lo = std::min(lo, sd), hi = std::max(hi, sd);
+        // (The usual flames -- moved whole, one side -- only now and then: the first trace filled its 2000 lines with
+        // them in chapter 1, before the boss arena.)
+        static int usual = 0;
+        const bool odd = g_draw_tex0_hash == 0x5cfb6144fa9b5fabull || !hud || lo != hi || std::fabs(lo) != 1.0f || u.wide_shift != 4.0f;
+        if ((odd || usual++ % 200 == 0) && n++ < 4000) {
             std::fprintf(stderr, "[flame] epoch %llu tex %016llx path %s box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g ls %g hud %d why %d shift %g wide %g base %d sides %zu (%g..%g) verts %zu flat %d\n",
                          (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, g_trace_path, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1,
                          d.bz0, d.bz1, g_layer_scale, int(hud), g_hud_reason, u.wide_shift, u.wide, g_hud_base, g_hud_sides.size(), lo, hi,
