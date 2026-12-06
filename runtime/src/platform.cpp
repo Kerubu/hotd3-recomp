@@ -366,6 +366,9 @@ static void relaunch_as(bool launcher) {
     if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
+        // (Ended outright: the normal exit runs every library's shutdown, which can hang with the game's threads
+        // stopped mid-way -- the window gone, the program left running.)
+        TerminateProcess(GetCurrentProcess(), 0);
         std::_Exit(0);
     }
 #else
