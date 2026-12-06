@@ -501,10 +501,10 @@ bool make_spr(const fs::path& orig, const fs::path& tbl_orig, const fs::path& ou
 
 // ---------------------------------------------------------------- the roll itself
 // fn 0x69080 draws the roll (this: ecx; [this+4] its phase, 1 while scrolling; [this+0xC] the scroll, from 0
-// down by 4 at a time). Its list at 0x1E1B2C: {sprite id, x, y} x 68, then -1; an entry is drawn at
+// down by 4 at a time). Its list at 0x1E1B28: {sprite id, x, y} x 68, then -1; an entry is drawn at
 // x + scroll while that's left of 640 (0x177394) and its right edge (x + scroll + 264, 0x177390; the copyright
 // line: + 656, 0x17738C) is right of 0.
-constexpr uint32_t kList = 0x1E1B2C, kRight = 0x177394, kWidth = 0x177390, kWidthWide = 0x17738C;
+constexpr uint32_t kList = 0x1E1B28, kRight = 0x177394, kWidth = 0x177390, kWidthWide = 0x17738C;
 constexpr float kRightOrig = 640.0f, kWidthOrig = 264.0f, kWidthWideOrig = 656.0f;
 bool g_list_saved = false, g_list_ours = false;
 uint8_t g_list_orig[kOursN * 12];
