@@ -2143,9 +2143,17 @@ dev::Topology topology(u32 gl_prim) {
 
 // The staff roll (during the ending: stage 7 at 0x27A118, as Harry's F9 capture's RAM shows): its names scroll
 // in from the right and out at the left on the band at y 352-416 (names' lines at 360-408; Harry's F9 captures).
+u64 g_staff_band_epoch = ~0ull;  // when the staff roll's dark band (0,352-640,416) was last drawn
 bool staff_roll_draw(const DrawState& d) {
+    if (std::fabs(d.bx0) < 1.0f && std::fabs(d.bx1 - 640.0f) < 1.0f && std::fabs(d.by0 - 352.0f) < 1.0f && std::fabs(d.by1 - 416.0f) < 1.0f)
+        g_staff_band_epoch = g_epoch;
+    // (Only while the band is up and not on the 4:3 screens: the rankings after the ending, still stage 7, had
+    // their SCORE box moved -- Harry's screenshot.)
+    if (g_staff_band_epoch == ~0ull || g_epoch > g_staff_band_epoch + 1 || four3_screen()) return false;
+    // (Only the roll's own layer, w 84.08 in the captures: the ending's subtitles, w 0.10, sit on the same lines
+    // in some scenes and were spread apart letter by letter -- Harry's screenshot.)
     return g_cur_wide < 1.0f && d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f &&
-           hotd3::rd<uint16_t>(0x0027A118u) == 7;
+           d.bw0 > 60.0f && d.bw0 < 110.0f && hotd3::rd<uint16_t>(0x0027A118u) == 7;
 }
 
 // The game only keeps a staff roll entry while some of it is inside the 640-wide screen: it comes in at the 4:3
