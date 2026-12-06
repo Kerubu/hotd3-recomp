@@ -53,6 +53,10 @@ const std::vector<Option> kOptions = {
     {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
      "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"uncensored", "HOTD3_UNCENSORED", "Display", "Uncensored dialogue",
+     "The cutscenes' original lines that the arcade version toned down, as in the home versions (e.g. Lisa's "
+     "line about her car). Uses the home version's cutscene timing table, made from your own game files.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",
