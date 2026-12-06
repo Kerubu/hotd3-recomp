@@ -774,8 +774,7 @@ constexpr int kRearmDeep = kTriggerPress + 18;      // 56%
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
     if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
-    // (No shells left: the same break, weak -- Harry.)
-    else if (kind == "empty" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0x30;
+    // (No shells left: no break at all, a free pull -- Harry.)
     else if (kind == "pump") zone_feedback({0, 1, 1, 1, 1, 1, 1, 1, 1, 1}, out);  // (the lightest: Harry, "a bit weaker")
     else out[0] = 0x05;  // (off, or a gun trigger just fired: free until let back up)
 }
