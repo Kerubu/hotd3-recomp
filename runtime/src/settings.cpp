@@ -134,13 +134,6 @@ const std::vector<Option> kOptions = {
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
-    {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
-     "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
-     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
-    {"test_menu_cursor", "HOTD3_TEST_MENU_CURSOR", "Display", "Mouse cursor in the Test Menu",
-     "Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up "
-     "the guns. Always shown while \"Mouse cursor\" above is on.",
-     {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
      "Gun marks: the game's own (as in its Test Menu and the home versions), read from your game files. "
      "A custom image below replaces them.",
@@ -169,6 +162,13 @@ const std::vector<Option> kOptions = {
     // Custom crosshair images (file paths; empty: the built-in crosshair). Edited by their own launcher rows.
     {"crosshair_image_p1", "HOTD3_CROSSHAIR_IMAGE_P1", "Display", "", "", {}, ""},
     {"crosshair_image_p2", "HOTD3_CROSSHAIR_IMAGE_P2", "Display", "", "", {}, ""},
+    {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
+     "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
+     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
+    {"test_menu_cursor", "HOTD3_TEST_MENU_CURSOR", "Display", "Mouse cursor in the Test Menu",
+     "Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up "
+     "the guns. Always shown while \"Mouse cursor\" above is on.",
+     {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"sinden_border", "HOTD3_SINDEN_BORDER", "Display", "Sinden lightgun border",
      "A white border at the screen's edges for Sinden lightguns (their camera finds the screen by it), "
      "as thick as this share of the screen height: thicker tracks more reliably, thinner hides less "
