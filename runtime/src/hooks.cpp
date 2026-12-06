@@ -414,7 +414,10 @@ void per_vblank() {
     // (It used to follow the reload press until the shells were back, at least 250 ms: Harry, "almost as if it is
     // on a timer".)
     for (int p = 0; p < 2; ++p) {
-        const bool reloading = player_in_game(p) && rd<uint8_t>(kReloading + uint32_t(p) * kPlayerStride) != 0;
+        // (Only in play, shells up: a reload press on the route choice screen showed the X mark -- Harry, "you
+        // should only be able to see the reloading crosshair when you are actually in game".)
+        const bool reloading = player_in_game(p) && gpu::pgraph::glb::shells_shown(p) && !gpu::pgraph::glb::choice_screen() &&
+                               rd<uint8_t>(kReloading + uint32_t(p) * kPlayerStride) != 0;
         // (Also while the RESCUE! popup is up: no shooting until it goes.)
         gpu::crosshair::set_reload(p, reloading || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
     }
