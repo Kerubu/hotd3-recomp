@@ -709,6 +709,11 @@ void crosshair_image_rows(SDL_Window* win, float label_w) {
     }
 }
 install::Files g_files;
+// The bottom row with a controller: the D-pad steps GitHub page <-> Quit <-> PLAY outright (the D-pad's own moves
+// stopped at GitHub page -- Harry: "itll go down to the GitHub page button but it wont go to the PLAY or Quit buttons").
+int g_foot_focus = 0;  // focus next frame: 1 GitHub page, 2 Quit, 3 PLAY
+bool pad_right() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, false); }
+bool pad_left() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, false); }
 bool g_press_main = false;  // (testing: HOTD3_LAUNCHER_AUTOINSTALL presses the main button)
 // An install finished in this session: show the Settings tab once and say the game is ready, so
 // players can set things up before the first start (the install doesn't start the game).
@@ -1853,8 +1858,10 @@ bool run() {
         if (g_just_installed && install::installed())
             ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Installed. Check the settings, then press PLAY.");
         if (*game::kUpdateRepo) {  // the project's page (once it has a repository: game.h)
+            if (g_foot_focus == 1) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
             if (ImGui::SmallButton("GitHub page")) SDL_OpenURL((std::string("https://github.com/") + game::kUpdateRepo).c_str());
             if (ImGui::IsItemHovered()) tooltip("The project's page: releases, news and problem reports.");
+            if (ImGui::IsItemFocused() && pad_right()) g_foot_focus = 2;
             ImGui::SameLine();
         }
         if (g_update_dismissed && updater::state() == updater::State::kAvailable) {  // "Not now": offer again here
@@ -1869,7 +1876,10 @@ bool run() {
         }
         ImGui::EndGroup();
         ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - bw - qw - ImGui::GetStyle().ItemSpacing.x, row_y));
+        if (g_foot_focus == 2) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
         if (ImGui::Button("Quit", ImVec2(qw, bh))) done = true;
+        if (ImGui::IsItemFocused() && pad_right()) g_foot_focus = 3;
+        if (ImGui::IsItemFocused() && pad_left() && *game::kUpdateRepo) g_foot_focus = 1;
         ImGui::SameLine();
         ImGui::PushFont(g_fonts.bold, ImGui::GetStyle().FontSizeBase * 1.15f);
         ImGui::PushStyleColor(ImGuiCol_Button, kBlood);
@@ -1879,7 +1889,7 @@ bool run() {
         // (Harry: "You cant select the PLAY or Quit buttons with a controller".)
         static bool play_focused = false;
         const bool pad_start = ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
-        if (ImGui::IsWindowAppearing() || (pad_start && !play_focused)) ImGui::SetKeyboardFocusHere();
+        if (ImGui::IsWindowAppearing() || (pad_start && !play_focused) || g_foot_focus == 3) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
         // One button: PLAY once the game is installed; before that INSTALL installs from the
         // picked files. It doesn't start the game: the launcher stays open on Settings so players
         // can set things up first, and the button becomes PLAY.
@@ -1901,6 +1911,7 @@ bool run() {
         const bool was_focused = play_focused;
         bool pressed = ImGui::Button(label, ImVec2(bw, bh));
         play_focused = ImGui::IsItemFocused();
+        if (play_focused && pad_left()) g_foot_focus = 2;
         pressed = pressed || ((g_press_main || (pad_start && was_focused)) && (ready || can_install));
         g_press_main = false;
         if (pressed) {
