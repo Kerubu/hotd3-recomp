@@ -1949,7 +1949,11 @@ bool hud_enabled_impl(const DrawState& d) {
     TriBox box{d.bx0, d.by0, d.bx1, d.by1};
     box.text = std::fabs(d.bw0 - 0.1001f) < 0.0008f;
     box.hudl = hotd3_hud_layer_w(d.bw0);
-    if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
+    // (Not picture tiles reaching the screen's edge, 100 or more across: the Sofdec / ADX logo screen is drawn
+    // in tiles to a picture of its own, and its right-hand ones, 128 wide at x 512-640, were grouped with player 2's
+    // PRESS START / FREE PLAY below them, which then stayed in the 4:3 place -- Harry's F9 capture.)
+    const bool edge_tile = box.x1 - box.x0 >= 100.0f && (box.x0 <= 1.0f || box.x1 >= 639.0f);
+    if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f && !edge_tile) g_hud_frame_tris.push_back(box);
     else if (box.x1 - box.x0 <= 480.0f && box.y1 - box.y0 <= 64.0f) note_wide(box);
     // HOLD YOUR FIRE! (its three tiles, by content) goes to the edge on its side wherever it is: along the bottom
     // in cutscenes, and mid-height under a player's side during a RESCUE! (it stayed in the 4:3 place there --
