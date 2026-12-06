@@ -53,10 +53,6 @@ const std::vector<Option> kOptions = {
     {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
      "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
-    {"uncensored", "HOTD3_UNCENSORED", "Display", "Uncensored dialogue",
-     "The cutscenes' original lines that the arcade version toned down, as in the home versions (e.g. Lisa's "
-     "line about her car). Uses the home version's cutscene timing table, made from your own game files.",
-     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",
@@ -230,6 +226,10 @@ const std::vector<Option> kOptions = {
      "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there.",
      {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
       {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
+    {"uncensored", "HOTD3_UNCENSORED", "Game", "Uncensored dialogue",
+     "The cutscenes' original lines that the arcade version toned down, as in the home versions (e.g. Lisa's "
+     "line about her car). Uses the home version's cutscene timing table, made from your own game files.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
