@@ -1853,7 +1853,7 @@ bool run() {
         const float bw = 230.0f * ui, qw = 120.0f * ui;
         const float row_y = ImGui::GetCursorPosY();
         // Left of the buttons: the log link and where the settings are kept.
-        ImGui::SetCursorPosY(row_y + (bh - ImGui::GetTextLineHeightWithSpacing() * 2) / 2);
+        ImGui::SetCursorPosY(row_y + (bh - ImGui::GetTextLineHeightWithSpacing() * 2) / 2 + 6.0f * ui);  // (a little lower -- Harry)
         ImGui::BeginGroup();
         if (g_just_installed && install::installed())
             ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Installed. Check the settings, then press PLAY.");
