@@ -242,6 +242,10 @@ const std::vector<Option> kOptions = {
      "The Japan region's copyright warning at start-up (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", for 10 "
      "seconds). Skip goes straight on to the SEGA logo. Always skipped in netplay.",
      {{"1", "Show"}, {"0", "Skip"}}, "1"},
+    {"rating_screen", "HOTD3_RATING_SCREEN", "Game", "USA age rating screen",
+     "The USA region's AAMA/AMOA parental advisory screen at start-up (about 5 seconds). Skip goes straight on to "
+     "the SEGA logo. Always skipped in netplay.",
+     {{"1", "Show"}, {"0", "Skip"}}, "1"},
     {"uncensored", "HOTD3_UNCENSORED", "Game", "Uncensored dialogue",
      "Restores the cutscene lines the arcade version toned down, as in the home versions. For example, Lisa's "
      "line about her car. Made from your own game files.",
@@ -354,6 +358,11 @@ bool shown(const Option& o) {
         return r != "japan" && r != "usa";
     }
     // The Japan warning: only shown in the Japan region (or a board dump's, which may be Japan's).
+    if (!std::strcmp(o.key, "rating_screen")) {
+        const std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();
+        return r == "usa" || r == "auto" || (r == "system" && sys == "usa");
+    }
     if (!std::strcmp(o.key, "japan_warning")) {
         const std::string r = get("region");
         static const std::string sys = io::baseboard::system_region();

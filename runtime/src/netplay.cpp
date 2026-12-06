@@ -1305,6 +1305,7 @@ void force_game_settings() {
     platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
     static const char* const lg[] = {"auto", "english", "german", "french", "spanish", "italian"};
     platform::set_env("HOTD3_LANGUAGE", lg[std::min<int>(l.language, 5)]);
+    platform::set_env("HOTD3_RATING_SCREEN", "0");  // (the USA region's age rating screen: the same)
     platform::set_env("HOTD3_JAPAN_WARNING", "0");  // (the Japan region's start-up warning: skipped on both PCs)
     std::fprintf(stderr, "[netplay] the host's region %s and language %s on both PCs\n", rg[std::min<int>(l.region, 3)], lg[std::min<int>(l.language, 5)]);
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
@@ -1550,7 +1551,7 @@ void clear_game_env() {
     settings::forget_applied_env();
     for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
                           "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
-                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_RATING_SCREEN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
         platform::unset_env(e);
 }
 

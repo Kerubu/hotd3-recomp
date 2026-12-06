@@ -715,8 +715,23 @@ static void japan_warning(Cpu& c) {
     said = true;
 }
 
+// The USA region's age rating screen (the start-up boot table at 0x1E90B8 picks it, fn 0x845E0 sets it up): fn 0x840B0
+// runs each frame, fades the picture in and out by its frame count at this+8 and moves on past 300. Skipped: the
+// count at 300 (the picture fully faded out), so the first frame moves on with nothing shown.
+static void rating_screen(Cpu& c) {
+    const char* e = std::getenv("HOTD3_RATING_SCREEN");
+    if (!e || std::strcmp(e, "0")) return;
+    if (rd<uint32_t>(c.ecx + 8) < 300) wr<uint32_t>(c.ecx + 8, 300);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[game] the age rating screen skipped\n");
+    said = true;
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x000840b0:  // the USA region's age rating screen, each frame
+            rating_screen(c);
+            return;
         case 0x00084050:  // the Japan region's start-up warning, each frame
             japan_warning(c);
             return;
