@@ -90,8 +90,16 @@ const std::vector<Option> kOptions = {
      "The chapter the game starts at. Chapters 1 to 4 each start on one fixed route (the route choice is skipped); "
      "Chapter 5 is the final chapter.",
      {{"0", "Prologue (Chapter 0)"}, {"1", "Chapter 1"}, {"2", "Chapter 2"}, {"3", "Chapter 3"}, {"4", "Chapter 4"},
-      {"5", "Chapter 5 (final chapter)"}},
+      {"5", "Chapter 5 (final chapter)"}, {"6", "Ending only"}},
      "5"},
+    {"debug_ending", nullptr, "Debug", "Ending",
+     "Which ending plays when the final chapter is cleared (or with Chapter: Ending only). Auto: the one the game "
+     "picks from how you played. Ending 3 is the one with Lisa's car.",
+     {{"0", "Auto"}, {"2", "Ending 1"}, {"3", "Ending 2"}, {"4", "Ending 3 (Lisa's car)"}, {"5", "Ending 4"}}, "0"},
+    {"debug_stage_return", nullptr, "Debug", "When the chapter ends",
+     "Back to launcher: the run ends at the chapter's results. Keep playing: the game carries on (on to the "
+     "ending after the final chapter) until you quit.",
+     {{"on", "Back to launcher"}, {"off", "Keep playing"}}, "on"},
     {"debug_start_as", nullptr, "Debug", "Start as",
      "Whose START button is pressed: Player 1, Player 2, or both.",
      {{"1", "P1"}, {"2", "P2"}, {"3", "P1 & P2"}}, "1"},
@@ -331,7 +339,9 @@ bool shown(const Option& o) {
     }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
-        if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as")) return get("debug_stage_select") == "on";
+        if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as") || !std::strcmp(o.key, "debug_ending") ||
+            !std::strcmp(o.key, "debug_stage_return"))
+            return get("debug_stage_select") == "on";
     }
     return true;
 }

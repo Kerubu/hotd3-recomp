@@ -229,6 +229,8 @@ int main(int argc, char** argv) {
             if (netplay::game_role() == netplay::Role::None && settings::get("debug_stage_select") == "on") {
                 platform::set_env("HOTD3_DEBUG_STAGE", settings::get("debug_stage").c_str());
                 platform::set_env("HOTD3_DEBUG_START_AS", settings::get("debug_start_as").c_str());
+                platform::set_env("HOTD3_DEBUG_ENDING", settings::get("debug_ending").c_str());
+                platform::set_env("HOTD3_DEBUG_STAGE_RETURN", settings::get("debug_stage_return").c_str());
                 platform::set_env("HOTD3_FREE_PLAY", "on");
                 platform::set_env("HOTD3_COIN_CHUTE", "common");
                 // On a copy of the saves (free play would otherwise be kept in the board's settings).
@@ -526,7 +528,7 @@ int main(int argc, char** argv) {
             SDL_HideWindow(win);
             if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
             settings::forget_applied_env();
-            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
             io::input::reset_feedback();
             audio::apu::shutdown();
@@ -579,7 +581,7 @@ int main(int argc, char** argv) {
         if (debug_stage_return_due()) {
             SDL_HideWindow(win);
             settings::forget_applied_env();
-            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
             io::input::reset_feedback();
             audio::apu::shutdown();

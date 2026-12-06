@@ -44,6 +44,8 @@ void release_held();
 // Controller feedback for player p's gamepad (any thread; done on the next update): a shot (a short click of
 // vibration) and/or a hit (a heavy one). Setting "pad_rumble".
 void feedback(int p, bool shot, bool hit);
+// The shells in each player's gun (-1: not playing): an empty gun's DualSense trigger is weak.
+void set_shells(int p, int shells);
 // DualSense adaptive triggers back to normal (before the program exits).
 void reset_feedback();
 

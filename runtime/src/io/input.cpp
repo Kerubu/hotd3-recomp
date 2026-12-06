@@ -738,6 +738,7 @@ SDL_Gamepad* player_pad(const Player& p);
 
 // ---- Controller feedback: vibration on shots and hits, DualSense adaptive triggers (Harry).
 std::atomic<int> g_fb_shot[2] = {}, g_fb_hit[2] = {};
+std::atomic<int> g_shells[2] = {-1, -1};  // each player's shells (hooks: set_shells), -1 not playing
 // DualSense output report (SDL_SendGamepadEffect), as in SDL's testcontroller: the trigger effects at 10 and 21.
 struct Ds5Effects {
     Uint8 enable1, enable2, rumble_right, rumble_left, headphone_vol, speaker_vol, mic_vol, audio_enable, mic_light,
@@ -773,7 +774,9 @@ constexpr int kRearmDeep = kTriggerPress + 18;      // 56%
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
     if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
-    else if (kind == "pump") zone_feedback({0, 2, 2, 2, 2, 2, 2, 2, 2, 2}, out);
+    // (No shells left: the same break, weak -- Harry.)
+    else if (kind == "empty" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0x30;
+    else if (kind == "pump") zone_feedback({0, 1, 1, 1, 1, 1, 1, 1, 1, 1}, out);  // (the lightest: Harry, "a bit weaker")
     else out[0] = 0x05;  // (off, or a gun trigger just fired: free until let back up)
 }
 struct PadTriggers {
@@ -833,10 +836,17 @@ void update_triggers(const bool (&shot)[2]) {
                 if ((it->deep[t] && pos < kRearmDeep) || pos < kBiteFrom) it->fired[t] = false;
             }
         }
-        // (The gun trigger only while live; the pump keeps its resistance all the time -- Harry.)
-        const std::string eff[2] = {fire[0] && !live ? "off" : kind[0], fire[1] && !live ? "off" : kind[1]};
+        // (The gun trigger only while live; the pump whenever the player can play -- crosshair up, the X mark too, so
+        // it stays on while reloading -- Harry: "always on when you are able to shoot in game".)
+        const bool playing = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner);
+        const bool off[2] = {fire[0] ? !live : !playing, fire[1] ? !live : !playing};
+        const bool empty = owner >= 0 && g_shells[owner].load(std::memory_order_relaxed) == 0;
+        std::string eff[2] = {off[0] ? "off" : kind[0], off[1] ? "off" : kind[1]};
+        for (auto& e : eff)
+            if (e == "fire" && empty) e = "empty";
         const int bits = (int(it->fired[0]) | int(it->fired[1]) << 1 | int(live) << 2) ^
-                         (int(eff[0] == "fire") << 3 | int(eff[0] == "pump") << 4 | int(eff[1] == "fire") << 5 | int(eff[1] == "pump") << 6);
+                         (int(eff[0] == "fire") << 3 | int(eff[0] == "pump") << 4 | int(eff[1] == "fire") << 5 | int(eff[1] == "pump") << 6 |
+                          int(eff[0] == "empty") << 7 | int(eff[1] == "empty") << 8);
         if (bits != it->sent) {
             it->sent = bits;
             set_triggers(g, eff[0], eff[1], it->fired[0], it->fired[1]);
@@ -1350,6 +1360,9 @@ std::vector<std::string> raw_device_names(bool* access_ok) {
     return out;
 }
 
+void set_shells(int p, int shells) {
+    if (p >= 0 && p <= 1) g_shells[p].store(shells, std::memory_order_relaxed);
+}
 void feedback(int p, bool shot, bool hit) {
     if (p < 0 || p > 1) return;
     if (shot) ++g_fb_shot[p];

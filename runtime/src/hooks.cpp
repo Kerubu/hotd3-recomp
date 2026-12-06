@@ -189,6 +189,7 @@ void game_outputs() {
         o::set(id(o::P1_Ammo), shells);
         o::set(id(o::P1_Clip), shells > 0);
         o::set(id(o::P1_Life), lives);
+        io::input::set_shells(p, playing ? shells : -1);
         if (shot || hit) io::input::feedback(p, shot, hit);  // gamepad vibration
         if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)\n", p + 1, shells);
         if (trace && hit) std::fprintf(stderr, "[outputs] P%d hit (%d lives)\n", p + 1, lives);
@@ -223,7 +224,7 @@ namespace {
 int debug_stage() {
     static const int s = [] {
         const char* e = std::getenv("HOTD3_DEBUG_STAGE");
-        return e && *e ? std::clamp(std::atoi(e), 0, 5) : -1;
+        return e && *e ? std::clamp(std::atoi(e), 0, 6) : -1;  // (6: the ending only)
     }();
     return s;
 }
@@ -238,6 +239,17 @@ void debug_stage_start(Cpu& c) {
     // next frame the game's own chapter change runs (chapter + 1; the stage becomes the next one, or the final
     // chapter's at chapter 5), then sets up that stage (state 1) and plays it -- as after clearing a chapter.
     if (s <= 0 || g_dbg_started.load() > 0 || rd<uint32_t>(c.esp) != 0x000793EBu || !g_dbg_pressing_seen.load()) return;
+    if (s == 6) {
+        // The ending only: as if the final chapter was just cleared -- game state 9 (fn 0x4F6C0, table 0x18C7C0) picks the
+        // ending and plays it. Each chapter's route as the first one (the ending the game picks from them: Auto).
+        wr<uint16_t>(0x0027A118, 5);
+        wr<uint16_t>(0x002CB5AC, 5);
+        for (int i = 0; i < 6; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+        wr<uint32_t>(0x002764A4, 8);  // (+1 when this returns: state 9)
+        g_dbg_started.fetch_add(1);
+        std::fprintf(stderr, "[debug] stage selection: new game sent straight to the ending\n");
+        return;
+    }
     wr<uint16_t>(0x0027A118, uint16_t(s - 1));
     wr<uint16_t>(0x002CB5AC, uint16_t(s - 1));
     for (int i = 0; i < s; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
@@ -278,7 +290,11 @@ void debug_stage_tick(unsigned long vb) {
     }
     // The chapter is over: the game leaves play (state 2) for the chapter's results (state 3 on), or the counter moved
     // on, or the ending (stage 6) began. (Harry: "at the results screen, end the game instantly".)
-    if ((g_dbg_started.load() > 0 || s == 0) && in && g_dbg_chapter_seen) {
+    static const bool keep_playing = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_STAGE_RETURN");
+        return e && !std::strcmp(e, "off");
+    }();
+    if (!keep_playing && s < 6 && (g_dbg_started.load() > 0 || s == 0) && in && g_dbg_chapter_seen) {
         const int ch = rd<int16_t>(0x002CB5AC), st = rd<int16_t>(0x0027A118);
         const uint32_t gs = rd<uint32_t>(0x002764A4);
         if ((gs >= 3 || ch > s || st == 6) && !logged_end) {
@@ -302,6 +318,24 @@ bool debug_start_pressed(int p) {
     return g_vblanks.load(std::memory_order_relaxed) % 12 < 3;  // (a short press, five times a second)
 }
 bool debug_stage_return_due() { return g_dbg_return.load(); }
+
+namespace {
+// Debug mode: Stage Selection's Ending choice (HOTD3_DEBUG_ENDING 2-5). The ending starts in game state 9 (fn 0x4F6C0):
+// it sets the stage to 7 and picks the ending, 0x276400 (2-5: the event table's ending scripts, list at EVTBL+0x1C;
+// from the score, the players and the route taken in chapter 4, 0x276B5C), then calls fn 0xAA500 (return 0x4F82B).
+// There the choice replaces the game's.
+void debug_ending(Cpu& c) {
+    if (rd<uint32_t>(c.esp) != 0x0004F82Bu) return;
+    static const int want = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_ENDING");
+        const int v = e ? std::atoi(e) : 0;
+        return v >= 2 && v <= 5 ? v : 0;
+    }();
+    const int game = rd<int16_t>(0x00276400);
+    if (want) wr<uint16_t>(0x00276400, uint16_t(want));
+    std::fprintf(stderr, "[debug] ending: the game picked %d%s\n", game, want ? (", played " + std::to_string(want)).c_str() : "");
+}
+}  // namespace
 
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -617,6 +651,9 @@ void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
         case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
             debug_stage_start(c);
+            return;
+        case 0x000aa500:  // (from the ending's start, 0x4F82B) debug mode: Stage Selection's Ending choice
+            debug_ending(c);
             return;
         case 0x00086450: case 0x00109ab0:
             model_trace(c, entry);
