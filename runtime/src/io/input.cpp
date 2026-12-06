@@ -772,7 +772,7 @@ void zone_feedback(const int (&strength)[10], Uint8* out) {
 }
 // The game takes a trigger as pressed past 49% of its pull (held(): axis > 16000 of 32767; the effects' positions
 // are 0-255 of the pull). Gun trigger (Harry's spec): stiff for the last 10% before that point, free past it -- it
-// breaks away as the shot registers -- and stiff again only once the trigger is let back up to 6% above it.
+// breaks away as the shot registers -- and stiff again only once the trigger is let back up to 15% above it.
 // (Resistance in a section of the pull, 0x02: from, to, force; it gives way past the end.) Pump: an even, light
 // resistance (0x21, strength 1-8 per tenth).
 constexpr int kTriggerPress = 125;                  // 49% of 255
@@ -780,9 +780,9 @@ constexpr int kTriggerPress = 125;                  // 49% of 255
 // Harry. Pressing through the stiff part takes it as fired at once.)
 constexpr int kBiteEnd = kTriggerPress - 8;         // 3% before
 constexpr int kBiteFrom = kBiteEnd - 26;            // 10% before that
-// Re-armed on the way back up: at 56% of the pull (6% past the press point: Harry) once pulled deeper than that,
-// else when let back up above the stiff part.
-constexpr int kRearmDeep = kTriggerPress + 18;      // 56%
+// Re-armed on the way back up: at 64% of the pull (15% past the press point: Harry, it was 6%) once pulled deeper
+// than that, else when let back up above the stiff part.
+constexpr int kRearmDeep = kTriggerPress + 38;      // 64%
 void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
     std::memset(out, 0, 11);
     if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
