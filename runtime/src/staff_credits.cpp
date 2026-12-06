@@ -273,8 +273,13 @@ bool block_of(const std::vector<ZipFile>& files, size_t central_start, const std
     }
     return true;
 }
+// A file that moved: the game's sprite table (SPRTBL.AFS) finds each picture as ":<local header + 4>,<compressed
+// size>" (hex), so those strings follow it.
+struct Move {
+    uint32_t old_at, old_size, new_at, new_size;
+};
 // Writes `pics` (four whole DDS files) into the block; false (nothing written) if they don't fit.
-bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4]) {
+bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4], std::vector<Move>& moves) {
     std::vector<uint8_t> hdr[4], packed[4];
     uint32_t crc[4];
     size_t total = 0;
@@ -308,6 +313,7 @@ bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4]
     if (out.size() != b.end - b.start) return false;
     std::memcpy(z + b.start, out.data(), out.size());
     for (int k = 0; k < 4; ++k) {
+        moves.push_back({uint32_t(b.f[k]->local + 4), b.f[k]->csize, uint32_t(local_at[k] + 4), uint32_t(packed[k].size())});
         uint8_t* c = z + b.f[k]->central;
         put32(c + 16, crc[k]);
         put32(c + 20, uint32_t(packed[k].size()));
@@ -319,9 +325,12 @@ bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4]
 // Writes our pictures into one staff zip (z, n: inside the AFS). The roll's list is the same for every
 // language, so each zip carries ours in the same spare entries: `slot` is chosen by the first zip (each of ours,
 // biggest first, in the smallest room it fits) and kept for the rest.
-bool patch_zip(uint8_t* z, size_t n, const std::string& lang, const Rgba (&ours)[kOursN], bool choose, int (&slot)[kOursN]) {
+// `keys`: every file's place as the sprite table has it, before (to find the zip's run of strings there).
+bool patch_zip(uint8_t* z, size_t n, const std::string& lang, const Rgba (&ours)[kOursN], bool choose, int (&slot)[kOursN],
+               std::vector<Move>& moves, std::vector<std::pair<uint32_t, uint32_t>>& keys) {
     const std::vector<ZipFile> files = zip_files(z, n);
     if (files.empty()) return false;
+    for (const ZipFile& f : files) keys.push_back({uint32_t(f.local + 4), f.csize});
     size_t central_start = n;
     for (const ZipFile& f : files) central_start = std::min(central_start, f.central);
     constexpr int kSpareN = int(sizeof kSpare / sizeof kSpare[0]);
@@ -356,17 +365,102 @@ bool patch_zip(uint8_t* z, size_t n, const std::string& lang, const Rgba (&ours)
             if (blocks[s].end - blocks[s].start < need[i]) continue;
             if (best < 0 || blocks[s].end - blocks[s].start < blocks[best].end - blocks[best].start) best = s;
         }
-        if (best < 0 || !fill_block(z, blocks[best], dds[i])) return false;
+        if (best < 0 || !fill_block(z, blocks[best], dds[i], moves)) return false;
         used[best] = true;
         slot[i] = kSpare[best];
     }
     return true;
 }
 
-bool make_spr(const fs::path& orig, const fs::path& out) {
-    std::ifstream in(orig, std::ios::binary);
-    std::vector<uint8_t> afs((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+std::vector<uint8_t> read_file(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+bool write_file(const fs::path& out, const std::vector<uint8_t>& data) {
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    const fs::path tmp = out.string() + ".tmp";
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        o.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        if (!o) return false;
+    }
+    fs::rename(tmp, out, ec);
+    return !ec;
+}
+
+// One AFS entry in place, by the end of its name.
+uint8_t* afs_find(std::vector<uint8_t>& afs, const std::string& name_end, size_t& size) {
+    if (afs.size() < 16 || std::memcmp(afs.data(), "AFS", 3)) return nullptr;
+    const uint32_t count = le32(afs.data() + 4);
+    if (8 + 8 * size_t(count) + 8 > afs.size()) return nullptr;
+    const uint32_t names = le32(afs.data() + 8 + 8 * count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t off = le32(afs.data() + 8 + 8 * i), sz = le32(afs.data() + 12 + 8 * i);
+        if (!names || names + 48 * size_t(i + 1) > afs.size() || off + size_t(sz) > afs.size()) continue;
+        const std::string name(reinterpret_cast<const char*>(afs.data() + names + 48 * i), strnlen(reinterpret_cast<const char*>(afs.data() + names + 48 * i), 32));
+        if (name.size() >= name_end.size() && name.compare(name.size() - name_end.size(), name_end.size(), name_end) == 0) {
+            size = sz;
+            return afs.data() + off;
+        }
+    }
+    return nullptr;
+}
+
+// Follows the moved files in one language's sprite table (sprtbl_<lang>.bin): its strings ":<hex>,<hex>\0" for
+// the staff zip are one run, every file of the zip once; each moved one is rewritten in place, the same length
+// (zero-padded), so nothing else in the table moves.
+bool patch_table(uint8_t* t, size_t n, const std::vector<std::pair<uint32_t, uint32_t>>& keys, const std::vector<Move>& moves) {
+    struct Str { size_t at, len; uint32_t a, b; size_t la, lb; };
+    std::vector<Str> strs;
+    for (size_t i = 0; i < n; ++i) {
+        if (t[i] != ':') continue;
+        size_t j = i + 1;
+        uint32_t a = 0, b = 0;
+        size_t la = 0, lb = 0;
+        auto hex = [&](uint8_t ch) { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); };
+        auto val = [&](uint8_t ch) { return uint32_t(ch <= '9' ? ch - '0' : ch - 'a' + 10); };
+        while (j < n && hex(t[j]) && la < 8) { a = a * 16 + val(t[j]); ++j; ++la; }
+        if (!la || j >= n || t[j] != ',') continue;
+        ++j;
+        while (j < n && hex(t[j]) && lb < 8) { b = b * 16 + val(t[j]); ++j; ++lb; }
+        if (!lb || j >= n || t[j] != 0) continue;
+        strs.push_back({i, j - i, a, b, la, lb});
+        i = j;
+    }
+    auto is_key = [&](const Str& s) {
+        for (const auto& k : keys)
+            if (k.first == s.a && k.second == s.b) return true;
+        return false;
+    };
+    // The run: keys.size() strings in a row, all the zip's.
+    size_t run = SIZE_MAX;
+    for (size_t i = 0, len = 0; i < strs.size(); ++i) {
+        len = is_key(strs[i]) ? len + 1 : 0;
+        if (len == keys.size()) {
+            if (run != SIZE_MAX) return false;  // (two: can't tell)
+            run = i + 1 - len;
+        }
+    }
+    if (run == SIZE_MAX) return false;
+    for (const Move& m : moves) {
+        Str* hit = nullptr;
+        for (size_t i = run; i < run + keys.size(); ++i)
+            if (strs[i].a == m.old_at && strs[i].b == m.old_size) hit = &strs[i];
+        if (!hit) return false;
+        char buf[32];
+        std::snprintf(buf, sizeof buf, ":%0*x,%0*x", int(hit->la), m.new_at, int(hit->lb), m.new_size);
+        if (std::strlen(buf) != hit->len) return false;  // (longer than it was)
+        std::memcpy(t + hit->at, buf, hit->len);
+    }
+    return true;
+}
+
+bool make_spr(const fs::path& orig, const fs::path& tbl_orig, const fs::path& out, const fs::path& tbl_out) {
+    std::vector<uint8_t> afs = read_file(orig);
     if (afs.size() < 16 || std::memcmp(afs.data(), "AFS", 3)) return false;
+    std::vector<uint8_t> tbl = read_file(tbl_orig);
+    if (tbl.size() < 16 || std::memcmp(tbl.data(), "AFS", 3)) return false;
     std::vector<uint8_t> zip;
     if (!game_art::afs_entry(afs, "_au_staff.zip", zip)) return false;
     const auto pics = game_art::zip_pictures(zip);
@@ -389,24 +483,22 @@ bool make_spr(const fs::path& orig, const fs::path& out) {
         const size_t at = name.rfind("_staff.zip");
         if (at == std::string::npos || at < 2 || at + 10 != name.size()) continue;
         const std::string lang = name.substr(at - 2, 2);
-        if (!patch_zip(afs.data() + off, size, lang, ours, first, slot)) {
+        std::vector<Move> moves;
+        std::vector<std::pair<uint32_t, uint32_t>> keys;
+        if (!patch_zip(afs.data() + off, size, lang, ours, first, slot, moves, keys)) {
             std::fprintf(stderr, "[credits] %s: no room for the recompilation team's entry\n", name.c_str());
+            return false;
+        }
+        size_t tn = 0;
+        uint8_t* t = afs_find(tbl, "sprtbl_" + lang + ".bin", tn);
+        if (!t || !patch_table(t, tn, keys, moves)) {
+            std::fprintf(stderr, "[credits] sprtbl_%s.bin: couldn't follow the staff pictures\n", lang.c_str());
             return false;
         }
         first = false;
         any = true;
     }
-    if (!any) return false;
-    std::error_code ec;
-    fs::create_directories(out.parent_path(), ec);
-    const fs::path tmp = out.string() + ".tmp";
-    {
-        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
-        o.write(reinterpret_cast<const char*>(afs.data()), std::streamsize(afs.size()));
-        if (!o) return false;
-    }
-    fs::rename(tmp, out, ec);
-    if (ec) return false;
+    if (!any || !write_file(tbl_out, tbl) || !write_file(out, afs)) return false;
     // The slots chosen, next to it (the next runs use the made file as it is).
     std::ofstream s(out.string() + ".slots", std::ios::trunc);
     for (int i = 0; i < kOursN; ++i) s << slot[i] << "\n";
@@ -438,32 +530,51 @@ void restore_bounds() {
 }
 }  // namespace
 
+// The other one of the pair, next to `host` (the names' case as on disk).
+fs::path sibling(const fs::path& host, const char* low_name) {
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(host.parent_path(), ec)) {
+        std::string n = e.path().filename().string();
+        for (char& ch : n) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+        if (n == low_name) return e.path();
+    }
+    return host.parent_path() / low_name;
+}
+
 fs::path patched_spr(const fs::path& host) {
     std::string low = host.filename().string();
     for (char& ch : low) ch = char(std::tolower(static_cast<unsigned char>(ch)));
-    if (low != "spr.afs" || !enabled()) return host;
+    const bool is_tbl = low == "sprtbl.afs";
+    if ((low != "spr.afs" && !is_tbl) || !enabled()) return host;
     std::lock_guard lk(g_m);
-    static std::map<std::string, fs::path> made;
-    auto it = made.find(host.string());
-    if (it != made.end()) return it->second;
-    // Made once (a version in the name: a new build with other pictures makes it again).
-    const fs::path out = fs::path("work") / "patch" / "SPR-credits2.AFS";
-    std::error_code ec;
-    bool ok = fs::exists(out, ec) && fs::file_size(out, ec) == fs::file_size(host, ec) && !ec;
-    if (ok) {
-        std::ifstream s(out.string() + ".slots");
-        for (int i = 0; i < kOursN && ok; ++i) ok = bool(s >> g_slot[i]);
-    }
-    if (!ok) {
-        ok = make_spr(host, out);
-        if (ok) {
+    // SPR.AFS and SPRTBL.AFS go together (the table says where each picture is in the archive): both made at
+    // once, the first time either is opened, and both served or neither.
+    static std::map<std::string, std::pair<fs::path, fs::path>> made;  // by folder: {spr, sprtbl} served
+    const std::string dir = host.parent_path().string();
+    auto it = made.find(dir);
+    if (it == made.end()) {
+        const fs::path spr = is_tbl ? sibling(host, "spr.afs") : host;
+        const fs::path tbl = is_tbl ? host : sibling(host, "sprtbl.afs");
+        // Made once (a version in the name: a new build with other pictures makes them again).
+        const fs::path out = fs::path("work") / "patch" / "SPR-credits3.AFS";
+        const fs::path tbl_out = fs::path("work") / "patch" / "SPRTBL-credits3.AFS";
+        std::error_code ec;
+        bool ok = fs::exists(out, ec) && fs::file_size(out, ec) == fs::file_size(spr, ec) && !ec &&
+                  fs::exists(tbl_out, ec) && fs::file_size(tbl_out, ec) == fs::file_size(tbl, ec) && !ec;
+        auto read_slots = [&] {
             std::ifstream s(out.string() + ".slots");
-            for (int i = 0; i < kOursN && ok; ++i) ok = bool(s >> g_slot[i]);
-        }
+            bool good = true;
+            for (int i = 0; i < kOursN && good; ++i) good = bool(s >> g_slot[i]);
+            return good;
+        };
+        if (ok) ok = read_slots();
+        if (!ok) ok = make_spr(spr, tbl, out, tbl_out) && read_slots();
+        g_ready = ok;
+        std::fprintf(stderr, "[credits] recompilation team in the staff roll: %s\n", ok ? "on" : "off (couldn't be made)");
+        it = made.emplace(dir, ok ? std::make_pair(out, tbl_out) : std::make_pair(fs::path(), fs::path())).first;
     }
-    g_ready = ok;
-    std::fprintf(stderr, "[credits] recompilation team in the staff roll: %s\n", ok ? "on" : "off (couldn't be made)");
-    return made[host.string()] = ok ? out : host;
+    if (it->second.first.empty()) return host;
+    return is_tbl ? it->second.second : it->second.first;
 }
 
 void roll_hook(Cpu& c) {
