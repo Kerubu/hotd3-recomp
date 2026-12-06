@@ -88,6 +88,10 @@ const std::vector<Option> kOptions = {
      {{"0", "Prologue (Chapter 0)"}, {"1", "Chapter 1"}, {"2", "Chapter 2"}, {"3", "Chapter 3"}, {"4", "Chapter 4"},
       {"5", "Chapter 5 (final chapter)"}, {"6", "Ending only"}},
      "5"},
+    {"debug_reversed", nullptr, "Debug", "Reversed Stage",
+     "Chapters 2 to 4 only. Plays the chapter's stage in reverse, as the game does depending on the route you "
+     "took before it.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_ending", nullptr, "Debug", "Ending",
      "Which ending plays when the final chapter is cleared (or with Chapter: Ending only). Auto: the one the game "
      "picks from how you played. Ending 3 is the one with Lisa's car.",
@@ -349,6 +353,10 @@ bool shown(const Option& o) {
         if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as") || !std::strcmp(o.key, "debug_ending") ||
             !std::strcmp(o.key, "debug_stage_return"))
             return get("debug_stage_select") == "on";
+        if (!std::strcmp(o.key, "debug_reversed")) {
+            const std::string st = get("debug_stage");
+            return get("debug_stage_select") == "on" && (st == "2" || st == "3" || st == "4");
+        }
     }
     return true;
 }
