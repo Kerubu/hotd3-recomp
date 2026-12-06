@@ -700,8 +700,26 @@ static void board_id_text(Cpu& c) {
     wr<uint32_t>(c.esp + 4, at);
 }
 
+// The Japan region's start-up warning ("W A R N I N G ... THIS GAME IS TO BE USED ONLY IN JAPAN"): fn 0x84050 runs
+// each frame, prints the lines (their list at 0x18D22C, null-ended) and counts frames at this+8; past 600 it moves on.
+// Skipped (Harry): an empty list and the count at its end, so the first frame moves on with nothing shown.
+static void japan_warning(Cpu& c) {
+    // (read each time: a netplay game, which skips it, can be followed by a single player one in the same run)
+    const char* e = std::getenv("HOTD3_JAPAN_WARNING");
+    const bool skip = e && !std::strcmp(e, "0");
+    wr<uint32_t>(0x0018D22Cu, skip ? 0u : 0x0018D1C0u);  // (the list's first line, as in the executable)
+    if (!skip) return;
+    static bool said = false;
+    wr<uint32_t>(c.ecx + 8, 0x258);
+    if (!said) std::fprintf(stderr, "[game] the Japan warning screen skipped\n");
+    said = true;
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x00084050:  // the Japan region's start-up warning, each frame
+            japan_warning(c);
+            return;
         case 0x000f9cd0:  // the system font's print: the Board ID lines' custom text
             board_id_text(c);
             return;

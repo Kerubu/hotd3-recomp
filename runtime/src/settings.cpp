@@ -238,6 +238,10 @@ const std::vector<Option> kOptions = {
      "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there.",
      {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
       {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
+    {"japan_warning", "HOTD3_JAPAN_WARNING", "Game", "Japan warning screen",
+     "The Japan region's copyright warning at start-up (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", for 10 "
+     "seconds). Skip goes straight on to the SEGA logo. Always skipped in netplay.",
+     {{"1", "Show"}, {"0", "Skip"}}, "1"},
     {"uncensored", "HOTD3_UNCENSORED", "Game", "Uncensored dialogue",
      "Restores the cutscene lines the arcade version toned down, as in the home versions. For example, Lisa's "
      "line about her car. Made from your own game files.",
@@ -348,6 +352,12 @@ bool shown(const Option& o) {
         static const std::string sys = io::baseboard::system_region();  // (once: the launcher asks every frame)
         if (r == "system") r = sys;
         return r != "japan" && r != "usa";
+    }
+    // The Japan warning: only shown in the Japan region (or a board dump's, which may be Japan's).
+    if (!std::strcmp(o.key, "japan_warning")) {
+        const std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();
+        return r == "japan" || r == "auto" || (r == "system" && sys == "japan");
     }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
