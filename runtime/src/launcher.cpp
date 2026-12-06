@@ -1869,9 +1869,11 @@ bool run() {
             if (ImGui::SmallButton(l.c_str())) g_update_dismissed = g_update_opened = false;
             ImGui::SameLine();
         }
+        const float saved_x = ImGui::GetCursorPosX();
         ImGui::TextColored(kMuted, "Settings are saved when you press PLAY");
         if (ImGui::IsItemHovered()) tooltip("%s", privacy::scrub(settings::file_path()).c_str());  // (in screenshots too)
         if (SDL_HasGamepad()) {  // (with a controller: how to get around; on its own line -- it ran under the Quit button)
+            ImGui::SetCursorPosX(saved_x);  // (lined up with the text above -- Harry)
             ImGui::TextColored(kMuted, "D-pad: move   A: select   START: Play");
         }
         ImGui::EndGroup();
