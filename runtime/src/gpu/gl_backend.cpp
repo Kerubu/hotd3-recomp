@@ -15,6 +15,7 @@
 #include "io/jvs.h"
 #include "io/ohci.h"
 #include "det.h"
+#include "hotd3/memory.h"
 
 #include <atomic>
 #include <chrono>
@@ -2446,7 +2447,12 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          (unsigned long long)g_epoch, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.full_screen_2d, stretch, full_read, hud, fmv_zoom,
                          d.textured(), d.tex[0].w, d.tex[0].h, d.blend, screen_effect, feedback_sprites);
     }
-    if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom) || shot_effect) && !side_shot) {
+    // The staff roll (stage 6, 0x27A118): its names scroll in from the right of the 640-wide screen and out at the
+    // left (the game draws them from x -136 to 816) -- in widescreen across the whole width, not cut at the 4:3
+    // edges (Harry's F9 captures of the ending: the band at y 352-416, the names' lines at 360-408).
+    const bool staff_roll = g_cur_wide < 1.0f && d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f &&
+                            hotd3::rd<uint16_t>(0x0027A118u) == 6;
+    if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom && !staff_roll) || shot_effect) && !side_shot) {
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
         rs.sy = 0;
