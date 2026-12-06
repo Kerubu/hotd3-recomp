@@ -40,6 +40,7 @@
 #include "gpu/gl_backend.h"
 #include "gpu/crosshair_image.h"
 #include "io/input.h"
+#include "io/jvs.h"
 #include "io/outputs.h"
 #include "det.h"
 #include "staff_credits.h"
@@ -727,8 +728,35 @@ static void rating_screen(Cpu& c) {
     said = true;
 }
 
+// Widescreen shooting (issue #10). Each frame fn 0x79E80 turns each gun's raw position into a screen position
+// through its calibration (fn 0x79DE0) into the gun's block (0x2CB5E0, 0x34 apart): +4/+6 the aim, s16, centred on
+// the 4:3 screen (x -320..319), +0x10 "on screen" (cleared outside -320..319), +0x11 the sensor sees the screen.
+// fn 0x961F0 (ecx 0x2D9064; [esp+4] the player, [esp+8] the gun's block) copies the aim to the player for the shot,
+// whose ray is x / focal length (fn 0x945B0): the widened camera keeps that focal length, so an aim past the 4:3 edge
+// is a ray into the side area. On entry: with the aim point in a side area, the block gets that aim and "on screen".
+static void wide_aim(Cpu& c) {
+    if (io::aim_extent() <= 0.0f) return;
+    if (rd<uint32_t>(c.ecx) == 1) return;  // (a recorded demo's aim)
+    const uint32_t blk = rd<uint32_t>(c.esp + 8);
+    if (blk != 0x002CB5E0u && blk != 0x002CB614u) return;
+    if (!rd<uint8_t>(blk + 0x11)) return;  // aimed off the screen: the game's own (reload)
+    float ax, ay;
+    io::aim_point(blk == 0x002CB5E0u ? 0 : 1, ax, ay);
+    if (ax >= 0.0f && ax < 640.0f) return;  // on the 4:3 screen: the game's own result
+    const float ext = io::aim_extent();
+    ax = std::clamp(ax, -ext, 639.0f + ext);
+    wr<int16_t>(blk + 4, int16_t(std::lround(ax) - 320));
+    wr<uint8_t>(blk + 0x10, 1);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[game] widescreen shooting: an aim in a side area\n");
+    said = true;
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting
+            wide_aim(c);
+            return;
         case 0x000840b0:  // the USA region's age rating screen, each frame
             rating_screen(c);
             return;
