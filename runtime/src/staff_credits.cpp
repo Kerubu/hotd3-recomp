@@ -295,14 +295,6 @@ bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4]
         total += hdr[k].size() + packed[k].size();
     }
     if (total > b.end - b.start) return false;
-    // The game walks a zip's local headers one after another (its pictures are found as "<header + 4>,<size>"),
-    // so the room left over goes in the last one's extra field: the next file's header still follows at once.
-    const size_t spare = b.end - b.start - total;
-    const size_t extra = le16(hdr[3].data() + 28);
-    if (extra + spare > 0xFFFF) return false;
-    hdr[3][28] = uint8_t((extra + spare) & 0xFF);
-    hdr[3][29] = uint8_t((extra + spare) >> 8);
-    hdr[3].insert(hdr[3].end(), spare, 0);
     std::vector<uint8_t> out;
     size_t local_at[4];
     for (int k = 0; k < 4; ++k) {
@@ -310,7 +302,9 @@ bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4]
         out.insert(out.end(), hdr[k].begin(), hdr[k].end());
         out.insert(out.end(), packed[k].begin(), packed[k].end());
     }
-    if (out.size() != b.end - b.start) return false;
+    // The room left over stays after them, zeroed: the game reads each picture from where its sprite table says,
+    // its header and the compressed size, nothing more (a padded extra field made it read past its buffer).
+    out.resize(b.end - b.start, 0);
     std::memcpy(z + b.start, out.data(), out.size());
     for (int k = 0; k < 4; ++k) {
         moves.push_back({uint32_t(b.f[k]->local + 4), b.f[k]->csize, uint32_t(local_at[k] + 4), uint32_t(packed[k].size())});
@@ -556,8 +550,8 @@ fs::path patched_spr(const fs::path& host) {
         const fs::path spr = is_tbl ? sibling(host, "spr.afs") : host;
         const fs::path tbl = is_tbl ? host : sibling(host, "sprtbl.afs");
         // Made once (a version in the name: a new build with other pictures makes them again).
-        const fs::path out = fs::path("work") / "patch" / "SPR-credits3.AFS";
-        const fs::path tbl_out = fs::path("work") / "patch" / "SPRTBL-credits3.AFS";
+        const fs::path out = fs::path("work") / "patch" / "SPR-credits4.AFS";
+        const fs::path tbl_out = fs::path("work") / "patch" / "SPRTBL-credits4.AFS";
         std::error_code ec;
         bool ok = fs::exists(out, ec) && fs::file_size(out, ec) == fs::file_size(spr, ec) && !ec &&
                   fs::exists(tbl_out, ec) && fs::file_size(tbl_out, ec) == fs::file_size(tbl, ec) && !ec;
