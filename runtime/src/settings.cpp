@@ -231,8 +231,8 @@ const std::vector<Option> kOptions = {
      {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
       {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
     {"uncensored", "HOTD3_UNCENSORED", "Game", "Uncensored dialogue",
-     "The cutscenes' original lines that the arcade version toned down, as in the home versions (e.g. Lisa's "
-     "line about her car). Uses the home version's cutscene timing table, made from your own game files.",
+     "Restores the cutscene lines the arcade version toned down, as in the home versions. For example, Lisa's "
+     "line about her car. Made from your own game files.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
