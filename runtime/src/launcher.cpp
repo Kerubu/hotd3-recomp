@@ -1345,11 +1345,11 @@ void lobby_screen(float ui) {
     // joining player as they join with it (Continue / Abort: leaves the lobby).
     const bool me_gl = settings::get("renderer") == "opengl";
     auto opengl_box = [](const std::string& who, const char* choice, const char* yes, const char* no) {
-        const std::string text = who + "\n\nOpenGL is currently BROKEN on NetPlay!\n\nThe Recompilation team is currently aware of this and "
+        const std::string text = who + "\n\nOpenGL is currently BROKEN on Netplay!\n\nThe Recompilation team is currently aware of this and "
                                        "are looking at getting this fixed.\n" + choice;
         const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, no},
                                                     {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes}};
-        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_ERROR, SDL_GetKeyboardFocus(), "NetPlay: OpenGL", text.c_str(), 2, buttons, nullptr};
+        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_ERROR, SDL_GetKeyboardFocus(), "Netplay: OpenGL", text.c_str(), 2, buttons, nullptr};
         int pressed = 0;
         return SDL_ShowMessageBox(&box, &pressed) && pressed == 1;
     };
@@ -1362,6 +1362,16 @@ void lobby_screen(float ui) {
                         "Continue", "Abort"))
             np::disconnect();
         was_connected = connected;
+        // (Joining player) the host stopped the launch over OpenGL: why, in an error box.
+        if (const int n = np::take_notice(); n && !st.is_host) {
+            const std::string text =
+                std::string("The host stopped the launch because ") +
+                (n == 3 ? "you are both using OpenGL as your Graphics API." : n & 1 ? "you are using OpenGL as your Graphics API."
+                                                                                   : "they are using OpenGL as their Graphics API.") +
+                "\n\nOpenGL is currently BROKEN on Netplay, " +
+                (n & 1 ? "please change your Renderer settings to Vulkan for now." : "please wait for the host to change their settings first.");
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Netplay: OpenGL", text.c_str(), SDL_GetKeyboardFocus());
+        }
     }
     auto start_checked = [&] {
         const bool peer_gl = st.peer_renderer == "opengl";
@@ -1372,6 +1382,7 @@ void lobby_screen(float ui) {
             if (!opengl_box(who, "You may continue to start the game, or stop the launch and alert the other player.", "Continue",
                             "Abort")) {
                 np::set_ready(false);
+                np::send_opengl_notice(peer_gl, me_gl);
                 return;
             }
         }

@@ -62,7 +62,7 @@ bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") !=
 bool g_stream_on() { static const bool on = std::getenv("HOTD3_NETPLAY_STREAM") != nullptr; return on; }
 int g_test_latency() { const char* e = std::getenv("HOTD3_NETPLAY_TEST_LATENCY"); return e ? std::atoi(e) : 0; }  // (read each time: the Debug page sets it)
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
-                    kSyncIn, kSyncAuth, kSyncHash };
+                    kSyncIn, kSyncAuth, kSyncHash, kNotice };
 
 constexpr auto kResend = std::chrono::milliseconds(400);    // hello / lobby / ping repeats
 constexpr auto kJoinTimeout = std::chrono::seconds(15);     // no answer from the host
@@ -75,6 +75,7 @@ std::string build_id() { return updater::current_version() + " " __DATE__ " " __
 std::mutex g_mu;
 Status g_st;
 std::atomic<int> g_role{0};  // Role (in game)
+uint8_t g_notice = 0;  // (guest) the host's last notice, for the launcher (take_notice): 0 none, else the OpenGL reason bits
 sockaddr_in g_peer{};
 sock_t g_sock = kNoSock;
 std::thread g_thread;
@@ -307,6 +308,13 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         }
         if (g_st.state != State::Connected) return;
         g_last_heard = Clock::now();
+        if (t == kNotice) {  // (the host stopped the launch: why, once per notice -- each is sent a few times)
+            const uint32_t id = r.u32();
+            const uint8_t why = r.u8();
+            static uint32_t last_id = 0;
+            if (r.ok && id != last_id) last_id = id, g_notice = why;
+            return;
+        }
         if (t == kVideo) { on_video(r); return; }
         if (t == kAudio) { on_audio(r); return; }
         if (t == kLobby) {
@@ -802,6 +810,23 @@ bool join(const std::string& name, const std::string& address, std::string& err)
     }
     start_thread();
     return true;
+}
+
+void send_opengl_notice(bool guest_gl, bool host_gl) {
+    std::lock_guard lk(g_mu);
+    if (g_st.state != State::Connected || !g_st.is_host) return;
+    static uint32_t id = 0;
+    Buf b = packet(kNotice);
+    b.u32(++id);
+    b.u8(uint8_t((guest_gl ? 1 : 0) | (host_gl ? 2 : 0)));
+    for (int i = 0; i < 3; ++i) send_peer(b);  // (no answer awaited: sent a few times)
+}
+
+int take_notice() {
+    std::lock_guard lk(g_mu);
+    const int n = g_notice;
+    g_notice = 0;
+    return n;
 }
 
 void disconnect() {

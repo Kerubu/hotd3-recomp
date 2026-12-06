@@ -73,6 +73,10 @@ void change_settings(const Lobby& want);
 void set_ready(bool ready);
 // (Host) both ready: start.
 void start();
+// (Host) the launch was stopped over OpenGL: tells the other player why (bits: the guest's, the host's renderer).
+void send_opengl_notice(bool guest_gl, bool host_gl);
+// (Guest) the host's notice since the last call: 0 none, else 1 (this player's OpenGL), 2 (the host's), 3 (both).
+int take_notice();
 // The input delay in frames the lobby settles on (automatic: half the round trip, rounded up, plus one).
 int input_delay_frames(const Status& s);
 
