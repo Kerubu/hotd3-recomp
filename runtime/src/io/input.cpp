@@ -128,7 +128,10 @@ std::vector<EvDev> scan_evdev(bool* access_ok) {
         if (n > 1) dv.name += " #" + std::to_string(n);
         out.push_back(dv);
     }
-    if (access_ok) *access_ok = any_ok || !any_denied;
+    // Any device that can't be opened may be the gun: say so (issue #7: on CachyOS the RS3 Reaper wasn't listed and
+    // no warning showed, as the devices logind opens to the user -- gamepads -- could be read).
+    (void)any_ok;
+    if (access_ok) *access_ok = !any_denied;
     return out;
 }
 
