@@ -1368,8 +1368,9 @@ void lobby_screen(float ui) {
                 std::string("The host stopped the launch because ") +
                 (n == 3 ? "you are both using OpenGL as your Graphics API." : n & 1 ? "you are using OpenGL as your Graphics API."
                                                                                    : "they are using OpenGL as their Graphics API.") +
-                "\n\nOpenGL is currently BROKEN on Netplay, " +
-                (n & 1 ? "please change your Renderer settings to Vulkan for now." : "please wait for the host to change their settings first.");
+                "\n\nOpenGL is currently BROKEN on Netplay!\n\nThe Recompilation team is currently aware of this and are looking at "
+                "getting this fixed.\n" +
+                (n & 1 ? "Please change your Renderer settings to Vulkan for now." : "Please wait for the host to change their settings first.");
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Netplay: OpenGL", text.c_str(), SDL_GetKeyboardFocus());
         }
     }
