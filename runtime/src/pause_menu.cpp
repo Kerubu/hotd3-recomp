@@ -496,6 +496,16 @@ void debug_frame(SDL_Window* win, bool presented) {
     }
     int ww = 0, wh = 0;
     SDL_GetWindowSizeInPixels(win, &ww, &wh);
+    // Drawn again only when its text changes, and at most 20 times a second: it was drawn in software and sent to the
+    // GPU anew at every pass of the window loop -- with all three readouts on, 240+ frames a second went down to 160
+    // (Harry: "I went from 240+fps in the public release to 160fps").
+    static std::vector<std::string> last_lines;
+    static int last_ww = 0, last_wh = 0;
+    static Uint64 last_draw = 0;
+    if (g_dbg_has && ww == last_ww && wh == last_wh && (lines == last_lines || now - last_draw < 50'000'000ull)) return;
+    last_lines = lines;
+    last_ww = ww, last_wh = wh;
+    last_draw = now;
     const int k = wh >= 1000 ? 3 : 2;  // text scale
     size_t cols = 0;
     for (const auto& l : lines) cols = std::max(cols, l.size());
