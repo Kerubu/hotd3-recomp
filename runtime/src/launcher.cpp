@@ -1872,6 +1872,17 @@ bool run() {
             if (g_foot_focus == 1) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
             if (ImGui::SmallButton("GitHub page")) SDL_OpenURL((std::string("https://github.com/") + game::kUpdateRepo).c_str());
             if (ImGui::IsItemHovered()) tooltip("The project's page: releases, news and problem reports.");
+            // Down from the settings lands on PLAY, not here (Harry: moving down from the settings went to GitHub page).
+            {
+                static double down_at = -1;
+                if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown) ||
+                    ImGui::IsKeyPressed(ImGuiKey_DownArrow))
+                    down_at = ImGui::GetTime();
+                static bool was = false;
+                const bool now_f = ImGui::IsItemFocused();
+                if (now_f && !was && ImGui::GetTime() - down_at < 0.2) g_foot_focus = 3;
+                was = now_f;
+            }
             if (ImGui::IsItemFocused() && pad_right()) g_foot_focus = 2;
             ImGui::SameLine();
         }
