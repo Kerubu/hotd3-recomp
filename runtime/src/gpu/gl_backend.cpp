@@ -3609,15 +3609,19 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
 // Contrast Level "Adjusted" (HOTD3_CONTRAST=1): the finished picture, HUD included, through a curve
 // like the arcade's CRT showed it -- darker blacks and a steeper low end, the whites barely brighter.
 // Points (0-255, in -> out) measured from a reference pair; straight lines between them.
-bool contrast_on() {
+// "Adjusted - Darker" (HOTD3_CONTRAST=2): the same curve's change from the original doubled (Harry: the black
+// level adjusted by 50% instead of 25%).
+int contrast_level() {
     const char* e = std::getenv("HOTD3_CONTRAST");
-    return e && *e == '1';
+    return e && (*e == '1' || *e == '2') ? *e - '0' : 0;
 }
+bool contrast_on() { return contrast_level() != 0; }
 dev::Tex g_contrast_tmp;
 int g_contrast_w = 0, g_contrast_h = 0;
 void apply_contrast(dev::Tex pic, int w, int h) {
     static dev::Program prog;
-    if (!prog)
+    if (!prog) {
+        const std::string strength = contrast_level() == 2 ? "2.0" : "1.0";
         prog = g_dev->program(
             "#version 450\n"
             "void main() {\n"
@@ -3632,13 +3636,15 @@ void apply_contrast(dev::Tex pic, int w, int h) {
             "float curve(float v) {\n"
             "    float x = clamp(v, 0.0, 1.0) * 255.0;\n"
             "    for (int i = 1; i < 10; ++i)\n"
-            "        if (x <= X[i]) return mix(Y[i - 1], Y[i], (x - X[i - 1]) / (X[i] - X[i - 1])) / 255.0;\n"
+            "        if (x <= X[i]) { float y = mix(Y[i - 1], Y[i], (x - X[i - 1]) / (X[i] - X[i - 1]));\n"
+            "                         return clamp(x + (y - x) * " + strength + ", 0.0, 255.0) / 255.0; }\n"
             "    return 1.0;\n"
             "}\n"
             "void main() {\n"
             "    vec4 c = texelFetch(pic, ivec2(gl_FragCoord.xy), 0);\n"
             "    oColor = vec4(curve(c.r), curve(c.g), curve(c.b), c.a);\n"
             "}\n");
+    }
     if (!prog) return;
     if (!g_contrast_tmp || g_contrast_w != w || g_contrast_h != h) {
         if (g_contrast_tmp) g_dev->destroy_texture(g_contrast_tmp);

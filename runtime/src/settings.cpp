@@ -73,8 +73,9 @@ const std::vector<Option> kOptions = {
      {{"off", "Off"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"ultra", "Ultra"}}, "off"},
     {"contrast", "HOTD3_CONTRAST", "Graphics", "Contrast Level",
      "Original: the picture as the game draws it. Adjusted: darker blacks and a steeper low end, closer to how "
-     "the arcade's CRT screen showed it. Applies to the whole screen, HUD included.",
-     {{"0", "Original"}, {"1", "Adjusted"}}, "0"},
+     "the arcade's CRT screen showed it. Adjusted - Darker: the same, twice as strong. Applies to the whole screen, "
+     "HUD included.",
+     {{"0", "Original"}, {"1", "Adjusted"}, {"2", "Adjusted - Darker"}}, "0"},
     // Debug page (only with --debug-mode). Launcher-only values: main.cpp turns them into the run's own
     // environment, for that run only (the saved settings stay as they are).
     {"debug_stage_select", nullptr, "Debug", "Stage Selection",
