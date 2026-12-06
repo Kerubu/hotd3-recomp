@@ -53,6 +53,7 @@ struct Status {
     bool is_host = false;
     std::string my_name, peer_name;
     std::string peer_address;   // ip:port of the other side
+    std::string peer_renderer;  // (host) the joining player's Renderer setting ("opengl" / "vulkan"), from their hello
     std::string message;        // last event ("Connection lost", "Wrong version", ...)
     int ping_ms = -1;           // round trip, smoothed (-1: not measured yet)
     Lobby lobby;

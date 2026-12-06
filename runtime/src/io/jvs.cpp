@@ -417,7 +417,8 @@ void det_latch(uint64_t frame) {
             f[1].bits = uint8_t((f[1].bits & ~(kPadTest | kPadService)) | cab);
         }
         netplay::sync_frame(frame, f);  // (waits for the other player's)
-        auto_start(f);
+        // (No auto start any more: each player presses START themselves -- Harry: "can you remove the auto start
+        // mode?". auto_start stays for HOTD3_TEST_AUTOSTART below.)
     }
     if (netplay::sync_active()) {
         static bool was_off[2] = {false, false};

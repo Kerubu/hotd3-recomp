@@ -189,6 +189,7 @@ void lose(const char* why) {  // (locked)
     g_st.state = g_st.is_host ? State::Hosting : State::Idle;
     g_st.peer_name.clear();
     g_st.peer_address.clear();
+    g_st.peer_renderer.clear();
     g_st.ping_ms = -1;
     g_st.lobby = Lobby{};
     if (!g_st.is_host) g_run = false;  // a guest stops; a host goes on listening for the next player
@@ -214,6 +215,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         if (t == kHello) {
             const std::string name = r.str(), build = r.str();
             if (!r.ok) return;
+            const std::string renderer = r.str();  // (the joining player's Renderer: the host is warned about OpenGL)
             if (g_st.state == State::Connected && !from_peer) {
                 Buf b = packet(kDeny);
                 b.str("The host already has a player");
@@ -232,6 +234,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
                 g_st.state = State::Connected;
                 g_st.peer_name = name.empty() ? "Player" : name.substr(0, 12);
                 g_st.peer_address = addr_text(from);
+                g_st.peer_renderer = r.ok ? renderer : "";
                 g_st.message = g_st.peer_name + " joined";
                 g_st.lobby = Lobby{};
                 load_game_assignments(g_st.lobby);  // (the host's saved settings: they were reset to the defaults here)
@@ -399,6 +402,7 @@ void loop() {
             Buf b = packet(kHello);
             b.str(g_st.my_name);
             b.str(build_id());
+            b.str(settings::get("renderer"));
             send_peer(b);
         } else if (g_st.state == State::Connected) {
             Buf ping = packet(kPing);

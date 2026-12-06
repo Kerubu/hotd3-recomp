@@ -1340,6 +1340,43 @@ void lobby_screen(float ui) {
     ImGui::SameLine();
     const float bw = 200 * ui;
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - bw));
+    // OpenGL in netplay (Harry): the games go wrong with it (a black screen, lag), so an error box warns before the
+    // game starts -- the host, if either player uses it (Continue / Abort: back to not ready), and the
+    // joining player as they join with it (Continue / Abort: leaves the lobby).
+    const bool me_gl = settings::get("renderer") == "opengl";
+    auto opengl_box = [](const std::string& who, const char* choice, const char* yes, const char* no) {
+        const std::string text = who + "\n\nOpenGL is currently BROKEN on NetPlay!\n\nThe Recompilation team is currently aware of this and "
+                                       "are looking at getting this fixed.\n" + choice;
+        const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, no},
+                                                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes}};
+        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_ERROR, SDL_GetKeyboardFocus(), "NetPlay: OpenGL", text.c_str(), 2, buttons, nullptr};
+        int pressed = 0;
+        return SDL_ShowMessageBox(&box, &pressed) && pressed == 1;
+    };
+    {
+        static bool was_connected = false;
+        const bool connected = st.state == np::State::Connected;
+        if (connected && !was_connected && !st.is_host && me_gl &&
+            !opengl_box("You are using OpenGL as your Graphics API.",
+                        "You may continue to join the game, or abort and change Renderer to Vulkan in the Graphics settings.",
+                        "Continue", "Abort"))
+            np::disconnect();
+        was_connected = connected;
+    }
+    auto start_checked = [&] {
+        const bool peer_gl = st.peer_renderer == "opengl";
+        if (me_gl || peer_gl) {
+            const std::string who = me_gl && peer_gl ? "You and the connecting player are both using OpenGL as your Graphics API."
+                                    : me_gl          ? "You are using OpenGL as your Graphics API."
+                                                     : "The connecting player is using OpenGL as their Graphics API.";
+            if (!opengl_box(who, "You may continue to start the game, or stop the launch and alert the other player.", "Continue",
+                            "Abort")) {
+                np::set_ready(false);
+                return;
+            }
+        }
+        np::start();
+    };
     if (st.is_host) {
         const bool can = l.host_ready && l.guest_ready && !l.starting;
         // Both ready: the game starts by itself after a short count (either player can still press Not ready).
@@ -1348,11 +1385,11 @@ void lobby_screen(float ui) {
             static double both_since = -1;
             if (!can) both_since = -1;
             else if (both_since < 0) both_since = ImGui::GetTime();
-            if (can && ImGui::GetTime() - both_since >= 3.0) np::start();
+            if (can && ImGui::GetTime() - both_since >= 3.0) both_since = -1, start_checked();
         }
         ImGui::BeginDisabled(!can);
         ImGui::PushStyleColor(ImGuiCol_Button, kBlood);
-        if (ImGui::Button("START", ImVec2(bw, bh))) np::start();
+        if (ImGui::Button("START", ImVec2(bw, bh))) start_checked();
         ImGui::PopStyleColor();
         ImGui::EndDisabled();
         if (!can && !l.starting && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
