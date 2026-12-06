@@ -1271,7 +1271,7 @@ bool hud_texture(u64 content) {
 // in a single zone, so text crossing a zone border stays whole. Elements are grouped at
 // the end of each frame and the result is used for the next (HUD and text are static);
 // a piece not seen in the last frame uses its own zone test meanwhile.
-struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; bool hudl = false; };  // text: on the text layer (w 0.1001); hudl: on the HUD layer (w 560.54)
+struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; bool hudl = false; u32 target = 0; };  // target: the picture it's drawn to; text: on the text layer (w 0.1001); hudl: on the HUD layer (w 560.54)
 int zone_side(float x0, float y0, float x1, float y1);
 // Centred HUD areas (box, last frame seen): see close_hud_frame.
 std::vector<std::pair<TriBox, u64>> g_hud_center;
@@ -1608,6 +1608,10 @@ void close_hotd3_hud_frame() {
             // y 416 -- touched player 2's PRESS START BUTTON / FREE PLAY under it and kept them in the middle.)
             const bool sub_vs_prompt = std::min(a.y0, b.y0) < 400.0f && std::max(a.y0, b.y0) >= 410.0f;
             if (sub_vs_prompt) continue;
+            // (Nor pieces drawn to different pictures: at "We can't go this way!" in chapter 1 the subtitle, drawn
+            // over the finished frame, sat on the same rows as player 1's lives, drawn into the scene's picture, and
+            // held the flames in the 4:3 place while their bottom slices went out -- Harry's F9 capture.)
+            if (a.target != b.target) continue;
             if ((a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
                  std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb)) && a.text == b.text) || nested)
                 parent[size_t(find(int(i)))] = find(int(j));
@@ -1949,6 +1953,7 @@ bool hud_enabled_impl(const DrawState& d) {
     TriBox box{d.bx0, d.by0, d.bx1, d.by1};
     box.text = std::fabs(d.bw0 - 0.1001f) < 0.0008f;
     box.hudl = hotd3_hud_layer_w(d.bw0);
+    box.target = d.surf.color_base;
     // (Not picture tiles reaching the screen's edge, 100 or more across: the Sofdec / ADX logo screen is drawn
     // in tiles to a picture of its own, and its right-hand ones, 128 wide at x 512-640, were grouped with player 2's
     // PRESS START / FREE PLAY below them, which then stayed in the 4:3 place -- Harry's F9 capture.)

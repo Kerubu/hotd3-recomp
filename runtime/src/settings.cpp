@@ -91,7 +91,7 @@ const std::vector<Option> kOptions = {
     {"debug_ending", nullptr, "Debug", "Ending",
      "Which ending plays when the final chapter is cleared (or with Chapter: Ending only). Auto: the one the game "
      "picks from how you played. Ending 3 is the one with Lisa's car.",
-     {{"0", "Auto"}, {"2", "Ending 1"}, {"3", "Ending 2"}, {"4", "Ending 3 (Lisa's car)"}, {"5", "Ending 4"}}, "0"},
+     {{"0", "Auto"}, {"2", "Ending 1 (Normal)"}, {"3", "Ending 2 (Bad)"}, {"4", "Ending 3 (Zombie)"}, {"5", "Ending 4 (Thornheart)"}}, "0"},
     {"debug_stage_return", nullptr, "Debug", "When the chapter ends",
      "Back to launcher: the run ends at the chapter's results. Keep playing: the game carries on (on to the "
      "ending after the final chapter) until you quit.",
