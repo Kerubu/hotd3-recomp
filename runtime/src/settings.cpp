@@ -53,6 +53,9 @@ const std::vector<Option> kOptions = {
     {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
      "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"recomp_credits", "HOTD3_RECOMP_CREDITS", "Display", "Recompilation credits",
+     "The recompilation team's names after the copyright line at the end of the staff roll.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",

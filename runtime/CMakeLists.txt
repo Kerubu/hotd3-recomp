@@ -98,7 +98,8 @@ endwhile()
 string(APPEND HOTD3_SMAA_INC ";\n")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/smaa/smaa_hlsl.inc "${HOTD3_SMAA_INC}")
 target_sources(hotd3_runtime PRIVATE src/gpu/smaa.cpp src/gpu/crosshair_image.cpp src/pause.cpp src/pause_menu.cpp src/ui/fonts.cpp
-  src/ui/name_font.cpp src/ui/game_art.cpp src/gpu/name_tags.cpp)
+  src/ui/name_font.cpp src/ui/game_art.cpp src/gpu/name_tags.cpp
+  src/ui/credits_font.cpp src/gpu/credits_roll.cpp)
 target_include_directories(hotd3_runtime PRIVATE ${stb_SOURCE_DIR})
 target_include_directories(hotd3_runtime PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/smaa ${smaa_SOURCE_DIR}/Textures)
 target_compile_options(hotd3_runtime PRIVATE -Wall -Wextra)

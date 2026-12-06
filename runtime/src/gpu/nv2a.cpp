@@ -34,6 +34,7 @@
 #include "pause_menu.h"
 #include "gpu/crosshair_image.h"
 #include "gpu/name_tags.h"
+#include "gpu/credits_roll.h"
 #include "io/jvs.h"
 #include "kernel/ke.h"
 #include "kernel/kernel.h"
@@ -1329,6 +1330,7 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
 std::vector<OverlayRect> overlay_rects(int w, int h, float x, float y, float pw, float ph, std::vector<OverlayImage>& images) {
     std::vector<OverlayRect> out = crosshair_rects(h, x, y, pw, ph, images);
     if (!pause::active()) name_tags::add(x, y, pw, ph, images);  // netplay: names under the lives
+    credits_roll::add(x, y, pw, ph, images);  // the recompilation team, after the staff roll's copyright line
     if (const OverlayImage* dbg = pause_menu::debug_image()) images.push_back(*dbg);  // debug mode: FPS, gun readout
     if (const OverlayImage* menu = pause_menu::image()) images.push_back(*menu);  // the pause menu, over everything
     static const float pct = [] {
@@ -1416,11 +1418,11 @@ void draw_picture() {
     glDisable(GL_SCISSOR_TEST);
     // Custom crosshair images: uploaded once per change, then each run of drawn pixels in a row
     // copied 1:1 into the window (no blending: see crosshair_image.h).
-    static GLuint tex[6] = {};
-    static int tex_w[6] = {}, tex_h[6] = {};
-    static uint64_t tex_version[6] = {};
+    static GLuint tex[8] = {};
+    static int tex_w[8] = {}, tex_h[8] = {};
+    static uint64_t tex_version[8] = {};
     for (const OverlayImage& im : images) {
-        const int sl = im.slot % 6;  // crosshairs 0/1, the pause menu 2, netplay names 3/4, debug overlay 5
+        const int sl = im.slot % 8;  // crosshairs 0/1, the pause menu 2, netplay names 3/4, debug overlay 5, staff roll 6
         if (!tex[sl] || tex_w[sl] != im.w || tex_h[sl] != im.h) {
             if (tex[sl]) glDeleteTextures(1, &tex[sl]);
             glCreateTextures(GL_TEXTURE_2D, 1, &tex[sl]);
@@ -1442,8 +1444,10 @@ void draw_picture() {
                 if (!(line[x0] >> 24)) { ++x0; continue; }
                 int x1 = x0;
                 while (x1 < im.w && (line[x1] >> 24)) ++x1;
-                glBlitNamedFramebuffer(g_read_fbo, 0, x0, row, x1, row + 1, im.x + x0, h - wy - 1, im.x + x1, h - wy,
-                                       GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                const int a = std::max(x0, im.clip_x0 - im.x), b = std::min(x1, im.clip_x1 - im.x);
+                if (b > a)
+                    glBlitNamedFramebuffer(g_read_fbo, 0, a, row, b, row + 1, im.x + a, h - wy - 1, im.x + b, h - wy,
+                                           GL_COLOR_BUFFER_BIT, GL_NEAREST);
                 x0 = x1;
             }
         }
