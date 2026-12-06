@@ -2143,69 +2143,19 @@ dev::Topology topology(u32 gl_prim) {
 
 // The staff roll (during the ending: stage 7 at 0x27A118, as Harry's F9 capture's RAM shows): its names scroll
 // in from the right and out at the left on the band at y 352-416 (names' lines at 360-408; Harry's F9 captures).
-std::atomic<u64> g_staff_band_epoch{~0ull};  // when the staff roll's dark band (0,352-640,416) was last drawn
-// The rightmost edge of the staff roll's entries (game pixels, before staff_roll_dx) in the last whole frame
-// that drew any, and that frame (credits_roll.cpp follows it with the recompilation team's entry).
-std::atomic<float> g_roll_right{0};
-std::atomic<u64> g_roll_right_epoch{~0ull};
-// A piece of the staff roll (any screen shape): one of its entries' pictures, or its band.
-bool staff_roll_piece(const DrawState& d) {
-    const bool band = std::fabs(d.bx0) < 1.0f && std::fabs(d.bx1 - 640.0f) < 1.0f && std::fabs(d.by0 - 352.0f) < 1.0f &&
-                      std::fabs(d.by1 - 416.0f) < 1.0f;
-    if (band && d.surf.width == 640 && hotd3::rd<uint16_t>(0x0027A118u) == 7) g_staff_band_epoch = g_epoch;
+// In widescreen the game keeps them until they're past the wide picture's edges (hooks.cpp, staff_roll), so
+// they're drawn across the whole width, not cut at the 4:3 edges.
+u64 g_staff_band_epoch = ~0ull;  // when the staff roll's dark band (0,352-640,416) was last drawn
+bool staff_roll_draw(const DrawState& d) {
+    if (std::fabs(d.bx0) < 1.0f && std::fabs(d.bx1 - 640.0f) < 1.0f && std::fabs(d.by0 - 352.0f) < 1.0f && std::fabs(d.by1 - 416.0f) < 1.0f)
+        g_staff_band_epoch = g_epoch;
     // (Only while the band is up and not on the 4:3 screens: the rankings after the ending, still stage 7, had
     // their SCORE box moved -- Harry's screenshot.)
-    const u64 be = g_staff_band_epoch.load(std::memory_order_relaxed);
-    if (be == ~0ull || g_epoch > be + 1 || four3_screen()) return false;
+    if (g_staff_band_epoch == ~0ull || g_epoch > g_staff_band_epoch + 1 || four3_screen()) return false;
     // (Only the roll's own layer, w 84.08 in the captures: the ending's subtitles, w 0.10, sit on the same lines
     // in some scenes and were spread apart letter by letter -- Harry's screenshot.)
-    return d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f && d.bw0 > 60.0f && d.bw0 < 110.0f &&
-           hotd3::rd<uint16_t>(0x0027A118u) == 7;
-}
-// Notes an entry's piece for g_roll_right.
-void note_roll_piece(const DrawState& d) {
-    if (d.bx1 - d.bx0 > 600.0f) return;  // (the band)
-    static u64 at = ~0ull;
-    static float right = -1e30f;
-    if (at != g_epoch) {
-        if (at != ~0ull && right > -1e29f) {
-            g_roll_right = right;
-            g_roll_right_epoch = at;
-        }
-        at = g_epoch;
-        right = -1e30f;
-    }
-    right = std::max(right, d.bx1);
-}
-// The staff roll in widescreen: its pictures not cut at the 4:3 edges, and moved by staff_roll_dx.
-bool staff_roll_draw(const DrawState& d) { return g_cur_wide < 1.0f && staff_roll_piece(d); }
-
-// The game only keeps a staff roll entry while some of it is inside the 640-wide screen: it comes in at the 4:3
-// edge on the right and goes at the one on the left (entries are pictures, 264 game pixels wide, the copyright
-// line 664, in pieces: 256 + 8 wide, in rows of 16 and 8). In widescreen they came and went in plain view, so
-// each entry's place is stretched out to the picture's own edges: an entry from x 640 (just off the 4:3 part)
-// to -264 (gone off it) now goes from just off the wide picture's right edge to just off its left -- about a
-// quarter faster, each entry whole, the gaps between them a little wider. Returns how far to move this piece.
-float staff_roll_place(float left, float wide) {
-    if (wide >= 1.0f) return left;
-    const float half = 320.0f / wide, w = 264.0f;
-    const float vl = 320.0f - half, vr = 320.0f + half;
-    const float s = (vr - vl + w) / (640.0f + w);
-    return vl - w + (left + w) * s;
-}
-float staff_roll_dx(const DrawState& d) {
-    // (Not the band itself. The logos at the end -- SEGA, WOW and the rest -- go with the names: Harry saw them
-    // still going past at the old speed when only the names' lines moved.)
-    if (d.bx1 - d.bx0 > 600.0f) return 0.0f;
-    // The pieces of an entry come one after another: a piece that starts where the last one ended, or at the
-    // entry's left edge (its next row), is the same entry.
-    static u64 at = ~0ull;
-    static float left = 0, last_x1 = 0;
-    const bool same = at == g_epoch && (std::fabs(d.bx0 - last_x1) < 0.5f || std::fabs(d.bx0 - left) < 0.5f);
-    if (!same) left = d.bx0;
-    at = g_epoch;
-    last_x1 = d.bx1;
-    return staff_roll_place(left, g_cur_wide) - left;
+    return g_cur_wide < 1.0f && d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f &&
+           d.bw0 > 60.0f && d.bw0 < 110.0f && hotd3::rd<uint16_t>(0x0027A118u) == 7;
 }
 
 void setup_draw(const DrawState& d, dev::Program prog) {
@@ -2515,9 +2465,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          d.textured(), d.tex[0].w, d.tex[0].h, d.blend, screen_effect, feedback_sprites);
     }
     // The staff roll: in widescreen across the whole width, not cut at the 4:3 edges (staff_roll_draw).
-    const bool staff_roll_any = staff_roll_piece(d);
-    if (staff_roll_any) note_roll_piece(d);
-    const bool staff_roll = staff_roll_any && g_cur_wide < 1.0f;
+    const bool staff_roll = staff_roll_draw(d);
     if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom && !staff_roll) || shot_effect) && !side_shot) {
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
@@ -2864,7 +2812,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // recognised in 4:3 and the crosshair never showed -- an F9 capture.)
     if (!tris.empty()) note_layer(tris.front().w, tris.front().z);
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
-        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on || hotd3::rd<uint16_t>(0x0027A118u) == 7))) {  // (netplay: the logo screen's board ID lines)
+        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on))) {  // (netplay: the logo screen's board ID lines)
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
@@ -2919,14 +2867,13 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // Vertices: screen space -> clip space (keeping w for perspective-correct interpolation)
     const float W = float(d.surf.width), H = float(d.surf.height);
     const float zmax = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
-    const float roll_dx = staff_roll_draw(d) ? staff_roll_dx(d) : 0.0f;
     dev::Slice vs;
     GpuVertex* vb = reinterpret_cast<GpuVertex*>(g_dev->stream(tris.size() * sizeof(GpuVertex), 16, vs));
     for (size_t i = 0; i < tris.size(); ++i) {
         const Vertex& v = tris[i];
         GpuVertex& g = vb[i];
         const float w = v.w;
-        g.pos[0] = (2.0f * (v.x + roll_dx) / W - 1.0f) * w;
+        g.pos[0] = (2.0f * v.x / W - 1.0f) * w;
         g.pos[1] = (2.0f * v.y / H - 1.0f) * w;
         g.pos[2] = std::clamp(v.z / zmax, 0.0f, 1.0f) * w;
         g.pos[3] = w;
@@ -3977,15 +3924,6 @@ void note_scanout(u32 phys) {
 }  // namespace hotd3::gpu::pgraph::glb
 
 namespace hotd3::gpu::pgraph::glb {
-bool staff_roll_state(float& right, u64& right_epoch, u64& now) {
-    now = g_epoch_now.load(std::memory_order_relaxed);
-    right = g_roll_right.load(std::memory_order_relaxed);
-    right_epoch = g_roll_right_epoch.load(std::memory_order_relaxed);
-    const u64 be = g_staff_band_epoch.load(std::memory_order_relaxed);
-    return be != ~0ull && now <= be + 2 && hotd3::rd<uint16_t>(0x0027A118u) == 7;
-}
-float staff_roll_map(float left) { return staff_roll_place(left, float(g_wide_k)); }
-
 bool shells_shown(int p) {
     // (Or its RELOAD prompt: the shells are gone while the shotgun is empty, and the crosshair went with them.)
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

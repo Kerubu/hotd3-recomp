@@ -618,7 +618,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
                     if (!(line[x0] >> 24)) { ++x0; continue; }
                     int x1 = x0;
                     while (x1 < im.w && (line[x1] >> 24)) ++x1;
-                    const int a = std::max({x0, -im.x, im.clip_x0 - im.x}), b = std::min({x1, sw - im.x, im.clip_x1 - im.x});  // clip to the window
+                    const int a = std::max(x0, -im.x), b = std::min(x1, sw - im.x);  // clip to the window
                     if (b > a) {
                         VkBufferImageCopy rc{};
                         rc.bufferOffset = (base + size_t(row) * size_t(im.w) + size_t(a)) * 4;

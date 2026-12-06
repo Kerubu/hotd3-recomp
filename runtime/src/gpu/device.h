@@ -229,7 +229,6 @@ struct OverlayImage {
     const uint32_t* px;
     int slot;
     uint64_t version;
-    int clip_x0 = -(1 << 30), clip_x1 = 1 << 30;  // window columns it may draw in (the staff roll: the picture's)
 };
 
 // The GPU thread's device (created on that thread by the renderer). nullptr until then.

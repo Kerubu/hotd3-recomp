@@ -42,6 +42,7 @@
 #include "io/input.h"
 #include "io/outputs.h"
 #include "det.h"
+#include "staff_credits.h"
 
 namespace hotd3 {
 
@@ -304,6 +305,15 @@ void debug_stage_tick(unsigned long vb) {
             g_dbg_return = true;
         }
     }
+    // "Ending only": after the ending, back to the launcher as the rankings come up (Harry: "quit the game when it
+    // loads the ranking display after the ending cutscene").
+    static bool ending_seen = false;
+    if (s == 6 && rd<int16_t>(0x0027A118) == 7) ending_seen = true;
+    if (!keep_playing && s == 6 && ending_seen && gpu::pgraph::glb::ranking_screen() && !logged_end) {
+        logged_end = true;
+        std::fprintf(stderr, "[debug] stage selection: the ending is over (rankings): back to the launcher\n");
+        g_dbg_return = true;
+    }
 }
 }  // namespace
 
@@ -344,6 +354,7 @@ void per_vblank() {
     cheats();
     remember_outputs();
     debug_stage_tick(vb);
+    staff_credits::per_vblank();
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
         for (int p = 0; p < 2; ++p) {
@@ -651,6 +662,9 @@ void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
         case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
             debug_stage_start(c);
+            return;
+        case 0x00069080:  // the staff roll: wider in widescreen, and the recompilation team's entry
+            staff_credits::roll_hook(c);
             return;
         case 0x000aa500:  // (from the ending's start, 0x4F82B) debug mode: Stage Selection's Ending choice
             debug_ending(c);

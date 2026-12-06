@@ -87,7 +87,7 @@ As this was pretty much vibecoded from other projects, I do not feel it is appro
 * **Testers**: DingoSanchez, Garaster and sluphes
 * **Sega / Wow Entertainment**: the original game. Please support official releases.
 * **Libraries**: SDL3, libepoxy, shaderc, Zydis, Dear ImGui, miniz, libchdr, volk, stb_image and SMAA
-* **Fonts**: Inter, Cinzel and Liberation Serif (SIL Open Font License)
+* **Fonts**: Inter and Cinzel (SIL Open Font License)
 
 ## License
 

@@ -122,11 +122,6 @@ void shader_stats(u64& n, u64& ns);
 void shader_warmup_progress(int& done, int& total);
 // Player p's shotgun shells were drawn in the last few frames: the player can shoot (any thread).
 bool shells_shown(int p);
-// The staff roll is on screen (its band lately): the rightmost edge of its entries in game pixels (before the
-// widescreen spreading, staff_roll_map) as of frame right_epoch (~0: none yet), and the frame now (any thread).
-bool staff_roll_state(float& right, u64& right_epoch, u64& now);
-// Where an entry with its left edge at `left` (game pixels) is shown: spread to the wide picture's edges.
-float staff_roll_map(float left);
 // A screen where the players shoot to choose (route, floor, name entry): play without the shells, no
 // cutscene letterbox, no movie, for a moment (any thread).
 bool choice_screen();

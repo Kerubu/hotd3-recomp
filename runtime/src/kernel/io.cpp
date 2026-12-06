@@ -4,6 +4,7 @@
 // are resolved through a symbolic-link table to a device, and devices map to
 // host directories. Lookups are case-insensitive like FATX.
 #include <chrono>
+#include "staff_credits.h"
 #include "det.h"
 #include "platform.h"
 #include <dirent.h>
@@ -341,11 +342,11 @@ bool resolve_object_path(const std::string& p, fs::path& out) {
     if (p.rfind("\\<host>", 0) == 0) {
         const std::string rest = p.substr(7);
         const size_t cut = rest.find('\\');
-        out = maybe_uncensored(resolve_ci(rest.substr(0, cut), cut == std::string::npos ? "" : rest.substr(cut + 1)));
+        out = ::hotd3::staff_credits::patched_spr(maybe_uncensored(resolve_ci(rest.substr(0, cut), cut == std::string::npos ? "" : rest.substr(cut + 1))));
         return true;
     }
     if (!to_host(p, out)) return false;
-    out = maybe_uncensored(out);
+    out = ::hotd3::staff_credits::patched_spr(maybe_uncensored(out));
     return true;
 }
 
