@@ -275,30 +275,42 @@ bool block_of(const std::vector<ZipFile>& files, size_t central_start, const std
 }
 // Writes `pics` (four whole DDS files) into the block; false (nothing written) if they don't fit.
 bool fill_block(uint8_t* z, const Block& b, const std::vector<uint8_t> (&dds)[4]) {
-    std::vector<uint8_t> out;
-    size_t local_at[4], packed_n[4];
+    std::vector<uint8_t> hdr[4], packed[4];
     uint32_t crc[4];
+    size_t total = 0;
     for (int k = 0; k < 4; ++k) {
         const ZipFile& f = *b.f[k];
         if (f.method != 8 || (le16(z + f.local + 6) & 8) || dds[k].size() != f.usize) return false;  // (no data descriptors)
-        const std::vector<uint8_t> packed = deflate_raw(dds[k]);
-        if (packed.empty()) return false;
+        packed[k] = deflate_raw(dds[k]);
+        if (packed[k].empty()) return false;
         crc[k] = uint32_t(mz_crc32(MZ_CRC32_INIT, dds[k].data(), dds[k].size()));
-        local_at[k] = b.start + out.size();
-        packed_n[k] = packed.size();
-        std::vector<uint8_t> hdr(z + f.local, z + f.data);
-        put32(hdr.data() + 14, crc[k]);
-        put32(hdr.data() + 18, uint32_t(packed.size()));
-        out.insert(out.end(), hdr.begin(), hdr.end());
-        out.insert(out.end(), packed.begin(), packed.end());
+        hdr[k].assign(z + f.local, z + f.data);
+        put32(hdr[k].data() + 14, crc[k]);
+        put32(hdr[k].data() + 18, uint32_t(packed[k].size()));
+        total += hdr[k].size() + packed[k].size();
     }
-    if (out.size() > b.end - b.start) return false;
+    if (total > b.end - b.start) return false;
+    // The game walks a zip's local headers one after another (its pictures are found as "<header + 4>,<size>"),
+    // so the room left over goes in the last one's extra field: the next file's header still follows at once.
+    const size_t spare = b.end - b.start - total;
+    const size_t extra = le16(hdr[3].data() + 28);
+    if (extra + spare > 0xFFFF) return false;
+    hdr[3][28] = uint8_t((extra + spare) & 0xFF);
+    hdr[3][29] = uint8_t((extra + spare) >> 8);
+    hdr[3].insert(hdr[3].end(), spare, 0);
+    std::vector<uint8_t> out;
+    size_t local_at[4];
+    for (int k = 0; k < 4; ++k) {
+        local_at[k] = b.start + out.size();
+        out.insert(out.end(), hdr[k].begin(), hdr[k].end());
+        out.insert(out.end(), packed[k].begin(), packed[k].end());
+    }
+    if (out.size() != b.end - b.start) return false;
     std::memcpy(z + b.start, out.data(), out.size());
-    std::memset(z + b.start + out.size(), 0, b.end - b.start - out.size());
     for (int k = 0; k < 4; ++k) {
         uint8_t* c = z + b.f[k]->central;
         put32(c + 16, crc[k]);
-        put32(c + 20, uint32_t(packed_n[k]));
+        put32(c + 20, uint32_t(packed[k].size()));
         put32(c + 42, uint32_t(local_at[k]));
     }
     return true;
@@ -435,7 +447,7 @@ fs::path patched_spr(const fs::path& host) {
     auto it = made.find(host.string());
     if (it != made.end()) return it->second;
     // Made once (a version in the name: a new build with other pictures makes it again).
-    const fs::path out = fs::path("work") / "patch" / "SPR-credits1.AFS";
+    const fs::path out = fs::path("work") / "patch" / "SPR-credits2.AFS";
     std::error_code ec;
     bool ok = fs::exists(out, ec) && fs::file_size(out, ec) == fs::file_size(host, ec) && !ec;
     if (ok) {
