@@ -2756,15 +2756,17 @@ bool hidden_bar(const DrawState& d) {
 
 // Subtitles off (HOTD3_SUBTITLES=0): the cutscenes' subtitle lines and their dark shadow box aren't drawn.
 // The lines are text-layer draws in the band above the bottom HUD (y about 360-412; the ending's sit higher,
-// 310-342, above the credits: an F9 capture of the ending), the box is the w 0.5
+// 296-342, above the credits: an F9 capture of the ending), the box is the w 0.5
 // layer; both only while a cutscene is up (letterbox bars or a movie this frame or the last two).
 bool hidden_subtitle(const DrawState& d) {
     static const bool off = [] { const char* e = std::getenv("HOTD3_SUBTITLES"); return e && (!std::strcmp(e, "0") || !std::strcmp(e, "off")); }();
     if (!off || !d.flat2d || d.surf.width != 640 || d.surf.height != 480 || g_cutscene_epoch == ~0ull || g_epoch > g_cutscene_epoch + 2) return false;
-    if (std::fabs(d.bw0 - 0.5f) < 1e-5f && d.by0 >= 300.0f) return true;  // the shadow box
+    // (From y 285: the ending's song lines start at about 296 -- the tops of their letters still showed at 300, the
+    // rest hidden; F9 captures of the ending.)
+    if (std::fabs(d.bw0 - 0.5f) < 1e-5f && d.by0 >= 285.0f) return true;  // the shadow box
     // (Under 421: PRESS START / INSERT COIN, on the 0.1001 layer, sit just below at y 412-432. At 418 the letters with
     // tails -- p, y, g: one 32-line piece, 386 to just past 418 -- still showed alone; an F9 capture.)
-    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 300.0f && d.by1 <= 421.0f &&
+    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 285.0f && d.by1 <= 421.0f &&
            d.bx0 >= 24.0f && d.bx1 <= 616.0f;
 }
 
