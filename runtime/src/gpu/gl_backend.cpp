@@ -2500,6 +2500,20 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // game lines up with its 2D title layer, so they take the same narrowing as that layer.
     if (u.wide_shift == 3.0f && title_logo_draw(d))
         u.wide_shift = 0.0f;
+    // HOTD3_TRACE_FLAME: the shell flames' draws (the DBR lab's boss arena: the flame showed in the 4:3 place while
+    // F9 captures had it moved -- what a normal frame does with it).
+    if (static const bool tf = std::getenv("HOTD3_TRACE_FLAME") != nullptr;
+        tf && (g_draw_tex0_hash == 0x5cfb6144fa9b5fabull || g_draw_tex0_hash == 0x511e587842d9c755ull)) {
+        static int n = 0;
+        if (n++ < 2000) {
+            float lo = 9, hi = -9;
+            for (float sd : g_hud_sides) lo = std::min(lo, sd), hi = std::max(hi, sd);
+            std::fprintf(stderr, "[flame] epoch %llu tex %016llx path %s box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g ls %g hud %d why %d shift %g wide %g base %d sides %zu (%g..%g) verts %zu flat %d\n",
+                         (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, g_trace_path, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1,
+                         d.bz0, d.bz1, g_layer_scale, int(hud), g_hud_reason, u.wide_shift, u.wide, g_hud_base, g_hud_sides.size(), lo, hi,
+                         g_draw_vertices, int(d.flat2d));
+        }
+    }
     u.hud_base = g_hud_base;
     if (hud) {
         const size_t hb = std::max<size_t>(g_hud_sides.size(), 1) * sizeof(float);
