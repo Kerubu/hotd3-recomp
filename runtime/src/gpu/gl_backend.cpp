@@ -2141,6 +2141,35 @@ dev::Topology topology(u32 gl_prim) {
     }
 }
 
+// The staff roll (during the ending: stage 7 at 0x27A118, as Harry's F9 capture's RAM shows): its names scroll
+// in from the right and out at the left on the band at y 352-416 (names' lines at 360-408; Harry's F9 captures).
+bool staff_roll_draw(const DrawState& d) {
+    return g_cur_wide < 1.0f && d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f &&
+           hotd3::rd<uint16_t>(0x0027A118u) == 7;
+}
+
+// The game only keeps a staff roll entry while some of it is inside the 640-wide screen: it comes in at the 4:3
+// edge on the right and goes at the one on the left (entries are pictures, 264 game pixels wide, the copyright
+// line 664, in pieces: 256 + 8 wide, in rows of 16 and 8). In widescreen they came and went in plain view, so
+// each entry's place is stretched out to the picture's own edges: an entry from x 640 (just off the 4:3 part)
+// to -264 (gone off it) now goes from just off the wide picture's right edge to just off its left -- about a
+// quarter faster, each entry whole, the gaps between them a little wider. Returns how far to move this piece.
+float staff_roll_dx(const DrawState& d) {
+    if (d.bx1 - d.bx0 > 700.0f || d.by1 - d.by0 > 40.0f || d.by0 < 356.0f || d.by1 > 412.0f) return 0.0f;  // (the band itself)
+    // The pieces of an entry come one after another: a piece that starts where the last one ended, or at the
+    // entry's left edge (its next row), is the same entry.
+    static u64 at = ~0ull;
+    static float left = 0, last_x1 = 0;
+    const bool same = at == g_epoch && (std::fabs(d.bx0 - last_x1) < 0.5f || std::fabs(d.bx0 - left) < 0.5f);
+    if (!same) left = d.bx0;
+    at = g_epoch;
+    last_x1 = d.bx1;
+    const float half = 320.0f / g_cur_wide, w = 264.0f;
+    const float vl = 320.0f - half, vr = 320.0f + half;
+    const float s = (vr - vl + w) / (640.0f + w);
+    return (vl - w + (left + w) * s) - left;
+}
+
 void setup_draw(const DrawState& d, dev::Program prog) {
     g_trace_d = &d;
     std::optional<ProfScope> ps;
@@ -2447,11 +2476,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          (unsigned long long)g_epoch, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.full_screen_2d, stretch, full_read, hud, fmv_zoom,
                          d.textured(), d.tex[0].w, d.tex[0].h, d.blend, screen_effect, feedback_sprites);
     }
-    // The staff roll (during the ending: stage 7 at 0x27A118, as Harry's F9 capture's RAM shows): its names scroll in from the right of the 640-wide screen and out at the
-    // left (the game draws them from x -136 to 816) -- in widescreen across the whole width, not cut at the 4:3
-    // edges (Harry's F9 captures of the ending: the band at y 352-416, the names' lines at 360-408).
-    const bool staff_roll = g_cur_wide < 1.0f && d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f &&
-                            hotd3::rd<uint16_t>(0x0027A118u) == 7;
+    // The staff roll: in widescreen across the whole width, not cut at the 4:3 edges (staff_roll_draw).
+    const bool staff_roll = staff_roll_draw(d);
     if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom && !staff_roll) || shot_effect) && !side_shot) {
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
@@ -2853,13 +2879,14 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // Vertices: screen space -> clip space (keeping w for perspective-correct interpolation)
     const float W = float(d.surf.width), H = float(d.surf.height);
     const float zmax = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
+    const float roll_dx = staff_roll_draw(d) ? staff_roll_dx(d) : 0.0f;
     dev::Slice vs;
     GpuVertex* vb = reinterpret_cast<GpuVertex*>(g_dev->stream(tris.size() * sizeof(GpuVertex), 16, vs));
     for (size_t i = 0; i < tris.size(); ++i) {
         const Vertex& v = tris[i];
         GpuVertex& g = vb[i];
         const float w = v.w;
-        g.pos[0] = (2.0f * v.x / W - 1.0f) * w;
+        g.pos[0] = (2.0f * (v.x + roll_dx) / W - 1.0f) * w;
         g.pos[1] = (2.0f * v.y / H - 1.0f) * w;
         g.pos[2] = std::clamp(v.z / zmax, 0.0f, 1.0f) * w;
         g.pos[3] = w;
