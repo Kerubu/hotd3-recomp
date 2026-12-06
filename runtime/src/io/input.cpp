@@ -683,6 +683,9 @@ bool takes_system_mouse(int i) {
     // (Not a stick that aims absolutely: it sets the place every update, so the mouse couldn't move it.)
     const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; };
     if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !rel(g_p[i])) return false;
+    // (Not while the other player aims with a separate mouse or gun: on Windows it moves the system cursor too, so
+    // its aim and clicks went to this player as well -- issue #7.)
+    if (g_p[1 - i].raw) return false;
     return i == 0 || !rel(g_p[0]);
 }
 
