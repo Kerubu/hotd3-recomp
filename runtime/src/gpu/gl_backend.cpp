@@ -1817,7 +1817,12 @@ bool hud_enabled_impl(const DrawState& d) {
             };
             const bool flame_size = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
             const float cy = (d.by0 + d.by1) * 0.5f;
-            if (g_draw_tex0_hash == kShellFlame || g_draw_tex0_hash == kShellFlameBoss) {
+            // (The flame's glow in the DBR lab's boss arena: a 64x32 quad drawn additively. Matched by its texture
+            // too: by nearness alone it stayed at the 4:3 place now and then -- Harry's F9 capture, player 1.)
+            constexpr u64 kShellFlameGlow = 0xbdb3eeee16849721ull;
+            if (g_draw_tex0_hash == kShellFlameGlow && flame_size) {
+                flying = true;
+            } else if (g_draw_tex0_hash == kShellFlame || g_draw_tex0_hash == kShellFlameBoss) {
                 // (Right after the shot the flame is bigger and nearer: limits of w 600 and 100 px let its
                 // first few frames stay at the 4:3 place before it jumped out.)
                 flying = flame_size;
