@@ -1578,12 +1578,18 @@ void note_wide(const TriBox& b) {
 bool touches_wide(const TriBox& b) {
     // (Mid-screen only, and only a piece at one end of the wide one, on its line: a wide picture behind the lives
     // row in the last chapter held the flames over it in the 4:3 place while their bottom slices went out.)
-    if (b.y0 < 100.0f || b.y1 > 380.0f) return false;  // (not the score along the top, nor the lives along the bottom)
+    // (Along the bottom, only the ends of a line of text exactly as high as the wide piece: the end of a long skip
+    // prompt -- the French PASSER AVEC LA TOUCHE START on the total ranking screen, a 256-wide tile and two small ones,
+    // whose "RT" went out to the right edge -- Harry's F9 capture.)
+    const bool bottom = b.y1 > 380.0f;
+    if (b.y0 < 100.0f) return false;  // (not the score along the top)
     const float h = b.y1 - b.y0;
     for (const auto* v : {&g_wide_now, &g_wide_last})
         for (const TriBox& w : *v) {
             const float wh = w.y1 - w.y0;
             const bool at_end = std::fabs(b.x0 - w.x1) <= 2.0f || std::fabs(b.x1 - w.x0) <= 2.0f;
+            if (bottom && !(wh <= 40.0f && std::fabs(b.y1 - w.y1) <= 1.0f && b.x1 - b.x0 <= 40.0f)) continue;
+            if (!bottom && w.y1 > 380.0f) continue;
             if (at_end && std::fabs(b.y0 - w.y0) <= 2.0f && std::max(h, wh) <= 2.0f * std::max(1.0f, std::min(h, wh)))
                 return true;
         }
@@ -1640,7 +1646,7 @@ void close_hotd3_hud_frame() {
         const TriBox& b = bx[i];
         if (!zone && b.y0 >= 40.0f && b.y1 <= 72.0f && b.y1 - b.y0 <= 26.0f && b.y1 - b.y0 >= 12.0f && b.x1 - b.x0 <= 24.0f && g_epoch > g_cutscene_epoch + 2)
             zone = b.x1 <= 200.0f ? -1 : b.x0 >= 440.0f ? 1 : 0;
-        if (zone && touches_wide(b)) zone = 0;
+        if (zone && (touches_wide(b) || touches_wide(e))) zone = 0;  // (the element too: a word's last letter touches only the one before it)
         g_hud_prev_side[box_key(bx[i])] = zone;
         if (g_hud_prev_list.size() < 4000) g_hud_prev_list.push_back({bx[i], zone});
     }
