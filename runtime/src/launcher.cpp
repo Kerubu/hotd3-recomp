@@ -712,6 +712,9 @@ install::Files g_files;
 // The bottom row with a controller: the D-pad steps GitHub page <-> Quit <-> PLAY outright (the D-pad's own moves
 // stopped at GitHub page -- Harry: "itll go down to the GitHub page button but it wont go to the PLAY or Quit buttons").
 int g_foot_focus = 0;  // focus next frame: 1 GitHub page, 2 Quit, 3 PLAY
+// From the settings, only PLAY can be reached: GitHub page and Quit take the D-pad only once it is on the bottom row
+// (down from the settings went to GitHub page, even for a frame -- Harry).
+bool g_foot_row = false, g_gh_focused = false;
 bool pad_right() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, false); }
 bool pad_left() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, false); }
 bool g_press_main = false;  // (testing: HOTD3_LAUNCHER_AUTOINSTALL presses the main button)
@@ -1870,19 +1873,12 @@ bool run() {
             ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.0f), "Installed. Check the settings, then press PLAY.");
         if (*game::kUpdateRepo) {  // the project's page (once it has a repository: game.h)
             if (g_foot_focus == 1) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
-            if (ImGui::SmallButton("GitHub page")) SDL_OpenURL((std::string("https://github.com/") + game::kUpdateRepo).c_str());
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, !g_foot_row);
+            const bool gh = ImGui::SmallButton("GitHub page");
+            ImGui::PopItemFlag();
+            if (gh) SDL_OpenURL((std::string("https://github.com/") + game::kUpdateRepo).c_str());
             if (ImGui::IsItemHovered()) tooltip("The project's page: releases, news and problem reports.");
-            // Down from the settings lands on PLAY, not here (Harry: moving down from the settings went to GitHub page).
-            {
-                static double down_at = -1;
-                if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown) ||
-                    ImGui::IsKeyPressed(ImGuiKey_DownArrow))
-                    down_at = ImGui::GetTime();
-                static bool was = false;
-                const bool now_f = ImGui::IsItemFocused();
-                if (now_f && !was && ImGui::GetTime() - down_at < 0.2) g_foot_focus = 3;
-                was = now_f;
-            }
+            g_gh_focused = ImGui::IsItemFocused();
             if (ImGui::IsItemFocused() && pad_right()) g_foot_focus = 2;
             ImGui::SameLine();
         }
@@ -1901,7 +1897,10 @@ bool run() {
         ImGui::EndGroup();
         ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - bw - qw - ImGui::GetStyle().ItemSpacing.x, row_y));
         if (g_foot_focus == 2) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
+        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, !g_foot_row);
         if (ImGui::Button("Quit", ImVec2(qw, bh))) done = true;
+        ImGui::PopItemFlag();
+        const bool quit_focused = ImGui::IsItemFocused();
         if (ImGui::IsItemFocused() && pad_right()) g_foot_focus = 3;
         if (ImGui::IsItemFocused() && pad_left() && *game::kUpdateRepo) g_foot_focus = 1;
         ImGui::SameLine();
@@ -1936,6 +1935,7 @@ bool run() {
         bool pressed = ImGui::Button(label, ImVec2(bw, bh));
         play_focused = ImGui::IsItemFocused();
         if (play_focused && pad_left()) g_foot_focus = 2;
+        g_foot_row = g_gh_focused || quit_focused || play_focused;
         pressed = pressed || ((g_press_main || (pad_start && was_focused)) && (ready || can_install));
         g_press_main = false;
         if (pressed) {
