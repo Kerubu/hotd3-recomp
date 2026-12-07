@@ -1407,6 +1407,10 @@ void init(bool play) {
 
 void shutdown() {
     g_quit = true;
+    // Deterministic mode (netplay) runs no sound thread (the chunks are scheduled on the game's clock): nothing to
+    // wait for. (It waited for one, gave up and ended the program outright -- so a netplay game never got back to
+    // the launcher: Harry, "the game is still running in the background" after Exit to launcher or a player leaving.)
+    if (det::g_on) g_thread_done = true;
     for (int i = 0; i < 200 && !g_thread_done.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     if (!g_thread_done.load()) std::_Exit(0);  // still busy: exit now rather than pull the device from under it
     if (g_stream) {

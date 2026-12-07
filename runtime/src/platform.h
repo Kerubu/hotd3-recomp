@@ -53,6 +53,10 @@ void wait_event(void* e, unsigned ms);
 void set_args(int argc, char** argv);
 std::vector<std::string> args();
 void relaunch(bool test_mode);
+// A window opened by a relaunched copy (Exit to launcher) to the front: Windows keeps a new program's window
+// behind the others unless it is let through (Harry: "it puts the window behind everything else"). hwnd: the
+// native window (HWND); nothing elsewhere.
+void bring_to_front(void* hwnd);
 void relaunch_launcher();  // the same, into the launcher (netplay: back to the lobby)
 // Run this program again with `args` and wait for it (at most timeout_ms; then it is ended).
 // Its exit code, or -1 if it couldn't start or was ended.
@@ -67,6 +71,12 @@ void set_thread_priority(Priority p);
 // The desktop compositor's (DWM) timing, read without waiting: the time of its latest refresh
 // (steady clock, ns), its refresh period (ns) and refresh count. False if there is no compositor.
 bool dwm_timing(long long& vblank_ns, long long& period_ns, unsigned long long& count);
+// The vertical blanks of the monitor the window (HWND) is on, from the display driver: false until a few have been
+// seen (the first call for a monitor starts watching it); monitor_timing_failed: the driver can't say.
+bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsigned long long& count);
+bool monitor_timing_failed();
+// The monitor (HMONITOR) a window (HWND) is mostly on.
+void* monitor_of(void* hwnd);
 #endif
 // setenv(name, value, overwrite=1) / unsetenv (Windows: _putenv_s).
 void set_env(const char* name, const char* value);

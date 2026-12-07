@@ -16,3 +16,9 @@ replace 0x000bbcd7  # heap free (heap, flags, block): a pointer outside RAM is r
 0x00086450  # (model trace) an event object asks for a model by index (HOTD3_MODEL_TRACE)
 0x00109ab0  # (model trace) copy a loaded model for an object (HOTD3_MODEL_TRACE)
 0x000791e0  # (debug stage selection) a stage is set up and loaded (from a new game: the starting chapter, HOTD3_DEBUG_STAGE)
+0x000aa500  # (debug stage selection) called as an ending starts, right after it is picked (0x276400): the Ending choice
+0x000f9cd0  # the system font's print (format, ...): the Board ID lines' custom text (hooks.cpp board_id_text)
+0x00069080  # the staff roll, each frame (this: ecx): its bounds in widescreen and the recompilation team's entry (staff_credits.cpp)
+0x00084050  # the Japan region's start-up warning, each frame (this: ecx, its frame count at +8): skipped with HOTD3_JAPAN_WARNING=0
+0x000840b0  # the USA region's age rating screen, each frame (this: ecx, its frame count at +8): skipped with HOTD3_RATING_SCREEN=0
+0x000961f0  # a gun's aim to its player for the shot ([esp+8] the gun's block): widescreen shooting (aim in the side areas)

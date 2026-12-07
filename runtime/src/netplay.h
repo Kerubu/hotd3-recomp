@@ -45,6 +45,7 @@ struct Lobby {
     uint8_t region = 0;         // 0 japan, 1 usa, 2 export, 3 from the board dump
     uint8_t free_play = 0;      // 0 from the board dump, 1 on, 2 off
     uint8_t coin_chute = 0;     // 0 from the board dump, 1 common, 2 individual
+    uint8_t language = 0;       // 0 the test menu's (a fresh netplay save: the game's default), 1 english, 2 german, 3 french, 4 spanish, 5 italian
 };
 
 struct Status {
@@ -52,6 +53,7 @@ struct Status {
     bool is_host = false;
     std::string my_name, peer_name;
     std::string peer_address;   // ip:port of the other side
+    std::string peer_renderer;  // (host) the joining player's Renderer setting ("opengl" / "vulkan"), from their hello
     std::string message;        // last event ("Connection lost", "Wrong version", ...)
     int ping_ms = -1;           // round trip, smoothed (-1: not measured yet)
     Lobby lobby;
@@ -71,6 +73,10 @@ void change_settings(const Lobby& want);
 void set_ready(bool ready);
 // (Host) both ready: start.
 void start();
+// (Host) the launch was stopped over OpenGL: tells the other player why (bits: the guest's, the host's renderer).
+void send_opengl_notice(bool guest_gl, bool host_gl);
+// (Guest) the host's notice since the last call: 0 none, else 1 (this player's OpenGL), 2 (the host's), 3 (both).
+int take_notice();
 // The input delay in frames the lobby settles on (automatic: half the round trip, rounded up, plus one).
 int input_delay_frames(const Status& s);
 
@@ -119,6 +125,9 @@ bool sync_active();
 void sync_frame(uint64_t frame, io::PadFrame* pads);
 // The session ended (timed out / the other player left): the message to show, empty while it goes on.
 std::string sync_end_message();
+// In game: the input delay now (frames; it follows the connection with automatic delay) and the buffer mode.
+int sync_input_delay();
+bool sync_host_authority();
 // A desync was detected ("desync at frame N"), else empty.
 std::string sync_desync_note();
 // A start button was pressed in this session (the game was played).
@@ -135,6 +144,9 @@ int sync_paused_by();
 // The game is back at the SEGA / WOW logos: restart into the launcher's Netplay lobby with the other PC
 // (the host hosts again, the guest joins again). Doesn't return.
 void return_to_lobby();
+// The session ended (the other PC left, a time-out, the games went apart): to the launcher's main page.
+void end_to_launcher();
+void clear_game_env();
 // (Launcher, host, after hosting again) the lobby settings the last game had.
 void apply_resumed_lobby();
 

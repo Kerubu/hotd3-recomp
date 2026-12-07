@@ -42,6 +42,8 @@ void apply_region();
 void apply_default_gun_adjustment();
 void apply_coin();
 void apply_game_assignments();
+void apply_region_mark();
+void apply_language();
 
 void load_eeproms() {
     const char* dir = std::getenv("HOTD3_BIOS_DIR");
@@ -58,8 +60,10 @@ void load_eeproms() {
     }
     apply_default_gun_adjustment();
     apply_region();
+    apply_region_mark();
     apply_coin();
     apply_game_assignments();
+    apply_language();
 }
 
 // ---- Battery-backed storage the game writes: the AN2131QC's external memory (a 128 KiB SRAM on the
@@ -188,6 +192,27 @@ void apply_coin() {
     said = true;
 }
 
+// The "HOD4EEP0" block (gun adjustment, game assignments, language) is for one region (data[0]: 1 USA, 2 Japan,
+// 4 Export): the game ignores a block for another region and starts from its defaults -- the gun adjustment
+// too, so each Region setting had its own calibration (Harry). The block is given the board's region, so one
+// calibration and one set of game assignments go with every region.
+void apply_region_mark() {
+    const uint8_t board = g_region[0x1F00];
+    if (board < 1 || board > 3) return;
+    const uint8_t mark = board == 1 ? 2 : board == 2 ? 1 : 4;
+    const size_t base = 0x80;
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    if (std::memcmp(&g_region[ic11_at(base)], "HOD4EEP0", 8) || at(8) != 0x10 || at(9) != 0) return;
+    const uint8_t was = at(12);
+    if (was == mark || (was != 1 && was != 2 && was != 4)) return;
+    at(12) = mark;
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum);
+    at(11) = uint8_t(sum >> 8);
+    std::fprintf(stderr, "[baseboard] settings block (gun adjustment, game assignments) moved from region mark %u to %u\n", unsigned(was), unsigned(mark));
+}
+
 // HOTD3_GAME_ASSIGN (netplay: the host's game assignments, the same on both PCs) = "difficulty,initial life,
 // max life,violence,blood colour,advertise sound": the test menu's GAME ASSIGNMENTS. They live in the "HOD4EEP0"
 // block (see apply_default_gun_adjustment): data+52 difficulty 0-4 (VERY EASY .. VERY HARD), initial and max life
@@ -195,7 +220,7 @@ void apply_coin() {
 // PURPLE, YELLOW); data+1 advertise sound (0 OFF, 1 ON) -- found by setting each and reading the test menu.
 // data[0] is the region the block is for (1 USA, 2 Japan, 4 Export): the game ignores a block for another region
 // and uses its own defaults. So the block gets this board's region (a missing block: the game's own defaults
-// first, from a block the game wrote; the gun adjustment in it is kept otherwise). LANGUAGE isn't in it.
+// first, from a block the game wrote; the gun adjustment in it is kept otherwise). data+2 is the LANGUAGE (apply_language).
 void apply_game_assignments() {
     const char* e = std::getenv("HOTD3_GAME_ASSIGN");
     if (!e || !*e) return;
@@ -242,6 +267,41 @@ void apply_game_assignments() {
     said = true;
 }
 
+// HOTD3_LANGUAGE (launcher: Game language): the test menu's GAME ASSIGNMENTS > LANGUAGE, data+2 of the "HOD4EEP0"
+// block: the index into the game's name table at 0x1A8880 (8 bytes each: 1 ENGLISH, 3 GERMAN, 4 FRENCH, 5 SPANISH,
+// 6 ITALIAN; the code at 0xAC464 reads it). Export only: Japan always plays in Japanese, the USA in English.
+// "auto" leaves what the game last saved (the test menu's choice).
+void apply_language() {
+    const char* e = std::getenv("HOTD3_LANGUAGE");
+    if (!e || !*e || !std::strcmp(e, "auto")) return;
+    const int v = !std::strcmp(e, "english") ? 1 : !std::strcmp(e, "german") ? 3 : !std::strcmp(e, "french") ? 4
+                : !std::strcmp(e, "spanish") ? 5 : !std::strcmp(e, "italian") ? 6 : 0;
+    if (!v) return;
+    const size_t base = 0x80;
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    bool ok = at(8) == 0x10 && at(9) == 0;
+    for (size_t i = 0; i < 8; ++i) ok = ok && at(i) == uint8_t("HOD4EEP0"[i]);
+    if (!ok) {
+        // No block yet: the game's defaults (as apply_game_assignments writes them) with this language.
+        static const uint8_t kGameDefault[64] = {1, 1, 1, 0, 2, 0, 0, 0, 118, 0, 0, 0, 220, 0, 0, 0, 27, 0, 0, 0, 136, 0, 0, 0,
+                                                 227, 0, 0, 0, 18, 0, 0, 0, 136, 0, 0, 0, 243, 0, 0, 0, 18, 0, 0, 0, 128, 0, 0, 0,
+                                                 229, 0, 0, 0, 2, 2, 4, 1, 1, 0, 2, 128, 2, 128, 0, 0};
+        for (size_t i = 0; i < 8; ++i) at(i) = uint8_t("HOD4EEP0"[i]);
+        at(8) = 0x10; at(9) = 0;
+        for (size_t i = 0; i < 64; ++i) at(12 + i) = kGameDefault[i];
+        const uint8_t board = g_region[0x1F00];
+        if (board >= 1 && board <= 3) at(12) = board == 1 ? 2 : board == 2 ? 1 : 4;
+    }
+    at(12 + 2) = uint8_t(v);
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum);
+    at(11) = uint8_t(sum >> 8);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[baseboard] language: %s\n", e);
+    said = true;
+}
+
 void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
@@ -262,8 +322,10 @@ void ensure_backup() {
         std::fclose(f);
     }
     apply_region();
+    apply_region_mark();
     apply_coin();
     apply_game_assignments();
+    apply_language();
 }
 
 void save_file(const std::string& path, const std::vector<uint8_t>& data) {
@@ -357,7 +419,7 @@ private:
                     if (p < 2) {
                         // Cabinet wiring as on Virtua Cop 3 (same JVS gun I/O). TODO(hotd3): verify in HOTD3's INPUT TEST.
                         if (g.start) v |= 0x8000;
-                        if (st.service && p == 0) v |= 0x4000;
+                        if (p == 0 ? st.service : st.service2) v |= 0x4000;  // (each side's SERVICE switch)
                         if (g.trigger) v |= 0x0200;
                         if (g.offscreen) v |= 0x0100;  // gun screen sensor: set = pointing off screen
                         if (g.change) v |= 0x0080;  // HOTD3: the shotgun's pump (reload); VC3: change weapon
@@ -757,8 +819,10 @@ void forget_dumps() {
     std::fill(g_region.begin(), g_region.end(), uint8_t(0xFF));
     apply_default_gun_adjustment();
     apply_region();
+    apply_region_mark();
     apply_coin();
     apply_game_assignments();
+    apply_language();
     std::fprintf(stderr, "[baseboard] netplay: base board EEPROM dumps not used (the same on both PCs)\n");
 }
 

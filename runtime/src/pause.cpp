@@ -48,4 +48,15 @@ void set(bool paused) {
     std::fprintf(stderr, "[pause] %.1f s: %s\n", log::uptime(), paused ? "paused" : "resumed");
 }
 
+// Netplay session over: everything stops here and now (set() in netplay only asks both PCs to pause together,
+// which can't happen once the other PC is gone -- Harry: the game kept running behind the message).
+void freeze_now() {
+    kernel::ke::pause_clock(true);
+    audio::apu::set_paused(true);
+    kernel::ps::pause_threads(true);
+    io::outputs::set_paused(true);
+    g_active = true;
+    std::fprintf(stderr, "[pause] %.1f s: stopped (the session is over)\n", log::uptime());
+}
+
 }  // namespace hotd3::pause

@@ -4,6 +4,7 @@
 // are resolved through a symbolic-link table to a device, and devices map to
 // host directories. Lookups are case-insensitive like FATX.
 #include <chrono>
+#include "staff_credits.h"
 #include "det.h"
 #include "platform.h"
 #include <dirent.h>
@@ -254,14 +255,99 @@ std::string object_path(u32 oa) {
     return name;
 }
 
+// Uncensored dialogue (setting, on by default): the arcade's cutscene event table (FS/EVTBL.BIN) picks
+// toned-down lines -- Lisa's "Let's keep after him!" in place of "Hey! That's my car, you slimy bastards!".
+// The lines themselves are all in VOICE_US.AFS (the same file in the arcade, Xbox and Wii versions); the
+// Xbox version's event table plays the originals. It is made here from the player's own arcade table and
+// the differences (evtbl_patch.inc, tools/make_evtbl_patch.py), written once to work/patch/EVTBL.BIN, and
+// opened in place of the original. Anything unexpected (another version of the file): the original.
+#include "evtbl_patch.inc"
+uint32_t crc32_of(const std::vector<uint8_t>& d) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (uint8_t b : d) {
+        c ^= b;
+        for (int k = 0; k < 8; ++k) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1)));
+    }
+    return ~c;
+}
+bool make_uncensored_evtbl(const fs::path& orig, const fs::path& out) {
+    std::vector<uint8_t> a;
+    {
+        FILE* f = std::fopen(orig.string().c_str(), "rb");
+        if (!f) return false;
+        a.resize(kEvtArcadeSize + 1);
+        a.resize(std::fread(a.data(), 1, a.size(), f));
+        std::fclose(f);
+    }
+    if (a.size() != kEvtArcadeSize || crc32_of(a) != kEvtArcadeCrc) {
+        std::fprintf(stderr, "[io] uncensored dialogue: FS/EVTBL.BIN isn't the one expected (%zu bytes): left as it is\n", a.size());
+        return false;
+    }
+    std::vector<uint8_t> b;
+    b.reserve(kEvtNewSize);
+    b.insert(b.end(), a.begin(), a.begin() + kEvtIns1);
+    b.insert(b.end(), kEvtIns1Len, 0);
+    b.insert(b.end(), a.begin() + kEvtIns1, a.begin() + kEvtIns2);
+    b.insert(b.end(), kEvtIns2Len, 0);
+    b.insert(b.end(), a.begin() + kEvtIns2, a.end());
+    size_t word = 0;
+    for (size_t i = 0; i < sizeof kEvtPatch;) {
+        size_t gap = 0;
+        for (int sh = 0;; sh += 7) {
+            const uint8_t c = kEvtPatch[i++];
+            gap |= size_t(c & 0x7F) << sh;
+            if (!(c & 0x80)) break;
+        }
+        word += gap;
+        const uint8_t kind = kEvtPatch[i++];
+        uint32_t v;
+        std::memcpy(&v, &b[word * 4], 4);
+        if (kind == 0) v += kEvtIns1Len;
+        else if (kind == 1) v += kEvtIns1Len + kEvtIns2Len;
+        else { std::memcpy(&v, &kEvtPatch[i], 4); i += 4; }
+        std::memcpy(&b[word * 4], &v, 4);
+    }
+    if (b.size() != kEvtNewSize || crc32_of(b) != kEvtNewCrc) {
+        std::fprintf(stderr, "[io] uncensored dialogue: the patched event table didn't check out: not used\n");
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(out.parent_path(), ec);
+    const fs::path tmp = fs::path(out).concat(".tmp");
+    FILE* f = std::fopen(tmp.string().c_str(), "wb");
+    if (!f) return false;
+    const bool ok = std::fwrite(b.data(), 1, b.size(), f) == b.size();
+    if (std::fclose(f) != 0 || !ok) return false;
+    fs::rename(tmp, out, ec);
+    return !ec;
+}
+fs::path maybe_uncensored(const fs::path& host) {
+    if (lower(host.filename().string()) != "evtbl.bin") return host;
+    const char* e = std::getenv("HOTD3_UNCENSORED");
+    if (e && (!std::strcmp(e, "0") || !std::strcmp(e, "off"))) return host;
+    static std::mutex m;
+    static std::map<std::string, fs::path> made;  // original -> what to open
+    std::lock_guard lk(m);
+    auto it = made.find(host.string());
+    if (it != made.end()) return it->second;
+    const fs::path out = fs::path("work") / "patch" / "EVTBL.BIN";
+    std::error_code ec;
+    bool ok = fs::exists(out, ec) && fs::file_size(out, ec) == kEvtNewSize && !ec;
+    if (!ok) ok = make_uncensored_evtbl(host, out);
+    std::fprintf(stderr, "[io] uncensored dialogue: %s\n", ok ? "on (the home version's cutscene lines)" : "off (couldn't be made)");
+    return made[host.string()] = ok ? out : host;
+}
+
 bool resolve_object_path(const std::string& p, fs::path& out) {
     if (p.rfind("\\<host>", 0) == 0) {
         const std::string rest = p.substr(7);
         const size_t cut = rest.find('\\');
-        out = resolve_ci(rest.substr(0, cut), cut == std::string::npos ? "" : rest.substr(cut + 1));
+        out = ::hotd3::staff_credits::patched_spr(maybe_uncensored(resolve_ci(rest.substr(0, cut), cut == std::string::npos ? "" : rest.substr(cut + 1))));
         return true;
     }
-    return to_host(p, out);
+    if (!to_host(p, out)) return false;
+    out = ::hotd3::staff_credits::patched_spr(maybe_uncensored(out));
+    return true;
 }
 
 void write_iosb(u32 iosb, u32 status, u32 info) {

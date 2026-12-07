@@ -55,14 +55,14 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 7;
+constexpr uint8_t kProto = 8;
 // (Read once: the network thread must not call getenv while the main thread sets variables -- setenv
 // can move the environment under it: a crash seen in testing.)
 bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") != nullptr; return on; }
 bool g_stream_on() { static const bool on = std::getenv("HOTD3_NETPLAY_STREAM") != nullptr; return on; }
 int g_test_latency() { const char* e = std::getenv("HOTD3_NETPLAY_TEST_LATENCY"); return e ? std::atoi(e) : 0; }  // (read each time: the Debug page sets it)
 enum Type : uint8_t { kHello = 1, kWelcome, kDeny, kLobby, kRequest, kReady, kPing, kPong, kBye, kVideo, kAudio, kInput,
-                    kSyncIn, kSyncAuth, kSyncHash };
+                    kSyncIn, kSyncAuth, kSyncHash, kNotice };
 
 constexpr auto kResend = std::chrono::milliseconds(400);    // hello / lobby / ping repeats
 constexpr auto kJoinTimeout = std::chrono::seconds(15);     // no answer from the host
@@ -75,6 +75,7 @@ std::string build_id() { return updater::current_version() + " " __DATE__ " " __
 std::mutex g_mu;
 Status g_st;
 std::atomic<int> g_role{0};  // Role (in game)
+uint8_t g_notice = 0;  // (guest) the host's last notice, for the launcher (take_notice): 0 none, else the OpenGL reason bits
 sockaddr_in g_peer{};
 sock_t g_sock = kNoSock;
 std::thread g_thread;
@@ -138,6 +139,7 @@ void put_lobby(Buf& b, const Lobby& l) {
     b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
     b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute); b.u8(l.synced_pause);
     b.u8(l.difficulty); b.u8(l.initial_life); b.u8(l.max_life); b.u8(l.violence); b.u8(l.blood); b.u8(l.advertise);
+    b.u8(l.language);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
@@ -154,6 +156,7 @@ Lobby get_lobby(Reader& r) {
     l.violence = std::min<uint8_t>(r.u8(), 2);
     l.blood = std::min<uint8_t>(r.u8(), 7);
     l.advertise = std::min<uint8_t>(r.u8(), 1);
+    l.language = std::min<uint8_t>(r.u8(), 5);
     return l;
 }
 
@@ -187,6 +190,7 @@ void lose(const char* why) {  // (locked)
     g_st.state = g_st.is_host ? State::Hosting : State::Idle;
     g_st.peer_name.clear();
     g_st.peer_address.clear();
+    g_st.peer_renderer.clear();
     g_st.ping_ms = -1;
     g_st.lobby = Lobby{};
     if (!g_st.is_host) g_run = false;  // a guest stops; a host goes on listening for the next player
@@ -212,6 +216,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         if (t == kHello) {
             const std::string name = r.str(), build = r.str();
             if (!r.ok) return;
+            const std::string renderer = r.str();  // (the joining player's Renderer: the host is warned about OpenGL)
             if (g_st.state == State::Connected && !from_peer) {
                 Buf b = packet(kDeny);
                 b.str("The host already has a player");
@@ -230,6 +235,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
                 g_st.state = State::Connected;
                 g_st.peer_name = name.empty() ? "Player" : name.substr(0, 12);
                 g_st.peer_address = addr_text(from);
+                g_st.peer_renderer = r.ok ? renderer : "";
                 g_st.message = g_st.peer_name + " joined";
                 g_st.lobby = Lobby{};
                 load_game_assignments(g_st.lobby);  // (the host's saved settings: they were reset to the defaults here)
@@ -287,7 +293,7 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
                 g_st.state = State::Connected;
                 g_st.peer_name = name.empty() ? "Host" : name.substr(0, 12);
                 g_st.peer_address = addr_text(from);
-                g_st.message = "Connected to " + g_st.peer_name;
+                g_st.message.clear();  // (no "Connected to ...": the lobby shows the host by name -- Harry)
             }
             g_last_heard = Clock::now();
             return;
@@ -302,6 +308,13 @@ void handle(const uint8_t* p, size_t n, const sockaddr_in& from) {
         }
         if (g_st.state != State::Connected) return;
         g_last_heard = Clock::now();
+        if (t == kNotice) {  // (the host stopped the launch: why, once per notice -- each is sent a few times)
+            const uint32_t id = r.u32();
+            const uint8_t why = r.u8();
+            static uint32_t last_id = 0;
+            if (r.ok && id != last_id) last_id = id, g_notice = why;
+            return;
+        }
         if (t == kVideo) { on_video(r); return; }
         if (t == kAudio) { on_audio(r); return; }
         if (t == kLobby) {
@@ -397,6 +410,7 @@ void loop() {
             Buf b = packet(kHello);
             b.str(g_st.my_name);
             b.str(build_id());
+            b.str(settings::get("renderer"));
             send_peer(b);
         } else if (g_st.state == State::Connected) {
             Buf ping = packet(kPing);
@@ -798,6 +812,23 @@ bool join(const std::string& name, const std::string& address, std::string& err)
     return true;
 }
 
+void send_opengl_notice(bool guest_gl, bool host_gl) {
+    std::lock_guard lk(g_mu);
+    if (g_st.state != State::Connected || !g_st.is_host) return;
+    static uint32_t id = 0;
+    Buf b = packet(kNotice);
+    b.u32(++id);
+    b.u8(uint8_t((guest_gl ? 1 : 0) | (host_gl ? 2 : 0)));
+    for (int i = 0; i < 3; ++i) send_peer(b);  // (no answer awaited: sent a few times)
+}
+
+int take_notice() {
+    std::lock_guard lk(g_mu);
+    const int n = g_notice;
+    g_notice = 0;
+    return n;
+}
+
 void disconnect() {
     {
         std::lock_guard lk(g_mu);
@@ -889,6 +920,12 @@ void start() {
         std::string rg = settings::get("region");
         if (rg == "system") rg = io::baseboard::system_region();
         l.region = rg == "japan" ? 0 : rg == "usa" ? 1 : rg == "export" ? 2 : 3;
+    }
+    {
+        // (The game's language, for the Export region: each PC's own before -- the two games then went apart and
+        // crashed, a GitHub report: "connecting in Japanese" against English.)
+        const std::string lg = settings::get("language");
+        l.language = lg == "english" ? 1 : lg == "german" ? 2 : lg == "french" ? 3 : lg == "spanish" ? 4 : lg == "italian" ? 5 : 0;
     }
     {
         const std::string fp = settings::get("free_play"), ch = settings::get("coin_chute");
@@ -1285,12 +1322,23 @@ void force_game_settings() {
     static const char* const ws[] = {"0", "16:9", "16:10", "21:9"};
     platform::set_env("HOTD3_WIDESCREEN", ws[l.widescreen & 3]);
     platform::set_env("HOTD3_WIDE_AIM", l.wide_aim ? "1" : "0");
+    platform::set_env("HOTD3_UNCENSORED", "1");
+    platform::set_env("HOTD3_RECOMP_CREDITS", "1");
+    platform::unset_env("HOTD3_BOARD_ID_LINE1");  // (custom Board ID text: written in RAM, so the board's own for both)
+    platform::unset_env("HOTD3_BOARD_ID_LINE2");  // (the staff roll's list in RAM: the same for both players)  // (cutscene timing differs: the same for both players)
     // HUD in widescreen, cutscene bars and subtitles: each player's own (only drawn differently). Except
     // "Zoomed to fill", which changes the game's camera: in netplay it shows as "On, without borders".
     if (const char* z = std::getenv("HOTD3_CUTSCENE_ZOOM"); z && (!std::strcmp(z, "1") || !std::strcmp(z, "on")))
         platform::set_env("HOTD3_CUTSCENE_ZOOM", "2");
     static const char* const rg[] = {"japan", "usa", "export", "auto"};
+    static const char* const lg[] = {"auto", "english", "german", "french", "spanish", "italian"};
+    // (Each PC on its own region was tried: the games went apart within 2 seconds -- Harry's test 63.)
     platform::set_env("HOTD3_REGION", rg[std::min<int>(l.region, 3)]);
+    // (The language too: with each PC's own, the games went apart within 2 seconds -- Harry's test 64.)
+    platform::set_env("HOTD3_LANGUAGE", lg[std::min<int>(l.language, 5)]);
+    std::fprintf(stderr, "[netplay] the host's region %s and language %s on both PCs\n", rg[std::min<int>(l.region, 3)], lg[std::min<int>(l.language, 5)]);
+    platform::set_env("HOTD3_RATING_SCREEN", "0");  // (the USA region's age rating screen: the same)
+    platform::set_env("HOTD3_JAPAN_WARNING", "0");  // (the Japan region's start-up warning: skipped on both PCs)
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
     platform::set_env("HOTD3_FREE_PLAY", "on");
     platform::set_env("HOTD3_COIN_CHUTE", "common");
@@ -1320,6 +1368,8 @@ void sync_begin() {
 }
 
 bool sync_active() { return g_sync_on; }
+int sync_input_delay() { std::lock_guard lk(g_sy_mu); return g_delay; }
+bool sync_host_authority() { return g_hia; }
 
 std::string sync_end_message() {
     std::lock_guard lk(g_sy_mu);
@@ -1529,6 +1579,15 @@ bool sync_played() {
     return g_played || test;
 }
 
+// The netplay game's set-up, gone (the launcher and a single-player game after it must not get it).
+void clear_game_env() {
+    settings::forget_applied_env();
+    for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
+                          "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_RATING_SCREEN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+        platform::unset_env(e);
+}
+
 void return_to_lobby() {
     // Both PCs reach the logo screen on the same frame and come back on their own: the host hosts
     // again (its lobby settings kept), the guest joins it again.
@@ -1541,17 +1600,28 @@ void return_to_lobby() {
     // (Nor the rest of the netplay game's set-up: single player after a netplay session still ran in lockstep mode --
     // the slow, synced start -- on the netplay save folder with the lobby's cheats. Harry: "single player runs like
     // netplay".)
-    settings::forget_applied_env();
-    for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
-                          "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
-                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
-        platform::unset_env(e);
+    clear_game_env();
     platform::set_env("HOTD3_NETPLAY_RESUME", game_role() == Role::Host ? "host" : "join");
     std::fprintf(stderr, "[netplay] the game is back at the logo screen: back to the Netplay lobby\n");
     {
         std::lock_guard lk(g_mu);
         if (g_sock != kNoSock) { close_sock(g_sock); g_sock = kNoSock; }  // (frees the port for the new run; no goodbye)
     }
+    platform::relaunch_launcher();
+}
+
+// The other PC left or the games went apart, and its message was seen: to the launcher's main page (not the
+// Netplay lobby), without this game's set-up. (Harry: halt the game, then straight back to the launcher on OK.)
+void end_to_launcher() {
+    platform::unset_env("HOTD3_GAME_ASSIGN");
+    clear_game_env();
+    platform::unset_env("HOTD3_NETPLAY_RESUME");
+    disconnect();
+    {
+        std::lock_guard lk(g_mu);
+        if (g_sock != kNoSock) { close_sock(g_sock); g_sock = kNoSock; }
+    }
+    std::fprintf(stderr, "[netplay] session over: back to the launcher\n");
     platform::relaunch_launcher();
 }
 

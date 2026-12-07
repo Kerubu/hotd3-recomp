@@ -274,6 +274,7 @@ void script_tick(uint64_t vblank) {
         else if (a.rfind("change", 0) == 0) g.change = down;
         else if (a == "test") note_test(down), g_state.test = down;
         else if (a == "service") g_state.service = down;
+        else if (a == "service2") g_state.service2 = down;
         std::fprintf(stderr, "[input] vblank %llu: %s %s\n", (unsigned long long)vblank, a.c_str(),
                      a.rfind("aim", 0) == 0 ? "" : (down ? "down" : "up"));
     }
@@ -305,12 +306,13 @@ bool test_pressed_within(double seconds) {
     const long long now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     return t && double(now - t) / 1e9 < seconds;
 }
-void set_test_service(bool test, bool service) {
+void set_test_service(bool test, bool service, bool service2) {
     std::lock_guard lk(g_m);
     test = test || g_test_forced;
     note_test(test);
     g_state.test = test;
     g_state.service = service;
+    g_state.service2 = service2;
 }
 bool scripted() { return std::getenv("HOTD3_INPUT_SCRIPT") != nullptr; }
 
@@ -342,7 +344,7 @@ static PadFrame det_local(int p) {
     take(g_q.coin[p], g_state.coin[p], kPadCoin);
     if (g.offscreen) f.bits |= kPadOffscreen;
     if (g_state.test) f.bits |= kPadTest;
-    if (g_state.service) f.bits |= kPadService;
+    if (p == 0 ? g_state.service : g_state.service2) f.bits |= kPadService;  // (each side's own SERVICE)
     if (netplay::pause_wanted()) {  // (netplay pause menu: this player presses nothing meanwhile)
         f.bits &= kPadOffscreen;
         f.flags |= kPadFlagPause;
@@ -415,7 +417,7 @@ void det_latch(uint64_t frame) {
             f[1].bits = uint8_t((f[1].bits & ~(kPadTest | kPadService)) | cab);
         }
         netplay::sync_frame(frame, f);  // (waits for the other player's)
-        auto_start(f);
+        auto_start(f);  // (Harry: "I wanted it to autostart" -- the "auto start mode" to go was the lobby's countdown)
     }
     if (netplay::sync_active()) {
         static bool was_off[2] = {false, false};
@@ -454,7 +456,9 @@ void det_latch(uint64_t frame) {
     const uint8_t cab = netplay::sync_active() ? f[netplay::game_role() == netplay::Role::Host ? netplay::my_player() : netplay::remote_player()].bits
                                                : uint8_t(f[0].bits | f[1].bits);
     st.test = cab & kPadTest;
-    st.service = cab & kPadService;
+    // SERVICE: each side's own (player 2's: individual coin chutes); netplay keeps the host's, on player 1's side.
+    st.service = netplay::sync_active() ? bool(cab & kPadService) : bool(f[0].bits & kPadService);
+    st.service2 = !netplay::sync_active() && (f[1].bits & kPadService);
     g_det_state = st;
 }
 

@@ -1,6 +1,6 @@
 // Updates: looks for a newer release on GitHub (the public releases API, no personal data: a
 // generic "hotd3-recomp/<version>" user agent), shows its changelog, and on request downloads the
-// new program file (the AppImage / the .exe), checks its SHA-256 against the one GitHub publishes,
+// new program file (the AppImage / the .exe; Linux tar.gz folders: the new tar.gz, unpacked over it), checks its SHA-256 against the one GitHub publishes,
 // puts it in place of the running program and restarts it. The installed game files, settings,
 // saves and shader caches are left as they are: nothing is reinstalled or rebuilt.
 // Setting "check_updates" (HOTD3_CHECK_UPDATES): check when the program starts (default on).
@@ -19,7 +19,7 @@ std::string current_version();  // this program's
 std::string changelog();        // release notes of every newer release, newest first
 std::string error();            // why a check or an install failed (for the player)
 float progress();               // download progress 0..1
-// The program can replace itself: running from an AppImage (Linux) or an .exe (Windows) in a
+// The program can replace itself: running from an AppImage or the tar.gz folder (Linux) or an .exe (Windows) in a
 // folder it can write to, and a file for this platform is in the release.
 bool can_install();
 void start_install();           // download, verify, swap in (background)

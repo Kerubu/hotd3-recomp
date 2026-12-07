@@ -15,6 +15,7 @@
 #include "io/jvs.h"
 #include "io/ohci.h"
 #include "det.h"
+#include "hotd3/memory.h"
 
 #include <atomic>
 #include <chrono>
@@ -24,6 +25,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -1270,7 +1272,7 @@ bool hud_texture(u64 content) {
 // in a single zone, so text crossing a zone border stays whole. Elements are grouped at
 // the end of each frame and the result is used for the next (HUD and text are static);
 // a piece not seen in the last frame uses its own zone test meanwhile.
-struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; bool hudl = false; };  // text: on the text layer (w 0.1001); hudl: on the HUD layer (w 560.54)
+struct TriBox { float x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 0, v1 = 0; bool text = false; bool hudl = false; u32 target = 0; };  // target: the picture it's drawn to; text: on the text layer (w 0.1001); hudl: on the HUD layer (w 560.54)
 int zone_side(float x0, float y0, float x1, float y1);
 // Centred HUD areas (box, last frame seen): see close_hud_frame.
 std::vector<std::pair<TriBox, u64>> g_hud_center;
@@ -1486,6 +1488,7 @@ bool shells_lately(u64 frames) {
         if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + frames >= g_epoch) return true;
     return false;
 }
+u64 g_rating_epoch = ~0ull;  // when a rating / popup last went to a side (hud_zone)
 int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool text_layer = true, bool hud_layer = false) {
     if (x1 - x0 > 300.0f || y1 - y0 > 200.0f) return 0;            // not a HUD piece
     // (The shells are 3D models, moved by hud_enabled; flat pieces in their columns are other
@@ -1500,7 +1503,10 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // second. Captions are on the text layers.)
     const bool rating = (!strict || !text_layer) && y0 >= 64.0f && y1 <= 276.0f && y1 - y0 <= 96.0f &&
                         (hud_layer || g_epoch > g_cutscene_epoch + 2) &&  // (not profiles' lines in cutscenes)
-                        shells_lately(30) && !on_panel(x0, y0, x1, y1) && y1 - y0 >= 20.0f;
+                        (shells_lately(30) || (g_rating_epoch != ~0ull && g_rating_epoch + 2 >= g_epoch)) &&
+                        !on_panel(x0, y0, x1, y1) && y1 - y0 >= 20.0f;
+    // (Or one already out at a side, still on screen: a BONUS LIFE / BONUS SCORE collected just before a cutscene
+    // outlives the shells, and half a second into the cutscene it went back to the 4:3 place -- Harry's F9 capture.)
     // (At least 20 high: a rating's pieces are 32 high, the card's stray corner 13.)
     // (Nor on or beside a big panel: a corner of the WEAK POINT card's highlight box, at the card's right edge,
     // went off to the right edge alone -- a screenshot.)
@@ -1514,8 +1520,8 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // (By its centre: while it fades in it is drawn bigger, with a wide glow, and its right end passed x 175 --
     // it showed in the 4:3 place for its first few frames. A settled EXCELLENT spans x 48-144.)
     const float rcx = (x0 + x1) * 0.5f;
-    if (rating && x1 - x0 <= 240.0f && rcx <= 150.0f) return -1;
-    if (rating && x1 - x0 <= 240.0f && rcx >= 490.0f) return 1;
+    if (rating && x1 - x0 <= 240.0f && rcx <= 150.0f) return g_rating_epoch = g_epoch, -1;
+    if (rating && x1 - x0 <= 240.0f && rcx >= 490.0f) return g_rating_epoch = g_epoch, 1;
     // (A lives row on the HUD layer along the bottom reaches further in with more lives: the fourth flame ends at
     // x 208, the fifth at 240 -- in the last chapter the fourth one's top half stayed in the 4:3 place while its
     // bottom slice went out, on both sides -- Harry's F9 capture. The centred common-chute prompt is text, not this.)
@@ -1526,7 +1532,9 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     // boss bar's frame (on the HUD layer) went off to the right on its own.
     // (Also on the route map between chapters, which isn't a cutscene: there the lower slices of its letters
     // went to the edge as score digits and the rest stayed -- the prompt came apart.)
-    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 330.0f) return 1;
+    // (From x 160, not 330: the other languages' prompts are longer -- the French PASSER AVEC LA TOUCHE START starts
+    // further left, and its first words stayed in the 4:3 place with a black box through them, issue #2.)
+    if (!strict && text_layer && y0 >= 16.0f && y1 <= 76.0f && x0 >= 160.0f) return 1;
     // The score (shown with the show-score option): a row of digits near the top corners, under
     // the boss bar's level (that bar's frame starts at y 24 and runs from x 160 to 480).
     // (Not in cutscenes, where profiles' lines sit there -- unless the score was up in the last 15 s: when it
@@ -1570,12 +1578,18 @@ void note_wide(const TriBox& b) {
 bool touches_wide(const TriBox& b) {
     // (Mid-screen only, and only a piece at one end of the wide one, on its line: a wide picture behind the lives
     // row in the last chapter held the flames over it in the 4:3 place while their bottom slices went out.)
-    if (b.y0 < 100.0f || b.y1 > 380.0f) return false;  // (not the score along the top, nor the lives along the bottom)
+    // (Along the bottom, only the ends of a line of text exactly as high as the wide piece: the end of a long skip
+    // prompt -- the French PASSER AVEC LA TOUCHE START on the total ranking screen, a 256-wide tile and two small ones,
+    // whose "RT" went out to the right edge -- Harry's F9 capture.)
+    const bool bottom = b.y1 > 380.0f;
+    if (b.y0 < 100.0f) return false;  // (not the score along the top)
     const float h = b.y1 - b.y0;
     for (const auto* v : {&g_wide_now, &g_wide_last})
         for (const TriBox& w : *v) {
             const float wh = w.y1 - w.y0;
             const bool at_end = std::fabs(b.x0 - w.x1) <= 2.0f || std::fabs(b.x1 - w.x0) <= 2.0f;
+            if (bottom && !(wh <= 40.0f && std::fabs(b.y1 - w.y1) <= 1.0f && b.x1 - b.x0 <= 40.0f)) continue;
+            if (!bottom && w.y1 > 380.0f) continue;
             if (at_end && std::fabs(b.y0 - w.y0) <= 2.0f && std::max(h, wh) <= 2.0f * std::max(1.0f, std::min(h, wh)))
                 return true;
         }
@@ -1605,6 +1619,10 @@ void close_hotd3_hud_frame() {
             // y 416 -- touched player 2's PRESS START BUTTON / FREE PLAY under it and kept them in the middle.)
             const bool sub_vs_prompt = std::min(a.y0, b.y0) < 400.0f && std::max(a.y0, b.y0) >= 410.0f;
             if (sub_vs_prompt) continue;
+            // (Nor pieces drawn to different pictures: at "We can't go this way!" in chapter 1 the subtitle, drawn
+            // over the finished frame, sat on the same rows as player 1's lives, drawn into the scene's picture, and
+            // held the flames in the 4:3 place while their bottom slices went out -- Harry's F9 capture.)
+            if (a.target != b.target) continue;
             if ((a.x0 <= b.x1 + 16 && b.x0 <= a.x1 + 16 && a.y0 < b.y1 && b.y0 < a.y1 &&
                  std::max(ha, hb) <= 2.0f * std::max(1.0f, std::min(ha, hb)) && a.text == b.text) || nested)
                 parent[size_t(find(int(i)))] = find(int(j));
@@ -1628,7 +1646,7 @@ void close_hotd3_hud_frame() {
         const TriBox& b = bx[i];
         if (!zone && b.y0 >= 40.0f && b.y1 <= 72.0f && b.y1 - b.y0 <= 26.0f && b.y1 - b.y0 >= 12.0f && b.x1 - b.x0 <= 24.0f && g_epoch > g_cutscene_epoch + 2)
             zone = b.x1 <= 200.0f ? -1 : b.x0 >= 440.0f ? 1 : 0;
-        if (zone && touches_wide(b)) zone = 0;
+        if (zone && (touches_wide(b) || touches_wide(e))) zone = 0;  // (the element too: a word's last letter touches only the one before it)
         g_hud_prev_side[box_key(bx[i])] = zone;
         if (g_hud_prev_list.size() < 4000) g_hud_prev_list.push_back({bx[i], zone});
     }
@@ -1805,13 +1823,25 @@ bool hud_enabled_impl(const DrawState& d) {
             };
             const bool flame_size = d.bw0 / g_layer_scale > 300.0f && d.bw1 / g_layer_scale < 2200.0f && d.bx1 - d.bx0 <= 220.0f && d.by1 - d.by0 <= 220.0f;
             const float cy = (d.by0 + d.by1) * 0.5f;
-            if (g_draw_tex0_hash == kShellFlame || g_draw_tex0_hash == kShellFlameBoss) {
+            // (The flame's glow in the DBR lab's boss arena: a 64x32 quad drawn additively. Matched by its texture
+            // too: by nearness alone it stayed at the 4:3 place now and then -- Harry's F9 capture, player 1.)
+            constexpr u64 kShellFlameGlow = 0xbdb3eeee16849721ull;
+            if (g_draw_tex0_hash == kShellFlameGlow && flame_size) {
+                flying = true;
+            } else if (g_draw_tex0_hash == kShellFlame || g_draw_tex0_hash == kShellFlameBoss) {
                 // (Right after the shot the flame is bigger and nearer: limits of w 600 and 100 px let its
                 // first few frames stay at the 4:3 place before it jumped out.)
                 flying = flame_size;
                 if (flying && flames_now.size() < 32) flames_now.push_back({cx, cy});
             // (Whatever its depth: in the DBR lab the flame's glow, 64x32 drawn additively, sits at a shell's depth
             // and size, so it was taken for a shell -- not one of the column's -- and stayed at the 4:3 place.)
+            // (Any blended draw at a shell's depth and size is the flame too: the shells themselves are opaque. In the
+            // DBR lab's boss arena the flame's texture is redrawn as it burns, so its content -- the hash above -- only
+            // matched now and then; in the other frames it and its glow stayed at the 4:3 place. Every F9 capture
+            // happened to catch a matching frame -- Harry's trace runs.)
+            } else if (d.blend && hotd3_shell(d)) {
+                flying = true;
+                if (flames_now.size() < 32) flames_now.push_back({cx, cy});
             } else if (flame_size && near_flame(cx, cy)) {
                 flying = true;
             } else
@@ -1946,7 +1976,12 @@ bool hud_enabled_impl(const DrawState& d) {
     TriBox box{d.bx0, d.by0, d.bx1, d.by1};
     box.text = std::fabs(d.bw0 - 0.1001f) < 0.0008f;
     box.hudl = hotd3_hud_layer_w(d.bw0);
-    if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f) g_hud_frame_tris.push_back(box);
+    box.target = d.surf.color_base;
+    // (Not picture tiles reaching the screen's edge, 100 or more across: the Sofdec / ADX logo screen is drawn
+    // in tiles to a picture of its own, and its right-hand ones, 128 wide at x 512-640, were grouped with player 2's
+    // PRESS START / FREE PLAY below them, which then stayed in the 4:3 place -- Harry's F9 capture.)
+    const bool edge_tile = box.x1 - box.x0 >= 100.0f && (box.x0 <= 1.0f || box.x1 >= 639.0f);
+    if (box.x1 - box.x0 <= 200.0f && box.y1 - box.y0 <= 200.0f && !edge_tile) g_hud_frame_tris.push_back(box);
     else if (box.x1 - box.x0 <= 480.0f && box.y1 - box.y0 <= 64.0f) note_wide(box);
     // HOLD YOUR FIRE! (its three tiles, by content) goes to the edge on its side wherever it is: along the bottom
     // in cutscenes, and mid-height under a player's side during a RESCUE! (it stayed in the 4:3 place there --
@@ -1974,7 +2009,7 @@ bool hud_enabled_impl(const DrawState& d) {
     // drawn in layers whose letters group differently from frame to frame (halves of it were left behind).
     // Only on its own layer (w 0.1001): the boss's health bar sits in the same place, and as the
     // letterbox bars slide away it used to lose its right end to the side.
-    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 330.0f;
+    const bool skip = std::fabs(d.bw0 - 0.1001f) < 0.0008f && box.y0 >= 16.0f && box.y1 <= 76.0f && box.x0 >= 160.0f;  // (160: other languages' longer prompts)
     const int near = it == g_hud_prev_side.end() && !skip ? hud_near_side(box) : 99;
     int side = skip ? 1
                : it != g_hud_prev_side.end() ? it->second
@@ -2015,13 +2050,18 @@ bool hud_enabled_impl(const DrawState& d) {
                      it != g_hud_prev_side.end() ? it->second : 99, near, int(text), (unsigned long long)g_cutscene_epoch);
     // The continue countdown's digit goes with the CONTINUE? above it (with two players, player 2's
     // CONTINUE? went out to the right and its digit stayed nearer the middle -- Harry's F9 capture).
-    // Known by the word's first tile; the digit is drawn after it, below it and within its width.
+    // The digit is drawn after the word, right below it (64 high) and within its width.
+    // (Known by the word's line, not its first tile: each language draws its own word -- in German the
+    // word went out and the digit stayed in the 4:3 place, Harry's F9 capture. The word: pieces 28-36 high
+    // that moved, on one line mid-screen; its left end is the first piece's.)
     {
-        constexpr u64 kContinueTile = 0x758ed43bc321b657ull;
-        static struct { int side = 0; u64 epoch = ~0ull; float x0 = 0, y1 = 0; } cont;
-        if (g_draw_tex0_hash == kContinueTile && side) cont = {side, g_epoch, box.x0, box.y1};
-        else if (!side && cont.epoch != ~0ull && cont.epoch + 1 >= g_epoch && box.y0 >= cont.y1 - 2.0f && box.y1 <= cont.y1 + 80.0f &&
-                 box.x0 >= cont.x0 - 8.0f && box.x1 <= cont.x0 + 200.0f)
+        static struct { int side = 0; u64 epoch = ~0ull; float x0 = 0, y0 = 0, y1 = 0; } cont;
+        const float h = box.y1 - box.y0;
+        if (side && h >= 28.0f && h <= 36.0f && box.y0 >= 150.0f && box.y1 <= 300.0f) {
+            if (cont.epoch == g_epoch && cont.side == side && std::fabs(box.y0 - cont.y0) <= 2.0f) cont.x0 = std::min(cont.x0, box.x0);
+            else cont = {side, g_epoch, box.x0, box.y0, box.y1};
+        } else if (!side && cont.epoch != ~0ull && cont.epoch + 1 >= g_epoch && h >= 48.0f && h <= 80.0f && box.y0 >= cont.y1 - 2.0f &&
+                   box.y0 <= cont.y1 + 16.0f && box.x0 >= cont.x0 - 8.0f && box.x1 <= cont.x0 + 200.0f)
             side = cont.side;
     }
     // A thin slice (8 lines) right under a piece that moved this frame, within its width, goes with it: in a
@@ -2138,6 +2178,23 @@ dev::Topology topology(u32 gl_prim) {
     }
 }
 
+// The staff roll (during the ending: stage 7 at 0x27A118, as Harry's F9 capture's RAM shows): its names scroll
+// in from the right and out at the left on the band at y 352-416 (names' lines at 360-408; Harry's F9 captures).
+// In widescreen the game keeps them until they're past the wide picture's edges (hooks.cpp, staff_roll), so
+// they're drawn across the whole width, not cut at the 4:3 edges.
+u64 g_staff_band_epoch = ~0ull;  // when the staff roll's dark band (0,352-640,416) was last drawn
+bool staff_roll_draw(const DrawState& d) {
+    if (std::fabs(d.bx0) < 1.0f && std::fabs(d.bx1 - 640.0f) < 1.0f && std::fabs(d.by0 - 352.0f) < 1.0f && std::fabs(d.by1 - 416.0f) < 1.0f)
+        g_staff_band_epoch = g_epoch;
+    // (Only while the band is up and not on the 4:3 screens: the rankings after the ending, still stage 7, had
+    // their SCORE box moved -- Harry's screenshot.)
+    if (g_staff_band_epoch == ~0ull || g_epoch > g_staff_band_epoch + 1 || four3_screen()) return false;
+    // (Only the roll's own layer, w 84.08 in the captures: the ending's subtitles, w 0.10, sit on the same lines
+    // in some scenes and were spread apart letter by letter -- Harry's screenshot.)
+    return g_cur_wide < 1.0f && d.flat2d && d.surf.width == 640 && d.by0 >= 340.0f && d.by1 <= 420.0f &&
+           d.bw0 > 60.0f && d.bw0 < 110.0f && hotd3::rd<uint16_t>(0x0027A118u) == 7;
+}
+
 void setup_draw(const DrawState& d, dev::Program prog) {
     g_trace_d = &d;
     std::optional<ProfScope> ps;
@@ -2205,7 +2262,8 @@ void setup_draw(const DrawState& d, dev::Program prog) {
 
     // Stutter log: the route map's P marker and the end of its route line, each frame they move
     // (after a game over the P should glide; this tells a game-side step back from a display one).
-    if (d.flat2d && (g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull || g_draw_tex0_hash == 0x522dbf49fe609fb6ull)) {
+    static const bool trace_map = std::getenv("HOTD3_TRACE_MAP") != nullptr;  // (dev; it was always on, up to 3000 log lines)
+    if (trace_map && d.flat2d && (g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull || g_draw_tex0_hash == 0x522dbf49fe609fb6ull)) {
         static int lines = 0;
         static float last[2][2] = {{-1, -1}, {-1, -1}};
         const int k = g_draw_tex0_hash == 0x7b4e0e8bc8bd4e5bull ? 0 : 1;
@@ -2318,6 +2376,10 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         g_instructions_epoch = g_epoch;
     }
     if (g_draw_tex0_hash == 0xd3564b460c8e43b8ull) g_four3_epoch = g_epoch;  // NAME ENTRY / rankings banner
+    // (And the name entry's background picture, its top left tile, which has no words on it: the banner is each
+    // language's own word -- in German, NAMENSEINTRAG, the screen was stretched to 16:9 and the letters were off
+    // the board behind them, issue #2 and Harry's F9 capture.)
+    if (g_draw_tex0_hash == 0x55adb783259498bcull && d.bx0 <= 1.0f && d.by0 <= 1.0f && d.bx1 >= 500.0f) g_four3_epoch = g_epoch;
     // (And by its place while it streaks in -- other textures each frame of the transition, so the X waited for it to
     // settle: the word's 256-wide half, on the HUD layer, centred on the screen at the middle's height.)
     if (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 256 && d.tex[0].h <= 64 &&
@@ -2444,7 +2506,9 @@ void setup_draw(const DrawState& d, dev::Program prog) {
                          (unsigned long long)g_epoch, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.full_screen_2d, stretch, full_read, hud, fmv_zoom,
                          d.textured(), d.tex[0].w, d.tex[0].h, d.blend, screen_effect, feedback_sprites);
     }
-    if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom) || shot_effect) && !side_shot) {
+    // The staff roll: in widescreen across the whole width, not cut at the 4:3 edges (staff_roll_draw).
+    const bool staff_roll = staff_roll_draw(d);
+    if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom && !staff_roll) || shot_effect) && !side_shot) {
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
         rs.sy = 0;
@@ -2465,6 +2529,30 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // game lines up with its 2D title layer, so they take the same narrowing as that layer.
     if (u.wide_shift == 3.0f && title_logo_draw(d))
         u.wide_shift = 0.0f;
+    // HOTD3_TRACE_FLAME: the shell flames' draws (the DBR lab's boss arena: the flame showed in the 4:3 place while
+    // F9 captures had it moved -- what a normal frame does with it). Kept in memory, the last 600, and written to the
+    // log when an F9 capture starts: the frames just before it, as they were drawn without the capture.
+    if (static const bool tf = std::getenv("HOTD3_TRACE_FLAME") != nullptr;
+        tf && (g_draw_tex0_hash == 0x5cfb6144fa9b5fabull || g_draw_tex0_hash == 0x511e587842d9c755ull)) {
+        static std::deque<std::string> ring;
+        static u64 dumped = ~0ull;
+        float lo = 9, hi = -9;
+        for (float sd : g_hud_sides) lo = std::min(lo, sd), hi = std::max(hi, sd);
+        char b[512];
+        std::snprintf(b, sizeof b, "[flame] epoch %llu tex %016llx path %s box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g ls %g hud %d why %d shift %g wide %g base %d sides %zu (%g..%g) verts %zu flat %d capture %d",
+                      (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, g_trace_path, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1,
+                      d.bz0, d.bz1, g_layer_scale, int(hud), g_hud_reason, u.wide_shift, u.wide, g_hud_base, g_hud_sides.size(), lo, hi,
+                      g_draw_vertices, int(d.flat2d), int(tracing_now()));
+        if (tracing_now() && dumped != g_epoch) {
+            dumped = g_epoch;
+            std::fprintf(stderr, "[flame] F9 capture at epoch %llu: the last %zu flame draws before it\n", (unsigned long long)g_epoch, ring.size());
+            for (const std::string& l : ring) std::fprintf(stderr, "%s\n", l.c_str());
+            ring.clear();
+        }
+        ring.push_back(b);
+        if (ring.size() > 600) ring.pop_front();
+        if (tracing_now()) std::fprintf(stderr, "%s\n", b);
+    }
     u.hud_base = g_hud_base;
     if (hud) {
         const size_t hb = std::max<size_t>(g_hud_sides.size(), 1) * sizeof(float);
@@ -2754,15 +2842,17 @@ bool hidden_bar(const DrawState& d) {
 
 // Subtitles off (HOTD3_SUBTITLES=0): the cutscenes' subtitle lines and their dark shadow box aren't drawn.
 // The lines are text-layer draws in the band above the bottom HUD (y about 360-412; the ending's sit higher,
-// 310-342, above the credits: an F9 capture of the ending), the box is the w 0.5
+// 296-342, above the credits: an F9 capture of the ending), the box is the w 0.5
 // layer; both only while a cutscene is up (letterbox bars or a movie this frame or the last two).
 bool hidden_subtitle(const DrawState& d) {
     static const bool off = [] { const char* e = std::getenv("HOTD3_SUBTITLES"); return e && (!std::strcmp(e, "0") || !std::strcmp(e, "off")); }();
     if (!off || !d.flat2d || d.surf.width != 640 || d.surf.height != 480 || g_cutscene_epoch == ~0ull || g_epoch > g_cutscene_epoch + 2) return false;
-    if (std::fabs(d.bw0 - 0.5f) < 1e-5f && d.by0 >= 300.0f) return true;  // the shadow box
+    // (From y 285: the ending's song lines start at about 296 -- the tops of their letters still showed at 300, the
+    // rest hidden; F9 captures of the ending.)
+    if (std::fabs(d.bw0 - 0.5f) < 1e-5f && d.by0 >= 285.0f) return true;  // the shadow box
     // (Under 421: PRESS START / INSERT COIN, on the 0.1001 layer, sit just below at y 412-432. At 418 the letters with
     // tails -- p, y, g: one 32-line piece, 386 to just past 418 -- still showed alone; an F9 capture.)
-    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 300.0f && d.by1 <= 421.0f &&
+    return (hotd3_text_layer_w(d.bw0) || std::fabs(d.bw0 - 0.1001f) < 0.0008f) && d.by0 >= 285.0f && d.by1 <= 421.0f &&
            d.bx0 >= 24.0f && d.bx1 <= 616.0f;
 }
 
@@ -3572,15 +3662,20 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
 // Contrast Level "Adjusted" (HOTD3_CONTRAST=1): the finished picture, HUD included, through a curve
 // like the arcade's CRT showed it -- darker blacks and a steeper low end, the whites barely brighter.
 // Points (0-255, in -> out) measured from a reference pair; straight lines between them.
-bool contrast_on() {
+// "Adjusted - Darker" (HOTD3_CONTRAST=2): the same curve's change from the original doubled (Harry: the black
+// level adjusted by 50% instead of 25%). "Adjusted - Darkest" (3): Darker's curve with a raised black point -- the
+// darkest 12 of 255 go to black and the rest is stretched back to full range, so dark areas look blacker.
+int contrast_level() {
     const char* e = std::getenv("HOTD3_CONTRAST");
-    return e && *e == '1';
+    return e && *e >= '1' && *e <= '3' ? *e - '0' : 0;
 }
+bool contrast_on() { return contrast_level() != 0; }
 dev::Tex g_contrast_tmp;
 int g_contrast_w = 0, g_contrast_h = 0;
 void apply_contrast(dev::Tex pic, int w, int h) {
     static dev::Program prog;
-    if (!prog)
+    if (!prog) {
+        const std::string strength = contrast_level() >= 2 ? "2.0" : "1.0", black = contrast_level() == 3 ? "12.0" : "0.0";
         prog = g_dev->program(
             "#version 450\n"
             "void main() {\n"
@@ -3595,13 +3690,16 @@ void apply_contrast(dev::Tex pic, int w, int h) {
             "float curve(float v) {\n"
             "    float x = clamp(v, 0.0, 1.0) * 255.0;\n"
             "    for (int i = 1; i < 10; ++i)\n"
-            "        if (x <= X[i]) return mix(Y[i - 1], Y[i], (x - X[i - 1]) / (X[i] - X[i - 1])) / 255.0;\n"
+            "        if (x <= X[i]) { float y = mix(Y[i - 1], Y[i], (x - X[i - 1]) / (X[i] - X[i - 1]));\n"
+            "                         y = clamp(x + (y - x) * " + strength + ", 0.0, 255.0);\n"
+            "                         return clamp((y - " + black + ") / (255.0 - " + black + "), 0.0, 1.0); }\n"
             "    return 1.0;\n"
             "}\n"
             "void main() {\n"
             "    vec4 c = texelFetch(pic, ivec2(gl_FragCoord.xy), 0);\n"
             "    oColor = vec4(curve(c.r), curve(c.g), curve(c.b), c.a);\n"
             "}\n");
+    }
     if (!prog) return;
     if (!g_contrast_tmp || g_contrast_w != w || g_contrast_h != h) {
         if (g_contrast_tmp) g_dev->destroy_texture(g_contrast_tmp);

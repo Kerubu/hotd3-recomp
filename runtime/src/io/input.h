@@ -9,7 +9,9 @@
 //             "none"
 //   pad:      which gamepad belongs to the player: "1", "2", ... (connection order)
 //   bindings: comma-separated inputs per action (trigger, reload, pedal, change, start, coin):
-//             "key:NAME"   keyboard key (SDL key name, e.g. "Space", "1")
+//             "sc:NAME"    keyboard key by its place (SDL scancode name, e.g. "Space", "5"; "sc:#N" for
+//                          scancode N, used for keys whose name has a comma): works on any layout
+//             "key:NAME"   keyboard key that types NAME on this layout (older settings, defaults)
 //             "mouse:BTN"  the player's mouse / lightgun button: left, right, middle, x1, x2
 //             "joy:N"      button N of the aim device's own joystick (a lightgun such as the AimTrak is
 //                          a mouse and a joystick: paired with its mouse by USB ids)
@@ -39,6 +41,15 @@ void update();
 bool is_pause_event(const SDL_Event& e);
 // Forget held keys and buttons (events missed while the pause menu had them).
 void release_held();
+// Swaps the two players' controls (aim device, gamepad, buttons), in the settings and at once in play.
+void swap_players();
+// Controller feedback for player p's gamepad (any thread; done on the next update): a shot (a short click of
+// vibration) and/or a hit (a heavy one). Setting "pad_rumble".
+void feedback(int p, bool shot, bool hit);
+// The shells in each player's gun (-1: not playing): an empty gun's DualSense trigger is weak.
+void set_shells(int p, int shells);
+// DualSense adaptive triggers back to normal (before the program exits).
+void reset_feedback();
 
 // Player p's aim (game pixels) and whether they have a working aim device (crosshair).
 // The longest gap between input updates (window loop) since the last call, for the log.

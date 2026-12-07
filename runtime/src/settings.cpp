@@ -1,6 +1,7 @@
 #include "platform.h"
 #include "settings.h"
 #include "game.h"
+#include "io/baseboard.h"
 
 #include <SDL3/SDL.h>
 
@@ -72,8 +73,9 @@ const std::vector<Option> kOptions = {
      {{"off", "Off"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"ultra", "Ultra"}}, "off"},
     {"contrast", "HOTD3_CONTRAST", "Graphics", "Contrast Level",
      "Original: the picture as the game draws it. Adjusted: darker blacks and a steeper low end, closer to how "
-     "the arcade's CRT screen showed it. Applies to the whole screen, HUD included.",
-     {{"0", "Original"}, {"1", "Adjusted"}}, "0"},
+     "the arcade's CRT screen showed it. Adjusted - Darker: the same, twice as strong. Adjusted - Darkest: as Darker, "
+     "with a deeper black level, so dark areas look blacker. Applies to the whole screen, HUD included.",
+     {{"0", "Original"}, {"1", "Adjusted"}, {"2", "Adjusted - Darker"}, {"3", "Adjusted - Darkest"}}, "0"},
     // Debug page (only with --debug-mode). Launcher-only values: main.cpp turns them into the run's own
     // environment, for that run only (the saved settings stay as they are).
     {"debug_stage_select", nullptr, "Debug", "Stage Selection",
@@ -85,8 +87,20 @@ const std::vector<Option> kOptions = {
      "The chapter the game starts at. Chapters 1 to 4 each start on one fixed route (the route choice is skipped); "
      "Chapter 5 is the final chapter.",
      {{"0", "Prologue (Chapter 0)"}, {"1", "Chapter 1"}, {"2", "Chapter 2"}, {"3", "Chapter 3"}, {"4", "Chapter 4"},
-      {"5", "Chapter 5 (final chapter)"}},
+      {"5", "Chapter 5 (final chapter)"}, {"6", "Ending only"}},
      "5"},
+    {"debug_reversed", nullptr, "Debug", "Reversed Stage",
+     "Chapters 2 to 4 only. Plays the chapter's stage in reverse, as the game does depending on the route you "
+     "took before it.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_ending", nullptr, "Debug", "Ending",
+     "Which ending plays when the final chapter is cleared (or with Chapter: Ending only). Ending 3 is the one with "
+     "Lisa's car.",
+     {{"2", "Ending 1 (Normal)"}, {"3", "Ending 2 (Bad)"}, {"4", "Ending 3 (Zombie)"}, {"5", "Ending 4 (Thornheart)"}}, "2"},
+    {"debug_stage_return", nullptr, "Debug", "When the chapter ends",
+     "Back to launcher: the run ends at the chapter's results. Keep playing: the game carries on (on to the "
+     "ending after the final chapter) until you quit.",
+     {{"on", "Back to launcher"}, {"off", "Keep playing"}}, "on"},
     {"debug_start_as", nullptr, "Debug", "Start as",
      "Whose START button is pressed: Player 1, Player 2, or both.",
      {{"1", "P1"}, {"2", "P2"}, {"3", "P1 & P2"}}, "1"},
@@ -100,6 +114,10 @@ const std::vector<Option> kOptions = {
      {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_gun_readout", nullptr, "Debug", "Gun position readout",
      "Each gun's position (window and game screen), trigger, reload and start state, in the top left corner.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_outputs", nullptr, "Debug", "Outputs readout",
+     "The recoil / lamp outputs sent to MAMEHooker, QMamehook and the like, live in the top left corner: each one's "
+     "value, a * for half a second when it changes, and how many times recoil and damage have fired.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_model_trace", nullptr, "Debug", "Lift/model trace",
      "Writes which models the game's objects ask for into hotd3.log (for the final chapter's missing lift).",
@@ -126,24 +144,23 @@ const std::vector<Option> kOptions = {
      {{"640x480", "640x480"}, {"960x720", "960x720"}, {"1280x960", "1280x960"}, {"1280x720", "1280x720"},
       {"1600x900", "1600x900"}, {"1920x1080", "1920x1080"}, {"2560x1440", "2560x1440"}, {"3840x2160", "3840x2160"}},
      "640x480"},
+    {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
+     "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
-    {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
-     "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
-     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
-    {"test_menu_cursor", "HOTD3_TEST_MENU_CURSOR", "Display", "Mouse cursor in the Test Menu",
-     "Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up "
-     "the guns. Always shown while \"Mouse cursor\" above is on.",
-     {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"crosshair_style", "HOTD3_CROSSHAIR_STYLE", "Display", "Crosshair look",
-     "Gun marks: the game's own (as in its Test Menu and the home versions), taken from your game files the "
-     "first time. A custom image below replaces them.",
+     "Gun marks: the game's own (as in its Test Menu and the home versions), read from your game files. "
+     "A custom image below replaces them.",
      {{"gunmark", "Gun marks"}}, "gunmark"},  // (one choice: not shown; the plain cross was removed -- HOTD3_CROSSHAIR_STYLE=simple for testing)
+    {"gunmark_style", "HOTD3_GUNMARK_STYLE", "Display", "Gun mark",
+     "Which of the game's four gun marks to use (the Test Menu's GUN MARK choices). Each has its own reload "
+     "mark with an X. A custom crosshair image below replaces it.",
+     {{"a", "Wheel"}, {"b", "Star"}, {"c", "Ring (default)"}, {"d", "Brackets"}}, "c"},
     {"crosshair_reload", "HOTD3_CROSSHAIR_RELOAD", "Display", "Reload mark",
-     "With the game's gun marks: while you reload, the mark shows an X across its ring in "
-     "place of the centre dot (as in the home versions), until you can shoot again. A picture of it "
-     "(white, tinted per player) can be put in work/hdd/crosshair_reload.png.",
+     "With the game's gun marks: while you reload, the mark shows an X in place of the centre dot "
+     "(the game's own reload mark, as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
@@ -161,6 +178,13 @@ const std::vector<Option> kOptions = {
     // Custom crosshair images (file paths; empty: the built-in crosshair). Edited by their own launcher rows.
     {"crosshair_image_p1", "HOTD3_CROSSHAIR_IMAGE_P1", "Display", "", "", {}, ""},
     {"crosshair_image_p2", "HOTD3_CROSSHAIR_IMAGE_P2", "Display", "", "", {}, ""},
+    {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
+     "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
+     {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
+    {"test_menu_cursor", "HOTD3_TEST_MENU_CURSOR", "Display", "Mouse cursor in the Test Menu",
+     "Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up "
+     "the guns. Always shown while \"Mouse cursor\" above is on.",
+     {{"off", "Hidden"}, {"on", "Shown"}}, "on"},
     {"sinden_border", "HOTD3_SINDEN_BORDER", "Display", "Sinden lightgun border",
      "A white border at the screen's edges for Sinden lightguns (their camera finds the screen by it), "
      "as thick as this share of the screen height: thicker tracks more reliably, thinner hides less "
@@ -171,8 +195,12 @@ const std::vector<Option> kOptions = {
      "The \"MAIN BD ID / MEDIA BD ID\" lines the arcade board prints under the SEGA and WOW logos at start-up "
      "and in the attract loop.",
      {{"off", "Shown (as the arcade)"}, {"on", "Hidden"}}, "off"},
-    {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
-     "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
+    // (Text fields under "Board ID text" in the launcher while it's shown; empty: the board's own line.)
+    {"board_id_line1", "HOTD3_BOARD_ID_LINE1", "Display", "", "", {}, ""},
+    {"board_id_line2", "HOTD3_BOARD_ID_LINE2", "Display", "", "", {}, ""},
+    {"recomp_credits", "HOTD3_RECOMP_CREDITS", "Display", "Recompilation credits",
+     "The recompilation team's names after the copyright line at the end of the staff roll, in the credits' own "
+     "lettering (made from your game files).\nWe won't judge you for turning this off...",
      {{"1", "On"}, {"0", "Off"}}, "1"},
     {"audio", "HOTD3_AUDIO", "Audio", "Sound", "", {{"1", "On"}, {"0", "Off"}}, "1"},
     {"volume", "HOTD3_VOLUME", "Audio", "Master volume", "Loudness of everything: music and sound together.",
@@ -205,6 +233,23 @@ const std::vector<Option> kOptions = {
      "computer's region: USA for the USA and Canada, Japan for Japan, Export anywhere else. \"From the board "
      "dump\" keeps the base board EEPROM's setting. Japan shows the Japan-only warning at start-up.",
      {{"system", "From your system"}, {"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "system"},
+    {"language", "HOTD3_LANGUAGE", "Game", "Game language",
+     "The game's language (the test menu's GAME ASSIGNMENTS > LANGUAGE), for the Export region. Japan always "
+     "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
+      {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
+    {"japan_warning", "HOTD3_JAPAN_WARNING", "Game", "Japan warning screen",
+     "The Japan region's copyright warning at start-up (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", for 10 "
+     "seconds). Skip goes straight on to the SEGA logo. Always skipped in netplay.",
+     {{"1", "Show"}, {"0", "Skip"}}, "1"},
+    {"rating_screen", "HOTD3_RATING_SCREEN", "Game", "USA age rating screen",
+     "The USA region's AAMA/AMOA parental advisory screen at start-up (about 5 seconds). Skip goes straight on to "
+     "the SEGA logo. Always skipped in netplay.",
+     {{"1", "Show"}, {"0", "Skip"}}, "1"},
+    {"uncensored", "HOTD3_UNCENSORED", "Game", "Uncensored dialogue",
+     "Restores the cutscene lines the arcade version toned down, as in the home versions. For example, Lisa's "
+     "line about her car. Made from your own game files.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
@@ -240,6 +285,13 @@ const std::vector<Option> kOptions = {
     {"pad_sensitivity", nullptr, "Controls", "Gamepad aim speed",
      "How fast a gamepad stick moves the crosshair.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}}, "1"},
+    {"pad_rumble", nullptr, "Controls", "Gamepad vibration",
+     "A short click of vibration when your shotgun fires, and a heavy one when you take a hit.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"ds_triggers", nullptr, "Controls", "DualSense adaptive triggers",
+     "The DualSense's triggers take the feel of what they're bound to: a gun trigger's break for Trigger (while "
+     "your crosshair is up), a shotgun pump's resistance for Reload.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
     {"outputs", "HOTD3_OUTPUTS", "Controls", "Recoil / lamp outputs",
      "Sends the game's outputs the way MAME does, for MAMEHooker, QMamehook and similar tools (gun "
      "recoil, rumble, lamps): P1/P2_CtmRecoil at each shot, _Ammo, _Clip, _Life, _Damaged when hit, "
@@ -264,6 +316,7 @@ const std::vector<Option> kOptions = {
     {"p2_coin", nullptr, "Controls", "", "", {}, "pad:back"},
     {"test", nullptr, "Controls", "", "", {}, "key:F2"},
     {"service", nullptr, "Controls", "", "", {}, "key:F1"},
+    {"service2", nullptr, "Controls", "", "", {}, "key:F3"},  // player 2's SERVICE (individual coin chutes)
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
     {"install_dir", nullptr, "Files", "", "", {}, ""},
@@ -277,6 +330,8 @@ const std::vector<Option> kOptions = {
     {"netplay_lobby", nullptr, "Netplay", "", "", {}, ""},        // the host's other lobby settings
     {"skip_launcher", nullptr, "Launcher", "Show this launcher",
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
+    {"launcher_fullscreen", nullptr, "Launcher", "Launcher window",
+     "Show this launcher in a window or on the whole screen. F11 switches between them.", {{"0", "Window"}, {"1", "Fullscreen"}}, "0"},
 };
 
 std::string trim(const std::string& s) {
@@ -297,9 +352,33 @@ bool hidden(const Option& o) { return !std::strcmp(o.key, "sfx_3d_level"); }
 bool shown(const Option& o) {
     if (hidden(o)) return false;
     if (!std::strcmp(o.key, "coin_rate")) return get("free_play") == "off";
+    // Game language: the Export region's only (Japan plays in Japanese, the USA in English) -- Harry.
+    if (!std::strcmp(o.key, "language")) {
+        std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();  // (once: the launcher asks every frame)
+        if (r == "system") r = sys;
+        return r != "japan" && r != "usa";
+    }
+    // The Japan warning: only shown in the Japan region (or a board dump's, which may be Japan's).
+    if (!std::strcmp(o.key, "rating_screen")) {
+        const std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();
+        return r == "usa" || r == "auto" || (r == "system" && sys == "usa");
+    }
+    if (!std::strcmp(o.key, "japan_warning")) {
+        const std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();
+        return r == "japan" || r == "auto" || (r == "system" && sys == "japan");
+    }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
-        if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as")) return get("debug_stage_select") == "on";
+        if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as") || !std::strcmp(o.key, "debug_ending") ||
+            !std::strcmp(o.key, "debug_stage_return"))
+            return get("debug_stage_select") == "on";
+        if (!std::strcmp(o.key, "debug_reversed")) {
+            const std::string st = get("debug_stage");
+            return get("debug_stage_select") == "on" && (st == "2" || st == "3" || st == "4");
+        }
     }
     return true;
 }
@@ -425,16 +504,35 @@ bool g_applied = false;
 bool overridden(const char* key) {
     const Option* o = find(key);
     if (!o || !o->env) return false;
-    return g_applied ? g_external.count(key) != 0 : std::getenv(o->env) != nullptr;
+    const char* v = std::getenv(o->env);
+    return g_applied ? g_external.count(key) != 0 : v && *v;  // (empty: as good as unset)
 }
 
+// HOTD3_SETTINGS_ENV: the variables this program set from the settings, passed on when the game restarts itself
+// (a reboot from the Test Menu, say). Without it the restarted game took them all for the player's own, so
+// "Exit to launcher" showed every setting greyed out as set by the environment (Harry).
 void apply() {
-    if (!g_applied)
+    if (!g_applied) {
+        std::set<std::string> ours;
+        if (const char* l = std::getenv("HOTD3_SETTINGS_ENV")) {
+            std::string all = l, cur;
+            for (char ch : all + ",") {
+                if (ch == ',') { if (!cur.empty()) ours.insert(cur); cur.clear(); }
+                else cur += ch;
+            }
+        }
         for (const auto& o : kOptions)
-            if (o.env && std::getenv(o.env)) g_external.insert(o.key);
+            if (const char* v = o.env ? std::getenv(o.env) : nullptr; v && *v && !ours.count(o.env)) g_external.insert(o.key);
+    }
     g_applied = true;
+    std::string ours;
     for (const auto& o : kOptions)
-        if (o.env && !overridden(o.key)) platform::set_env(o.env, get(o.key).c_str());
+        if (o.env && !overridden(o.key)) {
+            platform::set_env(o.env, get(o.key).c_str());
+            if (!ours.empty()) ours += ',';
+            ours += o.env;
+        }
+    platform::set_env("HOTD3_SETTINGS_ENV", ours.c_str());
     // Shader cache off: ask the drivers not to keep one either (read when the GPU device is
     // created). Values the user set themselves are left alone.
     if (const char* sc = std::getenv("HOTD3_SHADER_CACHE"); sc && !std::strcmp(sc, "0"))
@@ -452,6 +550,7 @@ void apply() {
 void forget_applied_env() {
     for (const auto& o : kOptions)
         if (o.env && !g_external.count(o.key)) platform::unset_env(o.env);
+    platform::unset_env("HOTD3_SETTINGS_ENV");
 }
 
 }  // namespace hotd3::settings

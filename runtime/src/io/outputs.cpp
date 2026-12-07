@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <SDL3/SDL_timer.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -38,6 +39,8 @@ constexpr int kFirstItemId = 12345;     // Windows: item ids as MAME numbers the
 std::mutex g_mu;  // everything below
 bool g_on = false;
 int g_value[kCount] = {};
+uint64_t g_changed_ms[kCount] = {};
+unsigned g_rises[kCount] = {};
 int g_paused = 0;
 std::atomic<bool> g_quit{false};
 
@@ -291,7 +294,9 @@ void set(Id id, int value) {
     if (id < 0 || id >= kCount) return;
     std::lock_guard<std::mutex> lk(g_mu);
     if (g_value[id] == value) return;
+    if (!g_value[id] && value) ++g_rises[id];
     g_value[id] = value;
+    g_changed_ms[id] = SDL_GetTicks();
     if (!g_on) return;
     send_all(line(id, value));
 #ifdef _WIN32
@@ -319,6 +324,24 @@ void jvs_general(const uint8_t* data, size_t n) {
     set(Lamp3, (b >> 3) & 1);
     set(Lamp5, (b >> 5) & 1);
     set(Lamp6, (b >> 6) & 1);
+}
+
+const char* name(Id id) { return id >= 0 && id < kCount ? kNames[id] : ""; }
+int value(Id id) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    return id >= 0 && id < kCount ? g_value[id] : 0;
+}
+uint64_t changed_ms(Id id) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    return id >= 0 && id < kCount ? g_changed_ms[id] : 0;
+}
+unsigned rises(Id id) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    return id >= 0 && id < kCount ? g_rises[id] : 0;
+}
+bool paused() {
+    std::lock_guard<std::mutex> lk(g_mu);
+    return g_paused > 0;
 }
 
 }  // namespace hotd3::io::outputs

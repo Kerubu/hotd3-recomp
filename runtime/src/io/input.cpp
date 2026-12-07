@@ -30,6 +30,8 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #endif
 
 #include "gpu/nv2a.h"
+#include "gpu/crosshair_image.h"
+#include "pause.h"
 #include "io/jvs.h"
 #include "settings.h"
 #include "netplay.h"
@@ -126,7 +128,10 @@ std::vector<EvDev> scan_evdev(bool* access_ok) {
         if (n > 1) dv.name += " #" + std::to_string(n);
         out.push_back(dv);
     }
-    if (access_ok) *access_ok = any_ok || !any_denied;
+    // Any device that can't be opened may be the gun: say so (issue #7: on CachyOS the RS3 Reaper wasn't listed and
+    // no warning showed, as the devices logind opens to the user -- gamepads -- could be read).
+    (void)any_ok;
+    if (access_ok) *access_ok = !any_denied;
     return out;
 }
 
@@ -389,6 +394,12 @@ RawState* win_state_for(HANDLE h) {
 void win_mouse(HANDLE h, const RAWMOUSE& m) {
     RawState* st = win_state_for(h);
     if (!st) return;
+    {  // (for bug reports: how the device reports its place)
+        static std::atomic<bool> said{false};
+        if ((m.lLastX || m.lLastY) && !said.exchange(true))
+            std::fprintf(stderr, "[input] %s reports %s positions (flags 0x%x)\n", st->name.c_str(),
+                         (m.usFlags & MOUSE_MOVE_ABSOLUTE) ? "absolute" : "relative", unsigned(m.usFlags));
+    }
     if (m.usFlags & MOUSE_MOVE_ABSOLUTE) {  // lightguns, tablets: a place on the screen
         const bool virt = m.usFlags & MOUSE_VIRTUAL_DESKTOP;
         const int ox = virt ? GetSystemMetrics(SM_XVIRTUALSCREEN) : 0, oy = virt ? GetSystemMetrics(SM_YVIRTUALSCREEN) : 0;
@@ -642,7 +653,7 @@ bool raw_ids(const std::string& name, unsigned& vid, unsigned& pid) {
 // ---------------------------------------------------------------- bindings
 struct Input {
     enum Kind { kKey, kMouse, kPad, kJoy } kind;
-    int code;  // SDL keycode, mouse button bit, SDL gamepad button (or 100/101 = left/right trigger), joystick button
+    int code;  // SDL scancode (the key's place, whatever the layout), mouse button bit, SDL gamepad button (or 100/101 = left/right trigger), joystick button
 };
 struct Player {
     std::string aim = "none";
@@ -658,19 +669,24 @@ struct Player {
 Player g_p[2];
 std::vector<SDL_Gamepad*> g_pads;  // connection order
 std::vector<SDL_Joystick*> g_joys;  // joysticks that aren't gamepads (lightguns' buttons: AimTrak, ...)
-std::vector<SDL_Keycode> g_keys_down;
-std::vector<Input> g_test_bind, g_service_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
+std::vector<SDL_Scancode> g_keys_down;  // by place on the keyboard (AZERTY etc.: issue #4)
+std::vector<Input> g_test_bind, g_service_bind, g_service2_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
 std::vector<Input> g_pause_bind;                 // the pause menu (keys; any gamepad)
 Uint64 g_last_tick = 0;
 Uint64 g_loop_gap_max_ns = 0;  // longest time between update() calls since the last report
 
-bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; }
+bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
 // The system mouse drives the players aiming with it; when none does, it also moves (and its
 // buttons fire for) the first player aiming with a gamepad, so mouse and stick both work.
 bool takes_system_mouse(int i) {
     if (g_p[i].aim == "mouse") return true;
-    if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !pad_aim(g_p[i])) return false;
-    return i == 0 || !pad_aim(g_p[0]);
+    // (Not a stick that aims absolutely: it sets the place every update, so the mouse couldn't move it.)
+    const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; };
+    if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !rel(g_p[i])) return false;
+    // (Not while the other player aims with a separate mouse or gun: on Windows it moves the system cursor too, so
+    // its aim and clicks went to this player as well -- issue #7.)
+    if (g_p[1 - i].raw) return false;
+    return i == 0 || !rel(g_p[0]);
 }
 
 // Buttons of a player's aim device. Mice: left, right, middle, x1, x2. Wiimotes: B = left,
@@ -687,6 +703,24 @@ int pad_code(const std::string& n) {
     const SDL_GamepadButton b = SDL_GetGamepadButtonFromString(n.c_str());
     return b == SDL_GAMEPAD_BUTTON_INVALID ? -1 : int(b);
 }
+// A key binding -> the key's place on the keyboard. Keys are matched by place (scancode), not by the
+// character they type, so bindings work on any layout (on AZERTY the "5" key types "(": issue #4).
+// "sc:NAME" / "sc:#N": a place, as the launcher saves it (#N for keys whose name has a comma or colon).
+// "key:NAME" (older settings, defaults): the key that types NAME on this layout, shifted or not.
+SDL_Scancode key_scancode(const std::string& kind, const std::string& name) {
+    if (kind == "sc") {
+        if (name.size() > 1 && name[0] == '#') {
+            const int n = std::atoi(name.c_str() + 1);
+            return n > 0 && n < SDL_SCANCODE_COUNT ? SDL_Scancode(n) : SDL_SCANCODE_UNKNOWN;
+        }
+        return SDL_GetScancodeFromName(name.c_str());
+    }
+    const SDL_Keycode k = SDL_GetKeyFromName(name.c_str());
+    SDL_Scancode sc = k != SDLK_UNKNOWN ? SDL_GetScancodeFromKey(k, nullptr) : SDL_SCANCODE_UNKNOWN;
+    if (sc == SDL_SCANCODE_UNKNOWN) sc = SDL_GetScancodeFromName(name.c_str());
+    return sc;
+}
+
 std::vector<Input> parse(const std::string& s) {
     std::vector<Input> out;
     size_t i = 0;
@@ -698,9 +732,9 @@ std::vector<Input> parse(const std::string& s) {
         const size_t c = tok.find(':');
         if (c == std::string::npos) continue;
         const std::string kind = tok.substr(0, c), name = tok.substr(c + 1);
-        if (kind == "key") {
-            const SDL_Keycode k = SDL_GetKeyFromName(name.c_str());
-            if (k != SDLK_UNKNOWN) out.push_back({Input::kKey, int(k)});
+        if (kind == "key" || kind == "sc") {
+            const SDL_Scancode sc = key_scancode(kind, name);
+            if (sc != SDL_SCANCODE_UNKNOWN) out.push_back({Input::kKey, int(sc)});
         } else if (kind == "mouse") {
             if (const int b = mouse_bit(name); b >= 0) out.push_back({Input::kMouse, b});
         } else if (kind == "pad") {
@@ -712,13 +746,132 @@ std::vector<Input> parse(const std::string& s) {
     return out;
 }
 
+SDL_Gamepad* player_pad(const Player& p);
+
+// ---- Controller feedback: vibration on shots and hits, DualSense adaptive triggers (Harry).
+std::atomic<int> g_fb_shot[2] = {}, g_fb_hit[2] = {};
+std::atomic<int> g_shells[2] = {-1, -1};  // each player's shells (hooks: set_shells), -1 not playing
+// DualSense output report (SDL_SendGamepadEffect), as in SDL's testcontroller: the trigger effects at 10 and 21.
+struct Ds5Effects {
+    Uint8 enable1, enable2, rumble_right, rumble_left, headphone_vol, speaker_vol, mic_vol, audio_enable, mic_light,
+        audio_mute;
+    Uint8 right_trigger[11], left_trigger[11];
+    Uint8 unknown1[6], led_flags, unknown2[2], led_anim, led_brightness, pad_lights, led_r, led_g, led_b;
+};
+// Effects (the controller's own modes): 0x05 off; 0x21 resistance per tenth of the pull, strength 1-8 each (0: free).
+void zone_feedback(const int (&strength)[10], Uint8* out) {
+    uint32_t force = 0, active = 0;
+    for (int i = 0; i < 10; ++i)
+        if (strength[i] > 0) {
+            force |= uint32_t((strength[i] - 1) & 7) << (3 * i);
+            active |= 1u << i;
+        }
+    out[0] = 0x21;
+    out[1] = Uint8(active), out[2] = Uint8(active >> 8);
+    out[3] = Uint8(force), out[4] = Uint8(force >> 8), out[5] = Uint8(force >> 16), out[6] = Uint8(force >> 24);
+}
+// The game takes a trigger as pressed past 49% of its pull (held(): axis > 16000 of 32767; the effects' positions
+// are 0-255 of the pull). Gun trigger (Harry's spec): stiff for the last 10% before that point, free past it -- it
+// breaks away as the shot registers -- and stiff again only once the trigger is let back up to 80% of the pull.
+// (Resistance in a section of the pull, 0x02: from, to, force; it gives way past the end.) Pump: an even, light
+// resistance (0x21, strength 1-8 per tenth).
+constexpr int kTriggerPress = 125;                  // 49% of 255
+// (The stiff part ends 3% before the press point: ending at it, the game fired while the trigger was still stiff --
+// Harry. Pressing through the stiff part takes it as fired at once.)
+constexpr int kBiteEnd = kTriggerPress - 8;         // 3% before
+constexpr int kBiteFrom = kBiteEnd - 26;            // 10% before that
+// Re-armed on the way back up: at 80% of the pull (Harry; it was 6%, then 15%, past the press point) once pulled
+// deeper than that, else when let back up above the stiff part.
+constexpr int kRearmDeep = 204;                     // 80% of 255
+void trigger_effect(const std::string& kind, bool fired, Uint8* out) {
+    std::memset(out, 0, 11);
+    if (kind == "fire" && !fired) out[0] = 0x02, out[1] = Uint8(kBiteFrom), out[2] = Uint8(kBiteEnd), out[3] = 0xFF;
+    // (No shells left: no break at all, a free pull -- Harry.)
+    else if (kind == "pump") zone_feedback({0, 1, 1, 1, 1, 1, 1, 1, 1, 1}, out);  // (the lightest: Harry, "a bit weaker")
+    else out[0] = 0x05;  // (off, or a gun trigger just fired: free until let back up)
+}
+struct PadTriggers {
+    SDL_JoystickID id;
+    bool fired[2];  // right, left: pulled past the press point, not yet let back up to re-arm
+    bool deep[2];   // and since then pulled past the re-arm point
+    int sent;       // the fired bits last sent (-1: none yet)
+};
+std::vector<PadTriggers> g_trigger_state;
+void set_triggers(SDL_Gamepad* g, const std::string& right, const std::string& left, bool right_fired = false,
+                  bool left_fired = false) {
+    Ds5Effects e{};
+    e.enable1 = 0x04 | 0x08;  // right and left trigger effects
+    trigger_effect(right, right_fired, e.right_trigger);
+    trigger_effect(left, left_fired, e.left_trigger);
+    SDL_SendGamepadEffect(g, &e, sizeof e);
+}
+// Setting "ds_triggers": each trigger's feel follows what it's bound to for the pad's player -- the gun trigger's
+// break for Trigger, the pump's resistance for Reload, none otherwise (Harry). Input code 101 = R2, 100 = L2.
+std::string trigger_kind(int owner, int code) {
+    if (owner < 0) return "off";
+    for (int a = 0; a < 2; ++a)
+        for (const Input& in : g_p[owner].bind[a])
+            if (in.kind == Input::kPad && in.code == code) return a == 0 ? "fire" : "pump";
+    return "off";
+}
+// Each update: a DualSense's gun triggers follow their pull (break away at the press, re-arm when let back up).
+void update_triggers(const bool (&shot)[2]) {
+    static const bool on = settings::get("ds_triggers") != "off";
+    if (!on) return;
+    for (SDL_Gamepad* g : g_pads) {
+        if (SDL_GetGamepadType(g) != SDL_GAMEPAD_TYPE_PS5) continue;
+        const SDL_JoystickID id = SDL_GetGamepadID(g);
+        auto it = std::find_if(g_trigger_state.begin(), g_trigger_state.end(), [&](const PadTriggers& t) { return t.id == id; });
+        if (it == g_trigger_state.end()) {
+            g_trigger_state.push_back({id, {false, false}, {false, false}, -1});
+            it = g_trigger_state.end() - 1;
+        }
+        // Only while the player this pad belongs to has a crosshair on screen without the X mark (Harry): normal
+        // triggers in menus, cutscenes, the attract demo, while reloading and during RESCUE!.
+        int owner = -1;
+        for (int i = 0; i < 2; ++i)
+            if (player_pad(g_p[i]) == g) owner = i;
+        const bool live = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner) && !gpu::crosshair::reload_shown(owner);
+        const std::string kind[2] = {trigger_kind(owner, 101), trigger_kind(owner, 100)};
+        const bool fire[2] = {kind[0] == "fire", kind[1] == "fire"};
+        const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_LEFT_TRIGGER};
+        for (int t = 0; t < 2; ++t) {
+            const int pos = std::clamp(int(SDL_GetGamepadAxis(g, ax[t])) * 255 / 32767, 0, 255);
+            if (!fire[t]) {
+                it->fired[t] = false;
+            } else if (!it->fired[t]) {
+                // (Fired: pulled through the stiff part, or the game took a shot from this player -- whichever is first.)
+                if (pos > kBiteEnd || (owner >= 0 && shot[owner] && pos > kBiteFrom)) it->fired[t] = true, it->deep[t] = false;
+            } else {
+                if (pos > kRearmDeep) it->deep[t] = true;
+                if ((it->deep[t] && pos < kRearmDeep) || pos < kBiteFrom) it->fired[t] = false;
+            }
+        }
+        // (The gun trigger only while live; the pump whenever the player can play -- crosshair up, the X mark too, so
+        // it stays on while reloading -- Harry: "always on when you are able to shoot in game".)
+        const bool playing = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner);
+        const bool off[2] = {fire[0] ? !live : !playing, fire[1] ? !live : !playing};
+        const bool empty = owner >= 0 && g_shells[owner].load(std::memory_order_relaxed) == 0;
+        std::string eff[2] = {off[0] ? "off" : kind[0], off[1] ? "off" : kind[1]};
+        for (auto& e : eff)
+            if (e == "fire" && empty) e = "empty";
+        const int bits = (int(it->fired[0]) | int(it->fired[1]) << 1 | int(live) << 2) ^
+                         (int(eff[0] == "fire") << 3 | int(eff[0] == "pump") << 4 | int(eff[1] == "fire") << 5 | int(eff[1] == "pump") << 6 |
+                          int(eff[0] == "empty") << 7 | int(eff[1] == "empty") << 8);
+        if (bits != it->sent) {
+            it->sent = bits;
+            set_triggers(g, eff[0], eff[1], it->fired[0], it->fired[1]);
+        }
+    }
+}
+
 SDL_Gamepad* player_pad(const Player& p) {
     return p.pad >= 1 && p.pad <= int(g_pads.size()) ? g_pads[size_t(p.pad - 1)] : nullptr;
 }
 
 bool held(const Player& p, const Input& in) {
     switch (in.kind) {
-        case Input::kKey: return std::find(g_keys_down.begin(), g_keys_down.end(), SDL_Keycode(in.code)) != g_keys_down.end();
+        case Input::kKey: return std::find(g_keys_down.begin(), g_keys_down.end(), SDL_Scancode(in.code)) != g_keys_down.end();
         case Input::kMouse: {
             const unsigned b = p.raw ? p.raw->buttons.load() : p.mouse_buttons;
             return (b >> in.code) & 1;
@@ -816,6 +969,7 @@ void init() {
     pair_joysticks();
     g_test_bind = parse(settings::get("test"));
     g_service_bind = parse(settings::get("service"));
+    g_service2_bind = parse(settings::get("service2"));
     g_ff_bind = parse(settings::get("fast_forward"));
     g_pause_bind = parse(settings::get("pause"));
     for (SDL_Gamepad* g : g_pads) std::fprintf(stderr, "[input] gamepad: %s\n", SDL_GetGamepadName(g));
@@ -874,8 +1028,8 @@ void handle_event(const SDL_Event& e) {
         }
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
-            if (std::find(g_keys_down.begin(), g_keys_down.end(), e.key.key) == g_keys_down.end()) g_keys_down.push_back(e.key.key);
-            count_press(Input::kKey, int(e.key.key), e.key.timestamp);
+            if (std::find(g_keys_down.begin(), g_keys_down.end(), e.key.scancode) == g_keys_down.end()) g_keys_down.push_back(e.key.scancode);
+            count_press(Input::kKey, int(e.key.scancode), e.key.timestamp);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             count_press(Input::kPad, int(e.gbutton.button), e.gbutton.timestamp, e.gbutton.which);
@@ -907,7 +1061,7 @@ void handle_event(const SDL_Event& e) {
             }
             break;
         case SDL_EVENT_KEY_UP:
-            std::erase(g_keys_down, e.key.key);
+            std::erase(g_keys_down, e.key.scancode);
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (std::any_of(g_pads.begin(), g_pads.end(), [&](SDL_Gamepad* g) { return SDL_GetGamepadID(g) == e.gdevice.which; }))
@@ -979,6 +1133,28 @@ void update() {
             if (!SDL_GetWindowMouseGrab(w)) SDL_SetWindowMouseGrab(w, true);
         }
 #endif
+    // Controller feedback (asked for from the game's thread, done here on the window's).
+    {
+        static const bool rumble = settings::get("pad_rumble") != "off";
+        static Uint64 hit_until[2] = {};
+        const Uint64 ms = SDL_GetTicks();
+        bool shot_now[2] = {};
+        for (int i = 0; i < 2; ++i) {
+            const int shots = g_fb_shot[i].exchange(0), hits = g_fb_hit[i].exchange(0);
+            shot_now[i] = shots > 0;
+            SDL_Gamepad* g = player_pad(g_p[i]);
+            if (!g || !rumble) continue;
+            if (hits) {
+                SDL_RumbleGamepad(g, 0xFFFF, 0xFFFF, 400);  // heavy
+                hit_until[i] = ms + 400;
+            } else if (shots && ms >= hit_until[i]) {
+                // A sharp kick, as a light gun's recoil: both motors flat out for a moment (it was low and short
+                // enough to barely feel -- Harry: "needs to feel like a 'CLICK' effect").
+                SDL_RumbleGamepad(g, 0xFFFF, 0xFFFF, 110);
+            }
+        }
+        update_triggers(shot_now);
+    }
     // Presses on raw devices (counted by their reader threads), taken once per device.
     int raw_presses[2][16] = {};
     for (int i = 0; i < 2; ++i)
@@ -990,6 +1166,17 @@ void update() {
         if (p.raw) {
             p.x = p.raw->x;
             p.y = p.raw->y;
+        } else if (p.aim == "pad_abs" || p.aim == "pad_left_abs") {
+            // The stick's tilt is the place on the screen (centre = centre, full tilt = the edge): for lightguns
+            // that aim as a joystick (Harry).
+            if (SDL_Gamepad* g = player_pad(p)) {
+                const bool left = p.aim == "pad_left_abs";
+                const float sx = float(SDL_GetGamepadAxis(g, left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX)) / 32767.0f;
+                const float sy = float(SDL_GetGamepadAxis(g, left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY)) / 32767.0f;
+                const float ext = io::aim_extent();  // (widescreen: the stick's edge is the wide screen's edge)
+                p.x = std::clamp(320.0f + std::clamp(sx, -1.0f, 1.0f) * (320.0f + ext), -ext, 640.0f + ext);
+                p.y = std::clamp(240.0f + std::clamp(sy, -1.0f, 1.0f) * 240.0f, 0.0f, 480.0f);
+            }
         } else if (p.aim == "pad" || p.aim == "pad_left") {
             if (SDL_Gamepad* g = player_pad(p)) {
                 const bool left = p.aim == "pad_left";
@@ -1002,7 +1189,7 @@ void update() {
                     const float v = float(std::atof(settings::get("pad_sensitivity").c_str()));
                     return v > 0.05f ? v : 1.0f;
                 }();
-                const float kSpeed = 700.0f * sens;  // game pixels per second at full tilt
+                const float kSpeed = 900.0f * sens;  // game pixels per second at full tilt (700 felt slow at 100%: Harry)
                 p.x = std::clamp(p.x + axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX) * kSpeed * dt, -io::aim_extent(),
                                  640.0f + io::aim_extent());
                 p.y = std::clamp(p.y + axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY) * kSpeed * dt, 0.0f, 480.0f);
@@ -1017,6 +1204,20 @@ void update() {
             for (const Input& in : p.bind[a]) {
                 st[a] = st[a] || held(p, in);
                 if (in.kind == Input::kMouse && p.raw && in.code < 16) pr[a] += raw_presses[i][in.code];
+            }
+        }
+        // For bug reports (issue #7: a gun "not working" left nothing in the log): each player's first press of
+        // each button, and the first aim from a separate mouse or gun, once per session.
+        {
+            static bool said[2][6] = {}, aimed[2] = {};
+            for (int a = 0; a < 6; ++a)
+                if ((pr[a] > 0 || st[a]) && !said[i][a]) {
+                    said[i][a] = true;
+                    std::fprintf(stderr, "[input] player %d: first %s press\n", i + 1, kActions[a]);
+                }
+            if (p.raw && !aimed[i] && (std::fabs(p.x - 320.0f) > 1.0f || std::fabs(p.y - 240.0f) > 1.0f)) {
+                aimed[i] = true;
+                std::fprintf(stderr, "[input] player %d: first aim from %s at %.0f,%.0f\n", i + 1, p.aim.c_str(), p.x, p.y);
             }
         }
         // Netplay host: the other player's slot is played from their PC (aim, held buttons, presses);
@@ -1063,10 +1264,11 @@ void update() {
     Player cab;  // test / service: keys, gamepad 1, the system mouse's buttons
     cab.pad = 1;
     cab.mouse_buttons = takes_system_mouse(0) ? g_p[0].mouse_buttons : 0;
-    bool test = false, service = false;
+    bool test = false, service = false, service2 = false;
     for (const Input& in : g_test_bind) test = test || held(cab, in);
     for (const Input& in : g_service_bind) service = service || held(cab, in);
-    io::set_test_service(test, service);
+    for (const Input& in : g_service2_bind) service2 = service2 || held(cab, in);
+    io::set_test_service(test, service, service2);
     bool ff = false;
     for (const Input& in : g_ff_bind) ff = ff || held(cab, in);
     gpu::set_fast_forward(ff);
@@ -1074,7 +1276,7 @@ void update() {
 
 bool is_pause_event(const SDL_Event& e) {
     for (const Input& in : g_pause_bind) {
-        if (in.kind == Input::kKey && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && int(e.key.key) == in.code) return true;
+        if (in.kind == Input::kKey && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && int(e.key.scancode) == in.code) return true;
         if (in.kind == Input::kPad && in.code < 100 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && int(e.gbutton.button) == in.code)
             return true;
     }
@@ -1084,6 +1286,28 @@ bool is_pause_event(const SDL_Event& e) {
 void release_held() {
     g_keys_down.clear();
     for (Player& p : g_p) p.mouse_buttons = 0;
+}
+
+// Issue #9 (Harry: "Swap Player Controls", also in the pause menu): one player plays solo as Player 2 (G).
+void swap_players() {
+    for (const char* k : {"aim", "pad", "trigger", "reload", "pedal", "change", "start", "coin"}) {
+        const std::string v1 = setting(0, k), v2 = setting(1, k);
+        settings::set(("p1_" + std::string(k)).c_str(), v2);
+        settings::set(("p2_" + std::string(k)).c_str(), v1);
+    }
+    Player& a = g_p[0];
+    Player& b = g_p[1];
+    std::swap(a.aim, b.aim);
+    std::swap(a.pad, b.pad);
+    std::swap(a.raw, b.raw);
+    std::swap(a.joy, b.joy);
+    for (int i = 0; i < 6; ++i) std::swap(a.bind[i], b.bind[i]);
+    for (Player& p : g_p) {
+        p.mouse_buttons = 0;
+        for (int i = 0; i < 6; ++i) p.presses[i] = 0;
+    }
+    g_trigger_state.clear();  // (the DualSense triggers follow the new owners)
+    std::fprintf(stderr, "[input] players' controls swapped: player 1 aims with %s, player 2 with %s\n", a.aim.c_str(), b.aim.c_str());
 }
 
 double take_loop_gap_ms() {
@@ -1129,7 +1353,8 @@ bool crosshair(int p, float& x, float& y) {
 
 std::vector<Device> aim_devices() {
     std::vector<Device> d = {{"mouse", "System mouse"}, {"pad", "Gamepad (right stick)"},
-                             {"pad_left", "Gamepad (left stick)"}, {"none", "None"}};
+                             {"pad_left", "Gamepad (left stick)"}, {"pad_abs", "Gamepad (right stick, absolute)"},
+                             {"pad_left_abs", "Gamepad (left stick, absolute)"}, {"none", "None"}};
     for (const std::string& n : raw_device_names()) d.push_back({"raw:" + n, n + " (raw)"});
 #ifdef __linux__
     for (const WiiDev& w : scan_wii()) d.push_back({"raw:" + w.name, w.name + " (IR pointer, sensor bar)"});
@@ -1182,6 +1407,20 @@ std::vector<std::string> raw_device_names(bool* access_ok) {
     if (access_ok) *access_ok = true;
 #endif
     return out;
+}
+
+void set_shells(int p, int shells) {
+    if (p >= 0 && p <= 1) g_shells[p].store(shells, std::memory_order_relaxed);
+}
+void feedback(int p, bool shot, bool hit) {
+    if (p < 0 || p > 1) return;
+    if (shot) ++g_fb_shot[p];
+    if (hit) ++g_fb_hit[p];
+}
+void reset_feedback() {
+    for (SDL_Gamepad* g : g_pads)
+        if (SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5) set_triggers(g, "off", "off");
+    g_trigger_state.clear();
 }
 
 }  // namespace hotd3::io::input

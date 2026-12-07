@@ -7,14 +7,13 @@
 //
 // Everything that reads or writes fixed guest addresses depends on the exact executable
 // these were found in (game.h: kXbeSha1). Known so far: the players' lives and shells
-// (cheats, crosshair). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
+// (cheats, crosshair, recoil outputs). The generic developer tools (RAM poke / watch / dump) are below. Virtua Cop 3's versions of the features
 // below (cheats, recoil/lamp outputs, free play, widescreen aim and culling) are kept in
 // docs/vc3-hooks-reference.cpp as a guide to what to look for: the same engine family,
 // different addresses.
 //
 // TODO(hotd3), roughly in order:
 //   - free play (HOTD3_FREEPLAY): the credit library's coin settings block.
-//   - outputs (io/outputs.h): ammo, life, recoil pulse per shot, damage.
 //   - widescreen: the camera's culling aspect, and the gun aim calibration (wide aim).
 #include <SDL3/SDL.h>
 #include <miniz.h>
@@ -41,8 +40,10 @@
 #include "gpu/gl_backend.h"
 #include "gpu/crosshair_image.h"
 #include "io/input.h"
+#include "io/jvs.h"
 #include "io/outputs.h"
 #include "det.h"
+#include "staff_credits.h"
 
 namespace hotd3 {
 
@@ -56,6 +57,8 @@ void request_scene_skip() {}
 // 6 = full) at 0x276760 (P2 0x27698C). Lives are 0 while not playing (attract, continue).
 namespace {
 constexpr uint32_t kLives = 0x00276714, kAmmo = 0x00276760, kPlayerStride = 0x22C;
+// The reload (pump) animation is playing (u8, 1 for its 22 frames; Harry's HOTD3_TRACE_RELOAD run): P1 0x27676C.
+constexpr uint32_t kReloading = 0x0027676C;
 constexpr uint8_t kShells = 6;
 int env_int(const char* name) {
     const char* e = std::getenv(name);
@@ -146,6 +149,59 @@ void cheats() {
         if (ammo && rd<uint8_t>(kAmmo + off) < kShells) wr<uint8_t>(kAmmo + off, kShells);
     }
 }
+
+// Outputs for recoil / force-feedback tools (io/outputs.h), from the players' lives and shells each
+// vblank, for a person playing (not the attract demo, so a gun's solenoid stays quiet there): a shot is
+// the shells going down, a hit a life lost. Pulses (recoil, damage) stay on a few vblanks; a shot while
+// one is on turns it off for one vblank first, so every shot is its own pulse. Read before the cheats
+// refill the shells and lives, and the shells remembered after them (remember_outputs).
+struct OutPlayer {
+    int shells = -1, lives = -1;  // as the vblank started (-1: not playing)
+    int recoil = 0, damaged = 0;  // vblanks left on
+    bool recoil_again = false;
+};
+OutPlayer g_out[2];
+constexpr int kRecoilVblanks = 3, kDamageVblanks = 15;
+
+void game_outputs() {
+    namespace o = io::outputs;
+    static const bool trace = std::getenv("HOTD3_TRACE_OUTPUTS") != nullptr;
+    for (int p = 0; p < 2; ++p) {
+        OutPlayer& s = g_out[p];
+        const auto id = [p](o::Id p1) { return o::Id(p1 + p); };  // P1_x, P2_x are next to each other
+        const uint32_t off = uint32_t(p) * kPlayerStride;
+        const bool playing = person_playing(p);
+        const int shells = playing ? rd<uint8_t>(kAmmo + off) : 0;
+        const int raw_lives = rd<uint8_t>(kLives + off);
+        const int lives = playing ? raw_lives : 0;
+        const bool shot = playing && s.shells >= 0 && shells < s.shells && s.shells - shells <= 2;
+        // (the last life: the player is out of the game the same vblank)
+        const bool hit = s.lives > 0 && raw_lives < s.lives;
+        s.shells = playing ? shells : -1;
+        s.lives = playing ? lives : -1;
+        if (shot) {
+            if (s.recoil > 0) s.recoil_again = true, s.recoil = 0;
+            else s.recoil = kRecoilVblanks;
+        } else if (s.recoil > 0) --s.recoil;
+        else if (s.recoil_again) s.recoil_again = false, s.recoil = kRecoilVblanks;
+        if (hit) s.damaged = kDamageVblanks;
+        else if (s.damaged > 0) --s.damaged;
+        o::set(id(o::P1_CtmRecoil), s.recoil > 0);
+        o::set(id(o::P1_Damaged), s.damaged > 0);
+        o::set(id(o::P1_Ammo), shells);
+        o::set(id(o::P1_Clip), shells > 0);
+        o::set(id(o::P1_Life), lives);
+        io::input::set_shells(p, playing ? shells : -1);
+        if (shot || hit) io::input::feedback(p, shot, hit);  // gamepad vibration
+        if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)\n", p + 1, shells);
+        if (trace && hit) std::fprintf(stderr, "[outputs] P%d hit (%d lives)\n", p + 1, lives);
+    }
+}
+// The shells as the next vblank starts from (after infinite ammo refilled them).
+void remember_outputs() {
+    for (int p = 0; p < 2; ++p)
+        if (g_out[p].shells >= 0) g_out[p].shells = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
+}
 }  // namespace
 
 namespace {
@@ -170,7 +226,7 @@ namespace {
 int debug_stage() {
     static const int s = [] {
         const char* e = std::getenv("HOTD3_DEBUG_STAGE");
-        return e && *e ? std::clamp(std::atoi(e), 0, 5) : -1;
+        return e && *e ? std::clamp(std::atoi(e), 0, 6) : -1;  // (6: the ending only)
     }();
     return s;
 }
@@ -185,9 +241,35 @@ void debug_stage_start(Cpu& c) {
     // next frame the game's own chapter change runs (chapter + 1; the stage becomes the next one, or the final
     // chapter's at chapter 5), then sets up that stage (state 1) and plays it -- as after clearing a chapter.
     if (s <= 0 || g_dbg_started.load() > 0 || rd<uint32_t>(c.esp) != 0x000793EBu || !g_dbg_pressing_seen.load()) return;
+    if (s == 6) {
+        // The ending only: as if the final chapter was just cleared -- game state 9 (fn 0x4F6C0, table 0x18C7C0) picks the
+        // ending and plays it. Each chapter's route as the first one (the ending the game picks from them: Auto).
+        wr<uint16_t>(0x0027A118, 5);
+        wr<uint16_t>(0x002CB5AC, 5);
+        for (int i = 0; i < 6; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+        wr<uint32_t>(0x002764A4, 8);  // (+1 when this returns: state 9)
+        g_dbg_started.fetch_add(1);
+        std::fprintf(stderr, "[debug] stage selection: new game sent straight to the ending\n");
+        return;
+    }
     wr<uint16_t>(0x0027A118, uint16_t(s - 1));
     wr<uint16_t>(0x002CB5AC, uint16_t(s - 1));
     for (int i = 0; i < s; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+    // Chapters 2-4: the stage's direction. The route choice after a chapter (fn 0x68AA0, table 0x1E1A58: {stage,
+    // first path segment} per choice, two sets of three) sets the next stage, its first segment (0x279EA0, made the
+    // segment 0x277134 when the chapter before ends) and its flag 0x279E90[stage] (segment 0, or for stage 3 not 0).
+    // Normal: the choice starting at segment 0; reversed: the other one (stage 2 at 8, 3 at 8, 4 at 13).
+    if (s >= 2 && s <= 4) {
+        const char* e = std::getenv("HOTD3_DEBUG_REVERSED");
+        const bool rev = e && !std::strcmp(e, "on");
+        static const uint16_t kRevSeg[5] = {0, 0, 8, 8, 13};
+        const uint16_t seg = rev ? kRevSeg[s] : 0;
+        const bool flag = s == 3 ? seg != 0 : seg == 0;
+        wr<uint16_t>(0x00279EA0, seg);
+        wr<uint16_t>(0x00277134, seg);
+        wr<uint8_t>(0x00279E90 + uint32_t(s), uint8_t(flag));
+        std::fprintf(stderr, "[debug] stage selection: stage %d %s (segment %u)\n", s, rev ? "reversed" : "normal", unsigned(seg));
+    }
     wr<uint32_t>(0x002762F8, 1);
     wr<uint32_t>(0x002764A4, 7);  // (+1 when this returns: state 8)
     g_dbg_started.fetch_add(1);
@@ -225,7 +307,11 @@ void debug_stage_tick(unsigned long vb) {
     }
     // The chapter is over: the game leaves play (state 2) for the chapter's results (state 3 on), or the counter moved
     // on, or the ending (stage 6) began. (Harry: "at the results screen, end the game instantly".)
-    if ((g_dbg_started.load() > 0 || s == 0) && in && g_dbg_chapter_seen) {
+    static const bool keep_playing = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_STAGE_RETURN");
+        return e && !std::strcmp(e, "off");
+    }();
+    if (!keep_playing && s < 6 && (g_dbg_started.load() > 0 || s == 0) && in && g_dbg_chapter_seen) {
         const int ch = rd<int16_t>(0x002CB5AC), st = rd<int16_t>(0x0027A118);
         const uint32_t gs = rd<uint32_t>(0x002764A4);
         if ((gs >= 3 || ch > s || st == 6) && !logged_end) {
@@ -234,6 +320,15 @@ void debug_stage_tick(unsigned long vb) {
                          ch, st);
             g_dbg_return = true;
         }
+    }
+    // "Ending only": after the ending, back to the launcher as the rankings come up (Harry: "quit the game when it
+    // loads the ranking display after the ending cutscene").
+    static bool ending_seen = false;
+    if (s == 6 && rd<int16_t>(0x0027A118) == 7) ending_seen = true;
+    if (!keep_playing && s == 6 && ending_seen && gpu::pgraph::glb::ranking_screen() && !logged_end) {
+        logged_end = true;
+        std::fprintf(stderr, "[debug] stage selection: the ending is over (rankings): back to the launcher\n");
+        g_dbg_return = true;
     }
 }
 }  // namespace
@@ -250,11 +345,32 @@ bool debug_start_pressed(int p) {
 }
 bool debug_stage_return_due() { return g_dbg_return.load(); }
 
+namespace {
+// Debug mode: Stage Selection's Ending choice (HOTD3_DEBUG_ENDING 2-5). The ending starts in game state 9 (fn 0x4F6C0):
+// it sets the stage to 7 and picks the ending, 0x276400 (2-5: the event table's ending scripts, list at EVTBL+0x1C;
+// from the score, the players and the route taken in chapter 4, 0x276B5C), then calls fn 0xAA500 (return 0x4F82B).
+// There the choice replaces the game's.
+void debug_ending(Cpu& c) {
+    if (rd<uint32_t>(c.esp) != 0x0004F82Bu) return;
+    static const int want = [] {
+        const char* e = std::getenv("HOTD3_DEBUG_ENDING");
+        const int v = e ? std::atoi(e) : 0;
+        return v >= 2 && v <= 5 ? v : 0;
+    }();
+    const int game = rd<int16_t>(0x00276400);
+    if (want) wr<uint16_t>(0x00276400, uint16_t(want));
+    std::fprintf(stderr, "[debug] ending: the game picked %d%s\n", game, want ? (", played " + std::to_string(want)).c_str() : "");
+}
+}  // namespace
+
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
-    cheats();
     track_people();
+    game_outputs();
+    cheats();
+    remember_outputs();
     debug_stage_tick(vb);
+    staff_credits::per_vblank();
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
         for (int p = 0; p < 2; ++p) {
@@ -262,24 +378,49 @@ void per_vblank() {
             if (a != last[p]) std::fprintf(stderr, "[ammo] vblank %lu p%d %d\n", g_vblanks.load(), p + 1, a), last[p] = a;
         }
     }
-    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it -- from
-    // the reload press (with shells to load) until the shotgun is full again and can fire (at least
-    // a moment, in case the shells go in at once, or the gun was already full).
-    {
-        static Uint64 seen[2] = {0, 0}, since[2] = {0, 0};
-        static bool reloading[2] = {false, false};
+    // HOTD3_TRACE_RELOAD=1 (dev: finding the reload animation): for 3 s after each reload press, every byte of
+    // that player's data (0x22C bytes around the lives and shells) that changes, each vblank, with the shells.
+    if (static const bool tr = std::getenv("HOTD3_TRACE_RELOAD") != nullptr; tr) {
+        constexpr uint32_t kFrom = kLives - 0x100, kLen = kPlayerStride + 0x100;
+        static std::vector<uint8_t> prev[2];
+        static Uint64 seen[2] = {0, 0}, until[2] = {0, 0};
         const Uint64 now = SDL_GetTicksNS();
         for (int p = 0; p < 2; ++p) {
-            const uint8_t ammo = rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride);
+            const uint32_t base = kFrom + uint32_t(p) * kPlayerStride;
             const Uint64 r = io::input::last_reload_ns(p);
             if (r != seen[p]) {
                 seen[p] = r;
-                if (player_in_game(p)) reloading[p] = true, since[p] = now;  // (full too: the mark shows for the reload)
+                until[p] = now + 3'000'000'000ull;
+                std::fprintf(stderr, "[reload] vblank %lu p%d press, shells %d\n", vb, p + 1, rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride));
+                prev[p].clear();
             }
-            if (reloading[p] && ((ammo >= kShells && now - since[p] > 250'000'000ull) || !player_in_game(p))) reloading[p] = false;
-            // (Also while the RESCUE! popup is up: no shooting until it goes.)
-            gpu::crosshair::set_reload(p, reloading[p] || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
+            if (now > until[p]) continue;
+            std::vector<uint8_t> cur(kLen);
+            for (uint32_t i = 0; i < kLen; ++i) cur[i] = rd<uint8_t>(base + i);
+            if (prev[p].size() == kLen) {
+                std::string line;
+                for (uint32_t i = 0; i < kLen; ++i)
+                    if (cur[i] != prev[p][i]) {
+                        char b[40];
+                        std::snprintf(b, sizeof b, " %06X:%u>%u", base + i, prev[p][i], cur[i]);
+                        line += b;
+                    }
+                if (!line.empty()) std::fprintf(stderr, "[reload] vblank %lu p%d shells %d%s\n", vb, p + 1, rd<uint8_t>(kAmmo + uint32_t(p) * kPlayerStride), line.c_str());
+            }
+            prev[p] = std::move(cur);
         }
+    }
+    // Reloading: the reload mark (an X in the gun mark's ring), as the home versions show it, while the game's
+    // reload (pump) animation plays: the player's reload flag (kReloading), 1 for its 22 frames, with a full gun too.
+    // (It used to follow the reload press until the shells were back, at least 250 ms: Harry, "almost as if it is
+    // on a timer".)
+    for (int p = 0; p < 2; ++p) {
+        // (Only in play, shells up: a reload press on the route choice screen showed the X mark -- Harry, "you
+        // should only be able to see the reloading crosshair when you are actually in game".)
+        const bool reloading = player_in_game(p) && gpu::pgraph::glb::shells_shown(p) && !gpu::pgraph::glb::choice_screen() &&
+                               rd<uint8_t>(kReloading + uint32_t(p) * kPlayerStride) != 0;
+        // (Also while the RESCUE! popup is up: no shooting until it goes.)
+        gpu::crosshair::set_reload(p, reloading || (player_in_game(p) && gpu::pgraph::glb::rescue_shown()));
     }
     // HOTD3_RAM_POKE=ADDR=VAL@VBLANK,... (hex address, decimal value): write a guest byte at that
     // vblank, or every vblank from it with @VBLANK+ (dev: finding variables).
@@ -536,10 +677,103 @@ static void model_trace(Cpu& c, uint32_t entry) {
     }
 }
 
+// Custom Board ID text (settings "Board ID text" shown, and its two lines filled in): the game prints the lines
+// under the SEGA and WOW logos with fn 0x83F80, through the system font's print (0xF9CD0) with the formats
+// "MAIN  BD ID %s\n" (0x18D3FC) and "MEDIA BD ID %s\n" (0x18D3EC). A print with one of those formats is pointed
+// at the player's own line instead, written in spare RAM (0x07F00000: above the kernel's data, below the GPU's).
+static void board_id_text(Cpu& c) {
+    static const std::string line[2] = {[] { const char* e = std::getenv("HOTD3_BOARD_ID_LINE1"); return std::string(e ? e : ""); }(),
+                                        [] { const char* e = std::getenv("HOTD3_BOARD_ID_LINE2"); return std::string(e ? e : ""); }()};
+    if (line[0].empty() && line[1].empty()) return;
+    const uint32_t fmt = rd<uint32_t>(c.esp + 4);
+    const int i = fmt == 0x0018D3FCu ? 0 : fmt == 0x0018D3ECu ? 1 : -1;
+    if (i < 0 || line[i].empty()) return;
+    constexpr uint32_t kBuf = 0x07F00000u;
+    std::string s;
+    for (char ch : line[i].substr(0, 40)) {
+        if (ch < 32 || ch > 126) continue;
+        if (ch == '%') s += '%';  // (it's a format)
+        s += ch;
+    }
+    s += '\n';
+    const uint32_t at = kBuf + 0x100u * uint32_t(i);
+    for (size_t k = 0; k <= s.size(); ++k) wr<uint8_t>(at + uint32_t(k), k < s.size() ? uint8_t(s[k]) : 0);
+    wr<uint32_t>(c.esp + 4, at);
+}
+
+// The Japan region's start-up warning ("W A R N I N G ... THIS GAME IS TO BE USED ONLY IN JAPAN"): fn 0x84050 runs
+// each frame, prints the lines (their list at 0x18D22C, null-ended) and counts frames at this+8; past 600 it moves on.
+// Skipped (Harry): an empty list and the count at its end, so the first frame moves on with nothing shown.
+static void japan_warning(Cpu& c) {
+    // (read each time: a netplay game, which skips it, can be followed by a single player one in the same run)
+    const char* e = std::getenv("HOTD3_JAPAN_WARNING");
+    const bool skip = e && !std::strcmp(e, "0");
+    wr<uint32_t>(0x0018D22Cu, skip ? 0u : 0x0018D1C0u);  // (the list's first line, as in the executable)
+    if (!skip) return;
+    static bool said = false;
+    wr<uint32_t>(c.ecx + 8, 0x258);
+    if (!said) std::fprintf(stderr, "[game] the Japan warning screen skipped\n");
+    said = true;
+}
+
+// The USA region's age rating screen (the start-up boot table at 0x1E90B8 picks it, fn 0x845E0 sets it up): fn 0x840B0
+// runs each frame, fades the picture in and out by its frame count at this+8 and moves on past 300. Skipped: the
+// count at 300 (the picture fully faded out), so the first frame moves on with nothing shown.
+static void rating_screen(Cpu& c) {
+    const char* e = std::getenv("HOTD3_RATING_SCREEN");
+    if (!e || std::strcmp(e, "0")) return;
+    if (rd<uint32_t>(c.ecx + 8) < 300) wr<uint32_t>(c.ecx + 8, 300);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[game] the age rating screen skipped\n");
+    said = true;
+}
+
+// Widescreen shooting (issue #10). Each frame fn 0x79E80 turns each gun's raw position into a screen position
+// through its calibration (fn 0x79DE0) into the gun's block (0x2CB5E0, 0x34 apart): +4/+6 the aim, s16, centred on
+// the 4:3 screen (x -320..319), +0x10 "on screen" (cleared outside -320..319), +0x11 the sensor sees the screen.
+// fn 0x961F0 (ecx 0x2D9064; [esp+4] the player, [esp+8] the gun's block) copies the aim to the player for the shot,
+// whose ray is x / focal length (fn 0x945B0): the widened camera keeps that focal length, so an aim past the 4:3 edge
+// is a ray into the side area. On entry: with the aim point in a side area, the block gets that aim and "on screen".
+static void wide_aim(Cpu& c) {
+    if (io::aim_extent() <= 0.0f) return;
+    if (rd<uint32_t>(c.ecx) == 1) return;  // (a recorded demo's aim)
+    const uint32_t blk = rd<uint32_t>(c.esp + 8);
+    if (blk != 0x002CB5E0u && blk != 0x002CB614u) return;
+    if (!rd<uint8_t>(blk + 0x11)) return;  // aimed off the screen: the game's own (reload)
+    float ax, ay;
+    io::aim_point(blk == 0x002CB5E0u ? 0 : 1, ax, ay);
+    if (ax >= 0.0f && ax < 640.0f) return;  // on the 4:3 screen: the game's own result
+    const float ext = io::aim_extent();
+    ax = std::clamp(ax, -ext, 639.0f + ext);
+    wr<int16_t>(blk + 4, int16_t(std::lround(ax) - 320));
+    wr<uint8_t>(blk + 0x10, 1);
+    static bool said = false;
+    if (!said) std::fprintf(stderr, "[game] widescreen shooting: an aim in a side area\n");
+    said = true;
+}
+
 void guest_hook(Cpu& c, uint32_t entry) {
     switch (entry) {
+        case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting
+            wide_aim(c);
+            return;
+        case 0x000840b0:  // the USA region's age rating screen, each frame
+            rating_screen(c);
+            return;
+        case 0x00084050:  // the Japan region's start-up warning, each frame
+            japan_warning(c);
+            return;
+        case 0x000f9cd0:  // the system font's print: the Board ID lines' custom text
+            board_id_text(c);
+            return;
         case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
             debug_stage_start(c);
+            return;
+        case 0x00069080:  // the staff roll: wider in widescreen, and the recompilation team's entry
+            staff_credits::roll_hook(c);
+            return;
+        case 0x000aa500:  // (from the ending's start, 0x4F82B) debug mode: Stage Selection's Ending choice
+            debug_ending(c);
             return;
         case 0x00086450: case 0x00109ab0:
             model_trace(c, entry);
