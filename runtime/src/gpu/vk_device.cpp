@@ -807,6 +807,9 @@ public:
         if (dc.ubo1) wbuf(1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &ub1);
         wbuf(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &hb);
         for (u32 i = 0; i < 8; ++i) {
+            // (Textures the same as the last draw's in this command buffer stay pushed.)
+            if (dyn_valid_ && pushed_tex_[i].sampler == ii[i].sampler && pushed_tex_[i].imageView == ii[i].imageView) continue;
+            pushed_tex_[i] = ii[i];
             w[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[nw].dstBinding = 4 + i;
             w[nw].descriptorCount = 1;
@@ -815,40 +818,74 @@ public:
             ++nw;
         }
         c_.push_descriptor(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, nw, w);
-        // Dynamic state
-        VkViewport vp{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
-        vkCmdSetViewport(c, 0, 1, &vp);
-        VkRect2D sc{{0, 0}, {u32(target_w_), u32(target_h_)}};
+        // Dynamic state: only what changed since the last draw in this command buffer (each call costs
+        // driver time, and the gate and car park of chapter 1 make ~1000 draws a frame).
+        DynState ds{};
+        ds.vw = target_w_; ds.vh = target_h_;
+        ds.sc = {{0, 0}, {u32(target_w_), u32(target_h_)}};
         if (r.scissor) {
             const int x0 = std::clamp(r.sx, 0, target_w_), y0 = std::clamp(r.sy, 0, target_h_);
             const int x1 = std::clamp(r.sx + r.sw, 0, target_w_), y1 = std::clamp(r.sy + r.sh, 0, target_h_);
-            sc = {{x0, y0}, {u32(std::max(0, x1 - x0)), u32(std::max(0, y1 - y0))}};
+            ds.sc = {{x0, y0}, {u32(std::max(0, x1 - x0)), u32(std::max(0, y1 - y0))}};
         }
-        vkCmdSetScissor(c, 0, 1, &sc);
-        vkCmdSetCullMode(c, r.cull == kCullFront ? VK_CULL_MODE_FRONT_BIT
-                            : r.cull == kCullBack ? VK_CULL_MODE_BACK_BIT
-                            : r.cull == kCullBoth ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE);
+        ds.cull = r.cull == kCullFront ? VK_CULL_MODE_FRONT_BIT
+                  : r.cull == kCullBack ? VK_CULL_MODE_BACK_BIT
+                  : r.cull == kCullBoth ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE;
         // Framebuffer y runs down like the NV2A's screen: same winding sense.
-        vkCmdSetFrontFace(c, r.front_ccw ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE);
+        ds.front = r.front_ccw ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
         const bool has_depth = cur_depth_ != 0;
-        vkCmdSetDepthTestEnable(c, has_depth && (r.depth_test || r.depth_write));
-        vkCmdSetDepthWriteEnable(c, has_depth && r.depth_write);
-        vkCmdSetDepthCompareOp(c, r.depth_test ? vk_compare(r.depth_func) : VK_COMPARE_OP_ALWAYS);
-        vkCmdSetDepthBoundsTestEnable(c, VK_FALSE);
-        vkCmdSetDepthBiasEnable(c, has_depth && r.poly_offset);
-        if (r.poly_offset) vkCmdSetDepthBias(c, r.poly_offset_units, 0.0f, r.poly_offset_scale);
-        vkCmdSetStencilTestEnable(c, has_depth && r.stencil_test);
+        ds.dtest = has_depth && (r.depth_test || r.depth_write);
+        ds.dwrite = has_depth && r.depth_write;
+        ds.dcmp = r.depth_test ? vk_compare(r.depth_func) : VK_COMPARE_OP_ALWAYS;
+        ds.bias = has_depth && r.poly_offset;
+        if (r.poly_offset) { ds.bias_units = r.poly_offset_units; ds.bias_scale = r.poly_offset_scale; }
+        ds.stencil = has_depth && r.stencil_test;
         if (r.stencil_test) {
-            vkCmdSetStencilOp(c, VK_STENCIL_FACE_FRONT_AND_BACK, vk_stencil_op(r.stencil_fail), vk_stencil_op(r.stencil_zpass),
-                              vk_stencil_op(r.stencil_zfail), vk_compare(r.stencil_func));
-            vkCmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, r.stencil_read_mask);
-            vkCmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, r.stencil_write_mask);
-            vkCmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, r.stencil_ref);
+            ds.s_fail = vk_stencil_op(r.stencil_fail); ds.s_zpass = vk_stencil_op(r.stencil_zpass);
+            ds.s_zfail = vk_stencil_op(r.stencil_zfail); ds.s_func = vk_compare(r.stencil_func);
+            ds.s_read = r.stencil_read_mask; ds.s_write = r.stencil_write_mask; ds.s_ref = r.stencil_ref;
         }
-        vkCmdSetBlendConstants(c, r.blend_color);
-        vkCmdSetPrimitiveRestartEnable(c, VK_FALSE);
-        vkCmdSetRasterizerDiscardEnable(c, VK_FALSE);
-        vkCmdSetLineWidth(c, 1.0f);
+        std::memcpy(ds.blend, r.blend_color, sizeof ds.blend);
+        DynState& o = dyn_;
+        const bool all = !dyn_valid_;
+        if (all || o.vw != ds.vw || o.vh != ds.vh) {
+            VkViewport vp{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
+            vkCmdSetViewport(c, 0, 1, &vp);
+        }
+        if (all || std::memcmp(&o.sc, &ds.sc, sizeof ds.sc)) vkCmdSetScissor(c, 0, 1, &ds.sc);
+        if (all || o.cull != ds.cull) vkCmdSetCullMode(c, ds.cull);
+        if (all || o.front != ds.front) vkCmdSetFrontFace(c, ds.front);
+        if (all || o.dtest != ds.dtest) vkCmdSetDepthTestEnable(c, ds.dtest);
+        if (all || o.dwrite != ds.dwrite) vkCmdSetDepthWriteEnable(c, ds.dwrite);
+        if (all || o.dcmp != ds.dcmp) vkCmdSetDepthCompareOp(c, ds.dcmp);
+        if (all) vkCmdSetDepthBoundsTestEnable(c, VK_FALSE);
+        if (all || o.bias != ds.bias) vkCmdSetDepthBiasEnable(c, ds.bias);
+        if (r.poly_offset && (all || o.bias_units != ds.bias_units || o.bias_scale != ds.bias_scale))
+            vkCmdSetDepthBias(c, ds.bias_units, 0.0f, ds.bias_scale);
+        if (all || o.stencil != ds.stencil) vkCmdSetStencilTestEnable(c, ds.stencil);
+        if (r.stencil_test) {
+            if (all || o.s_fail != ds.s_fail || o.s_zpass != ds.s_zpass || o.s_zfail != ds.s_zfail || o.s_func != ds.s_func)
+                vkCmdSetStencilOp(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_fail, ds.s_zpass, ds.s_zfail, ds.s_func);
+            if (all || o.s_read != ds.s_read) vkCmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_read);
+            if (all || o.s_write != ds.s_write) vkCmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_write);
+            if (all || o.s_ref != ds.s_ref) vkCmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_ref);
+        }
+        if (all || std::memcmp(o.blend, ds.blend, sizeof ds.blend)) vkCmdSetBlendConstants(c, ds.blend);
+        if (all) {
+            vkCmdSetPrimitiveRestartEnable(c, VK_FALSE);
+            vkCmdSetRasterizerDiscardEnable(c, VK_FALSE);
+            vkCmdSetLineWidth(c, 1.0f);
+        }
+        // (Stencil and bias values kept from the last draw that used them: they are only set when in use.)
+        if (!r.poly_offset) { ds.bias_units = o.bias_units; ds.bias_scale = o.bias_scale; }
+        if (!r.stencil_test) {
+            ds.s_fail = o.s_fail; ds.s_zpass = o.s_zpass; ds.s_zfail = o.s_zfail; ds.s_func = o.s_func;
+            ds.s_read = o.s_read; ds.s_write = o.s_write; ds.s_ref = o.s_ref;
+        }
+        if (all && !r.poly_offset) ds.bias_units = ds.bias_scale = __builtin_nanf("");  // (never set yet: set on first use)
+        if (all && !r.stencil_test) ds.s_read = ds.s_write = ds.s_ref = 0xFFFFFFFFu, ds.s_func = VK_COMPARE_OP_MAX_ENUM;
+        dyn_ = ds;
+        dyn_valid_ = true;
         if (idx) {
             vkCmdBindIndexBuffer(c, buffer_of(idx), idx.off, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(c, count, 1, 0, 0, 0);
@@ -1057,6 +1094,7 @@ private:
             VKCHECK(vkBeginCommandBuffer(cm.cb, &bi));
             recording_ = true;
             bound_pipe_ = VK_NULL_HANDLE;
+            dyn_valid_ = false;  // (dynamic state starts undefined in a new command buffer)
             // Order everything here after all earlier submissions on the queue (a barrier
             // covers prior submissions), then hazards start afresh.
             record_barrier(cm.cb);
@@ -1575,6 +1613,7 @@ private:
         VkCommandBuffer c = cb();
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         bound_pipe_ = pipe;
+        dyn_valid_ = false;  // (its static state may leave the draws' dynamic state undefined)
         VkViewport vpt{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
         vkCmdSetViewport(c, 0, 1, &vpt);
         VkRect2D sc{{x, y}, {u32(w), u32(h)}};
@@ -1661,6 +1700,22 @@ private:
     VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE, clear_layout_ = VK_NULL_HANDLE;
     VkPipeline bound_pipe_ = VK_NULL_HANDLE;
+    // The dynamic state last set by draw() in the command buffer being recorded.
+    struct DynState {
+        int vw = 0, vh = 0;
+        VkRect2D sc{};
+        VkCullModeFlags cull = 0;
+        VkFrontFace front = VK_FRONT_FACE_CLOCKWISE;
+        bool dtest = false, dwrite = false, bias = false, stencil = false;
+        VkCompareOp dcmp = VK_COMPARE_OP_ALWAYS, s_func = VK_COMPARE_OP_ALWAYS;
+        float bias_units = 0, bias_scale = 0;
+        VkStencilOp s_fail = VK_STENCIL_OP_KEEP, s_zpass = VK_STENCIL_OP_KEEP, s_zfail = VK_STENCIL_OP_KEEP;
+        u32 s_read = 0, s_write = 0, s_ref = 0;
+        float blend[4]{};
+    };
+    DynState dyn_;
+    bool dyn_valid_ = false;  // dyn_ and pushed_tex_ hold what this command buffer has (and the draw layout is bound)
+    VkDescriptorImageInfo pushed_tex_[8]{};
     VkPipelineCache pcache_ = VK_NULL_HANDLE;
     std::string pcache_path_;
     u32 new_pipes_ = 0, frames_since_save_ = 0;
