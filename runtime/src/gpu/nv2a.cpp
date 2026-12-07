@@ -239,6 +239,15 @@ void note_frame() {
     if (now - report > std::chrono::seconds(5)) {
         std::fprintf(stderr, "[hitch] %llu frames, avg %.2f ms, worst %.1f ms, >20 ms: %llu, >33 ms: %llu\n",
                      (unsigned long long)n, sum / double(n), worst, (unsigned long long)over20, (unsigned long long)over33);
+        // Where the 5 s went, also when every frame made it: the GPU thread's busy time and each game thread's
+        // run time with where it ran (for the slowdown on slower PCs -- Harry: "on my computer it runs at 60").
+        {
+            static u64 load_busy = 0;
+            const u64 b = g_gpu_busy_total_ns.load();
+            std::fprintf(stderr, "[load] 5 s: GPU thread busy %.0f ms; game threads%s\n", double(b - load_busy) / 1e6,
+                         sched::take_thread_report().c_str());
+            load_busy = b;
+        }
         report = now;
         n = over20 = over33 = 0;
         worst = sum = 0;
