@@ -30,6 +30,7 @@ struct Img {
     VkImage img = VK_NULL_HANDLE;
     VkDeviceMemory mem = VK_NULL_HANDLE;
     int w = 0, h = 0;
+    bool written = false;  // has had a picture copied in (until then its layout is undefined: not shown)
 };
 struct Buf {
     VkBuffer buf = VK_NULL_HANDLE;
@@ -383,6 +384,7 @@ void submit_without_present() {
             g_ram = make_img(g_ram_w, g_ram_h);
         }
         barrier(cb, g_ram.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+        g_ram.written = true;
         VkBufferImageCopy c{};
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.imageExtent = {uint32_t(g_ram_w), uint32_t(g_ram_h), 1};
@@ -396,6 +398,7 @@ void submit_without_present() {
             g_pic = make_img(g_take.w, g_take.h);
         }
         barrier(cb, g_pic.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+        g_pic.written = true;
         VkImageCopy c{};
         c.srcSubresource = c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.extent = {uint32_t(g_take.w), uint32_t(g_take.h), 1};
@@ -476,6 +479,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
             g_ram = make_img(g_ram_w, g_ram_h);
         }
         barrier(cb, g_ram.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+        g_ram.written = true;
         VkBufferImageCopy c{};
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.imageExtent = {uint32_t(g_ram_w), uint32_t(g_ram_h), 1};
@@ -494,6 +498,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
             g_pic = make_img(g_take.w, g_take.h);
         }
         barrier(cb, g_pic.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+        g_pic.written = true;
         VkImageCopy c{};
         c.srcSubresource = c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.extent = {uint32_t(g_take.w), uint32_t(g_take.h), 1};
@@ -516,7 +521,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
     VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(cb, sc, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
     const Img& src = g_show_ram ? g_ram : g_pic;
-    if (src.img) {
+    if (src.img && src.written) {
         global_barrier(cb);
         VkImageBlit b{};
         b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -529,7 +534,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
                        point ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
     }
     StreamSlot* stream = nullptr;
-    if (src.img && g_stream_want_w > 0 && g_stream_want_h > 0) {
+    if (src.img && src.written && g_stream_want_w > 0 && g_stream_want_h > 0) {
         StreamSlot& st = g_stream[g_stream_next];
         wait_presenter(st.value);  // (two presents ago: long done)
         if (st.w != g_stream_want_w || st.h != g_stream_want_h || !st.img.img) {
@@ -710,7 +715,7 @@ void present(float x, float y, float pw, float ph, const std::vector<dev::Overla
 
 bool read_picture(std::vector<uint8_t>& bgra, int& w, int& h) {
     const Img& src = g_show_ram ? g_ram : g_pic;
-    if (!src.img) return false;
+    if (!src.img || !src.written) return false;
     w = src.w;
     h = src.h;
     const size_t bytes = size_t(w) * size_t(h) * 4;

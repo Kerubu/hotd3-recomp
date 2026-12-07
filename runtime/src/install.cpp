@@ -506,7 +506,10 @@ Files find() {
 std::string xbe_name() {
     std::ifstream f("work/xbe.txt");
     std::string n;
-    if (f && std::getline(f, n) && !n.empty()) return n;
+    if (f && std::getline(f, n)) {
+        while (!n.empty() && (n.back() == '\r' || n.back() == ' ')) n.pop_back();  // (written on Windows, read on Linux)
+        if (!n.empty()) return n;
+    }
     return game::kXbeName;
 }
 std::string xbe_path() { return "work/fs/" + xbe_name(); }

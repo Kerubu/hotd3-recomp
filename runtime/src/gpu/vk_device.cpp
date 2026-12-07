@@ -475,6 +475,7 @@ public:
                                   (bc || cube ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VKCHECK(vkCreateImage(dev_, &ci, nullptr, &im.img));
+        if (std::getenv("HOTD3_VK_LOG_IMAGES")) std::fprintf(stderr, "[vk] image %llx: %dx%d levels %d%s%s fmt %d\n", (unsigned long long)(uintptr_t)im.img, w, h, im.levels, cube ? " cube" : "", im.depth ? " depth" : "", int(im.fmt));
         VkMemoryRequirements mr;
         vkGetImageMemoryRequirements(dev_, im.img, &mr);
         im.mem = alloc(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
