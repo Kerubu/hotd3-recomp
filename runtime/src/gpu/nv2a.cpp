@@ -242,12 +242,13 @@ void note_frame() {
         // Where the 5 s went, also when every frame made it: the GPU thread's busy time and each game thread's
         // run time with where it ran (for the slowdown on slower PCs -- Harry: "on my computer it runs at 60").
         {
-            static u64 load_busy = 0, load_wait = 0;
+            static u64 load_busy = 0, load_wait = 0, load_run = 0;
+            const u64 run_all = sched::total_hold_all();
             const u64 b = g_gpu_busy_total_ns.load(), w = g_gpu_wait_total_ns.load();
             const double work = double((b - load_busy) - std::min(b - load_busy, w - load_wait)) / 1e6;
-            std::fprintf(stderr, "[load] 5 s: GPU thread worked %.0f ms (+ %.0f ms waiting on the game); renderer:%s; game code ran %.0f ms in all; game threads (ms)%s\n",
-                         work, double(w - load_wait) / 1e6, pgraph::glb::take_load_report().c_str(), double(sched::take_total_hold()) / 1e6,
-                         sched::take_thread_report().c_str());
+            std::fprintf(stderr, "[load] 5 s: GPU thread worked %.0f ms (+ %.0f ms waiting on the game); renderer:%s; game code ran %.0f ms in all\n",
+                         work, double(w - load_wait) / 1e6, pgraph::glb::take_load_report().c_str(), double(run_all - load_run) / 1e6);
+            load_run = run_all;
             load_busy = b;
             load_wait = w;
         }

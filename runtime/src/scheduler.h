@@ -65,6 +65,7 @@ std::string take_thread_report();
 int guest_priority();
 // Total guest-lock time held by all threads since the last call (ns).
 uint64_t take_total_hold();
+uint64_t total_hold_all();  // the same, never reset
 // The pause menu: while set, a running guest thread gives up the lock at its next loop back-edge
 // (yield_point), and the acquire hook parks it (kernel::ps::pause_threads).
 extern std::atomic<bool> g_pause_request;

@@ -3795,16 +3795,16 @@ void log_slow_frame() {
     int hold_prio = 0;
     sched::take_max_hold(hold, hold_prio);
     const sched::WaitInfo wait = sched::take_max_wait();
-    // (HOTD3_TRACE_HITCH: the 5 s [load] report takes these instead, so they cover all 5 s.)
-    static const bool load_report = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
-    const double total_run_ms = load_report ? 0.0 : double(sched::take_total_hold()) / 1e6;
-    const std::string threads = load_report ? std::string() : sched::take_thread_report();
+    const double total_run_ms = double(sched::take_total_hold()) / 1e6;
+    const std::string threads = sched::take_thread_report();
     u64 gpu_busy = 0, flip_stall = 0, irq_lat = 0;
     u32 irq_isr = 0;
     take_gpu_frame_stats(gpu_busy, flip_stall);
     kernel::ke::take_irq_latency(irq_lat, irq_isr);
     // (Not the first frames, while everything starts up.)
-    if (frames < 120 || ms < 50.0 || logged >= 300) return;
+    // (HOTD3_TRACE_HITCH: every frame over 20 ms -- the game's slowdown is frames of 33 ms, two refreshes.)
+    static const bool trace = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+    if (frames < 120 || ms < (trace ? 20.0 : 50.0) || logged >= (trace ? 3000 : 300)) return;
     ++logged;
     std::string r;
     double gpu = 0;
@@ -3829,7 +3829,7 @@ void log_slow_frame() {
     std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; guest ran %.0f ms in all, longest run %.0f ms, priority %d%s)%s\n",
                  (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, total_run_ms, double(hold) / 1e6, hold_prio, wbs.c_str(),
                  d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
-    if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
+    if (logged == (trace ? 3000 : 300)) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
 }
 
 // HOTD3_TRACE_HITCH: the renderer's time by activity since the last call (activities over 1 ms).
