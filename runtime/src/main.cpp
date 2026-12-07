@@ -527,7 +527,14 @@ int main(int argc, char** argv) {
         // "Exit to launcher": tidied up as for Exit to desktop, then the launcher again (the same arguments).
         if (pause_menu::launcher_requested()) {
             SDL_HideWindow(win);
-            if (netplay::game_role() != netplay::Role::None) netplay::disconnect();
+            if (netplay::game_role() != netplay::Role::None) {
+                // (And none of the netplay game's set-up into the next game: the lockstep mode stayed on, so the
+                // next single-player game had no fast-forward and a pause menu that didn't pause -- Harry.)
+                netplay::disconnect();
+                platform::unset_env("HOTD3_GAME_ASSIGN");
+                platform::unset_env("HOTD3_NETPLAY_RESUME");
+                netplay::clear_game_env();
+            }
             settings::forget_applied_env();
             for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
