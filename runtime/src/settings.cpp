@@ -225,7 +225,7 @@ const std::vector<Option> kOptions = {
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
      "saves stay as they are).",
      {{"1", "On"}, {"0", "Off"}}, "1"},
-    {"pause_key_action", nullptr, "Game", "Pause key (Esc)",
+    {"pause_key_action", "HOTD3_PAUSE_KEY_ACTION", "Game", "Pause key (Esc)",
      "What the pause key does during play: open the pause menu, or quit the game straight away.",
      {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
     {"region", "HOTD3_REGION", "Game", "Region",
