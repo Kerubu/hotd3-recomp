@@ -118,6 +118,7 @@ u64 ram_writes();
 std::mutex& ram_write_mutex();
 // Cumulative shader compiles+links and the time they took (any thread).
 void shader_stats(u64& n, u64& ns);
+std::string take_load_report();  // HOTD3_TRACE_HITCH: renderer time by activity since the last call
 // Startup shader compilation (programs known from earlier runs): done / total (any thread).
 void shader_warmup_progress(int& done, int& total);
 // Player p's shotgun shells were drawn in the last few frames: the player can shoot (any thread).

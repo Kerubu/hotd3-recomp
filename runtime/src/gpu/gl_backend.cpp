@@ -3795,8 +3795,10 @@ void log_slow_frame() {
     int hold_prio = 0;
     sched::take_max_hold(hold, hold_prio);
     const sched::WaitInfo wait = sched::take_max_wait();
-    const double total_run_ms = double(sched::take_total_hold()) / 1e6;
-    const std::string threads = sched::take_thread_report();
+    // (HOTD3_TRACE_HITCH: the 5 s [load] report takes these instead, so they cover all 5 s.)
+    static const bool load_report = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+    const double total_run_ms = load_report ? 0.0 : double(sched::take_total_hold()) / 1e6;
+    const std::string threads = load_report ? std::string() : sched::take_thread_report();
     u64 gpu_busy = 0, flip_stall = 0, irq_lat = 0;
     u32 irq_isr = 0;
     take_gpu_frame_stats(gpu_busy, flip_stall);
@@ -3828,6 +3830,33 @@ void log_slow_frame() {
                  (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, total_run_ms, double(hold) / 1e6, hold_prio, wbs.c_str(),
                  d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
     if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
+}
+
+// HOTD3_TRACE_HITCH: the renderer's time by activity since the last call (activities over 1 ms).
+std::string take_load_report() {
+    static std::array<std::chrono::nanoseconds, 10> prev{};
+    static std::array<u64, 10> prev_n{};
+    Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down};
+    std::string r;
+    for (size_t i = 0; i < 10; ++i) {
+        const double ms = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
+        const u64 n = ps[i]->n - prev_n[i];
+        prev[i] = ps[i]->t;
+        prev_n[i] = ps[i]->n;
+        if (ms < 1.0) continue;
+        char b[96];
+        std::snprintf(b, sizeof b, " %s %.0f ms (%llu)", ps[i]->name, ms, (unsigned long long)n);
+        r += b;
+    }
+    // Pictures read back from the GPU into game memory (each one waits for the GPU) and sent up to it.
+    static u64 p_fb = 0, p_dlf = 0, p_dls = 0, p_dlr = 0, p_upn = 0, p_upc = 0;
+    char b[192];
+    std::snprintf(b, sizeof b, "; feedback copies %llu, read back flip %llu sync %llu reshape %llu, sent up new %llu changed %llu",
+                  (unsigned long long)(g_n_fb_copy - p_fb), (unsigned long long)(g_n_dl_flip - p_dlf), (unsigned long long)(g_n_dl_sync - p_dls),
+                  (unsigned long long)(g_n_dl_reshape - p_dlr), (unsigned long long)(g_n_up_new - p_upn), (unsigned long long)(g_n_up_changed - p_upc));
+    p_fb = g_n_fb_copy; p_dlf = g_n_dl_flip; p_dls = g_n_dl_sync; p_dlr = g_n_dl_reshape; p_upn = g_n_up_new; p_upc = g_n_up_changed;
+    return r + b;
 }
 
 void flush() {

@@ -159,7 +159,7 @@ u32 ramht_lookup(u32 handle) {
 // HOTD3_TRACE_HITCH=1: frame times as the display sees them (vblanks at which the
 // picture changed: a new display buffer, or a new frame written into it). Logs every frame longer than
 // 20 ms with what happened meanwhile, and a summary every 5 s.
-extern std::atomic<u64> g_gpu_busy_total_ns;
+extern std::atomic<u64> g_gpu_busy_total_ns, g_gpu_wait_total_ns;
 // Without it, the log still gets a performance line every minute and frames over 100 ms
 // (the first 50), for bug reports.
 void note_frame_light() {
@@ -242,11 +242,14 @@ void note_frame() {
         // Where the 5 s went, also when every frame made it: the GPU thread's busy time and each game thread's
         // run time with where it ran (for the slowdown on slower PCs -- Harry: "on my computer it runs at 60").
         {
-            static u64 load_busy = 0;
-            const u64 b = g_gpu_busy_total_ns.load();
-            std::fprintf(stderr, "[load] 5 s: GPU thread busy %.0f ms; game threads%s\n", double(b - load_busy) / 1e6,
+            static u64 load_busy = 0, load_wait = 0;
+            const u64 b = g_gpu_busy_total_ns.load(), w = g_gpu_wait_total_ns.load();
+            const double work = double((b - load_busy) - std::min(b - load_busy, w - load_wait)) / 1e6;
+            std::fprintf(stderr, "[load] 5 s: GPU thread worked %.0f ms (+ %.0f ms waiting on the game); renderer:%s; game code ran %.0f ms in all; game threads (ms)%s\n",
+                         work, double(w - load_wait) / 1e6, pgraph::glb::take_load_report().c_str(), double(sched::take_total_hold()) / 1e6,
                          sched::take_thread_report().c_str());
             load_busy = b;
+            load_wait = w;
         }
         report = now;
         n = over20 = over33 = 0;
@@ -258,6 +261,7 @@ void note_frame() {
 // ------------------------------------------------------------------ methods
 // HOTD3_FLIP_STALL=0: old behaviour (never stall on a full flip queue).
 std::atomic<u64> g_flip_stall_ns_frame{0};  // stutter log: GPU time waiting at FLIP_STALL
+std::atomic<u64> g_gpu_wait_total_ns{0};  // same and the waits for the game's GPU interrupt handler, never reset (HOTD3_TRACE_HITCH)
 const bool g_flip_stall = !(std::getenv("HOTD3_FLIP_STALL") && !std::strcmp(std::getenv("HOTD3_FLIP_STALL"), "0"));
 // Deterministic mode: the GPU runs only while the guest waits for it (det_drain), so everything it
 // writes to guest memory lands at fixed points. A FLIP_STALL that would block parks it (the guest
@@ -300,7 +304,9 @@ void kelvin_method(u32 method, u32 data) {
             } else if (g.flip_modulo && g_flip_stall) {
                 const auto fs0 = Clock::now();
                 const bool ok = g.cv.wait_for(lk, std::chrono::milliseconds(100), [] { return g.flip_read != g.flip_write; });
-                g_flip_stall_ns_frame += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - fs0).count());
+                const u64 fs_ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - fs0).count());
+                g_flip_stall_ns_frame += fs_ns;
+                g_gpu_wait_total_ns += fs_ns;
                 if (!ok) {
                     static int n = 0;
                     if (n++ < 3) std::fprintf(stderr, "[nv2a] FLIP_STALL timed out (read %u write %u modulo %u)\n", g.flip_read, g.flip_write, g.flip_modulo);
@@ -375,7 +381,9 @@ void method(int subch, u32 m, u32 data) {
             g.cv.wait(lk, [&] { return acked() && g_det_draining; });
             g_det_trap_parked = false;
         } else {
+            const auto w0 = Clock::now();
             g.cv.wait(lk, acked);
+            g_gpu_wait_total_ns += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - w0).count());
         }
         return;
     }
