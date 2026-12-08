@@ -777,6 +777,13 @@ public:
             p[count] = src ? src[0] : dc.first;
             ++count;
         }
+        if (!nb) {  // (a zero binding: see vkCmdBindVertexBuffers2 below)
+            Slice z;
+            std::memset(stream(16, 16, z), 0, 16);
+            bufs[0] = buffer_of(z);
+            offs[0] = z.off;
+            strides[0] = 0;
+        }
         // Everything streamed: now record.
         begin_rendering();
         VkCommandBuffer c = cb();
@@ -789,7 +796,10 @@ public:
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             bound_pipe_ = pipe;
         }
-        if (nb) vkCmdBindVertexBuffers2(c, 0, nb, bufs, offs, nullptr, strides);
+        // (No vertex data -- positions from the vertex index: the pipelines' vertex strides are dynamic state
+        // all the same, so a binding must still be set. Without one AMD's Linux driver (RADV) read undefined
+        // strides and crashed in vkCmdDraw: issue #7, VUID-vkCmdDraw-pStrides-04913.)
+        vkCmdBindVertexBuffers2(c, 0, nb ? nb : 1, bufs, offs, nullptr, strides);
         // Descriptors
         VkDescriptorBufferInfo ub0{buffer_of(dc.ubo0), dc.ubo0.off, dc.ubo0.size};
         VkDescriptorBufferInfo ub1{buffer_of(dc.ubo1), dc.ubo1.off, std::max<size_t>(dc.ubo1.size, 16)};
