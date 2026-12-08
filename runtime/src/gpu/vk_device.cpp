@@ -732,12 +732,15 @@ public:
             offs[b] = dc.vbuf[b].off;
             strides[b] = dc.stride[b];
         }
-        DrawCall key_dc = dc;  // constant attributes get their binding numbers here
+        // (The pipeline's view of the attributes: constant ones get their binding numbers here. Only these are
+        // copied -- a whole DrawCall is over 1 KB, per draw.)
+        VertexAttr kattr[16];
+        std::copy(dc.attr, dc.attr + dc.nattr, kattr);
         for (int i = 0; i < dc.nattr; ++i)
             if (dc.attr[i].constant) {
                 Slice s;
                 std::memcpy(stream(16, 16, s), dc.attr[i].value, 16);
-                key_dc.attr[i].binding = u8(nb);
+                kattr[i].binding = u8(nb);
                 bufs[nb] = buffer_of(s);
                 offs[nb] = s.off;
                 strides[nb] = 0;
@@ -756,9 +759,9 @@ public:
             Slice s;
             float* out = reinterpret_cast<float*>(stream(count * 16, 16, s));
             for (size_t v = 0; v < count; ++v) decode_attr(a.fmt, in + v * stride, out + v * 4);
-            key_dc.attr[i].fmt = kF32x4;
-            key_dc.attr[i].binding = u8(nb);
-            key_dc.attr[i].offset = 0;
+            kattr[i].fmt = kF32x4;
+            kattr[i].binding = u8(nb);
+            kattr[i].offset = 0;
             bufs[nb] = buffer_of(s);
             offs[nb] = s.off;
             strides[nb] = 16;
@@ -789,7 +792,7 @@ public:
         VkCommandBuffer c = cb();
         Prog* const prog = progs_[dc.prog.id - 1].get();
         const VkPipeline pipe = shader_wait_.wait([&] { return prog->state != 0; }) && prog->state == 1
-                                    ? pipeline(key_dc, nb)
+                                    ? pipeline(dc, kattr, nb)
                                     : VK_NULL_HANDLE;
         if (!pipe) return false;  // still being built in the background
         if (pipe != bound_pipe_) {
@@ -1395,7 +1398,7 @@ private:
         VkPipeline pipe = VK_NULL_HANDLE;
     };
     // The pipeline for a draw, waited for if still building (VK_NULL_HANDLE: failed, skip it).
-    VkPipeline pipeline(const DrawCall& dc, u32 nbind) {
+    VkPipeline pipeline(const DrawCall& dc, const VertexAttr* attr, u32 nbind) {
         PipeKey k{};
         k.prog = dc.prog.id;
         k.topology = u8(vk_topology(dc.rs.topology));
@@ -1410,12 +1413,19 @@ private:
         k.nattr = dc.nattr;
         k.nbind = u8(nbind);
         for (int i = 0; i < dc.nattr; ++i) {
-            k.attr[i][0] = dc.attr[i].location;
-            k.attr[i][1] = dc.attr[i].binding;
-            k.attr[i][2] = dc.attr[i].constant ? u8(kF32x4) : dc.attr[i].fmt;
-            k.offset[i] = dc.attr[i].constant ? 0 : dc.attr[i].offset;
+            k.attr[i][0] = attr[i].location;
+            k.attr[i][1] = attr[i].binding;
+            k.attr[i][2] = attr[i].constant ? u8(kF32x4) : attr[i].fmt;
+            k.offset[i] = attr[i].constant ? 0 : attr[i].offset;
         }
-        Pipe* p = get_pipe(k, async_);
+        // (Consecutive draws mostly share a pipeline: the last one is kept, skipping the key hash.)
+        Pipe* p;
+        if (last_pipe_ && !std::memcmp(&k, &last_pipe_key_, sizeof k)) p = last_pipe_;
+        else {
+            p = get_pipe(k, async_);
+            last_pipe_ = p;
+            last_pipe_key_ = k;
+        }
         shader_wait_.wait([&] { return p->state != 0; });
         return p->state == 1 ? p->pipe : VK_NULL_HANDLE;
     }
@@ -1699,6 +1709,8 @@ private:
     std::vector<std::unique_ptr<Prog>> progs_;
     std::unordered_map<u64, u32> programs_by_key_;
     std::unordered_map<u64, std::unique_ptr<Pipe>> pipes_;
+    Pipe* last_pipe_ = nullptr;  // (pipeline(): the last draw's pipeline and its key)
+    PipeKey last_pipe_key_{};
     Workers workers_;
     bool async_ = true;
     float max_aniso_ = 1.0f;  // HOTD3_ANISOTROPIC

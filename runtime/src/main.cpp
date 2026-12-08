@@ -51,6 +51,7 @@
 #include "settings.h"
 #include "mmio.h"
 #include "platform.h"
+#include "gpu/pgraph.h"
 #include "hotd3/memory.h"
 #include "hotd3/recomp.h"
 #include "xbe.h"
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
     updater::cleanup();  // (what an earlier update left behind)
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep logs when the guest aborts
     platform::init_process();
+    if (std::getenv("HOTD3_VP_SELFTEST")) return gpu::pgraph::vp_selftest_main();  // (testing)
     std::string xbe_path;  // empty: the installed one (install::xbe_path())
     bool headless = false, want_launcher = false, no_launcher = false, no_settings = false, extract_gunmarks = false;
     std::string install_pic, install_chd, install_netboot;

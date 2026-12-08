@@ -188,6 +188,234 @@ void run_program(VpState& s, u32 start) {
     }
 }
 
+// The same program, decoded once: the fields above pulled out of each instruction ahead of time,
+// for the CPU's own use of vertex programs (the widescreen measuring runs them for thousands of
+// vertices a frame). Must give exactly run_program's results (HOTD3_VP_SELFTEST compares them).
+struct DecOperand {
+    u8 mux;        // 1 R, 2 V, 3 C (else zero)
+    u8 reg;        // R: register (12 = oPos)
+    u8 swz[4];
+    bool neg;
+};
+struct DecInst {
+    u8 ilu, mac;
+    DecOperand op[3];
+    u8 vreg;       // V operand register
+    int cidx;      // C operand index (before a0)
+    bool use_a0;
+    u8 out_r, mac_mask, ilu_mask, o_mask, orb, out_mux;
+    u32 out_addr;
+    bool final_;
+};
+u64 g_vp_code_version = 1;  // bumped by every SET_TRANSFORM_PROGRAM write
+struct DecProgram {
+    u64 version = 0;
+    u32 start = ~0u;
+    std::vector<DecInst> inst;
+};
+
+DecOperand decode_operand(const u32* t, int mux, int rreg, int neg_word, int neg_bit, int swz_word, int swz_bit) {
+    DecOperand o{};
+    o.mux = u8(mux);
+    o.reg = u8(rreg);
+    for (int i = 0; i < 4; ++i) o.swz[i] = u8(field(t, swz_word, swz_bit + 2 * (3 - i), 2));
+    o.neg = field(t, neg_word, neg_bit, 1) != 0;
+    return o;
+}
+
+const DecProgram& decoded_program(u32 start) {
+    thread_local DecProgram cache[4];
+    thread_local unsigned next = 0;
+    for (auto& d : cache)
+        if (d.version == g_vp_code_version && d.start == start) return d;
+    DecProgram& d = cache[next++ % 4];
+    d.version = g_vp_code_version;
+    d.start = start;
+    d.inst.clear();
+    for (u32 pc = start; pc < 136; ++pc) {
+        const u32* t = g_vp.code[pc];
+        DecInst in{};
+        in.ilu = u8(field(t, 1, 25, 3));
+        in.mac = u8(field(t, 1, 21, 4));
+        in.op[0] = decode_operand(t, int(field(t, 2, 26, 2)), int(field(t, 2, 28, 4)), 1, 8, 1, 0);
+        in.op[1] = decode_operand(t, int(field(t, 2, 11, 2)), int(field(t, 2, 13, 4)), 2, 25, 2, 17);
+        in.op[2] = decode_operand(t, int(field(t, 3, 28, 2)), int((field(t, 2, 0, 2) << 2) | field(t, 3, 30, 2)), 2, 10, 2, 2);
+        in.vreg = u8(field(t, 1, 9, 4));
+        in.cidx = int(field(t, 1, 13, 8));
+        in.use_a0 = field(t, 3, 1, 1) != 0;
+        in.out_r = u8(field(t, 3, 20, 4));
+        in.mac_mask = u8(field(t, 3, 24, 4));
+        in.ilu_mask = u8(field(t, 3, 16, 4));
+        in.o_mask = u8(field(t, 3, 12, 4));
+        in.orb = u8(field(t, 3, 11, 1));
+        in.out_addr = field(t, 3, 3, 8);
+        in.out_mux = u8(field(t, 3, 2, 1));
+        in.final_ = field(t, 3, 0, 1) != 0;
+        d.inst.push_back(in);
+        if (in.final_) break;
+    }
+    return d;
+}
+
+inline Vec4 dec_read(const DecInst& in, const DecOperand& o, const VpState& s) {
+    Vec4 src{};
+    switch (o.mux) {
+        case 1: src = o.reg == 12 ? s.o[kOutPos] : s.r[o.reg < 12 ? o.reg : 0]; break;
+        case 2: src = s.v[in.vreg]; break;
+        case 3: {
+            const int idx = in.cidx + (in.use_a0 ? s.a0 : 0);
+            src = (idx >= 0 && idx < 192) ? g_vp.c[idx] : Vec4{};
+            break;
+        }
+        default: break;
+    }
+    Vec4 out{src[o.swz[0]], src[o.swz[1]], src[o.swz[2]], src[o.swz[3]]};
+    if (o.neg)
+        for (auto& x : out) x = -x;
+    return out;
+}
+
+void run_program_decoded(VpState& s, u32 start) {
+    const DecProgram& prog = decoded_program(start);
+    for (const DecInst& in : prog.inst) {
+        const u32 ilu = in.ilu, mac = in.mac;
+        if (ilu || mac) {
+            // (Operands an operation doesn't use aren't read: reads have no side effects.)
+            const bool need_b = mac == 2 || (mac >= 4 && mac <= 12);
+            const bool need_c = ilu || mac == 3 || mac == 4;
+            const Vec4 a = mac ? dec_read(in, in.op[0], s) : Vec4{};
+            const Vec4 b = need_b ? dec_read(in, in.op[1], s) : Vec4{};
+            const Vec4 cc = need_c ? dec_read(in, in.op[2], s) : Vec4{};
+            Vec4 mres{}, ires{};
+            switch (mac) {
+                case 1: mres = a; break;
+                case 2: for (int i = 0; i < 4; ++i) mres[i] = hw_mul(a[i], b[i]); break;
+                case 3: for (int i = 0; i < 4; ++i) mres[i] = a[i] + cc[i]; break;
+                case 4: for (int i = 0; i < 4; ++i) mres[i] = hw_mul(a[i], b[i]) + cc[i]; break;
+                case 5: mres.fill(hw_mul(a[0], b[0]) + hw_mul(a[1], b[1]) + hw_mul(a[2], b[2])); break;
+                case 6: mres.fill(hw_mul(a[0], b[0]) + hw_mul(a[1], b[1]) + hw_mul(a[2], b[2]) + b[3]); break;
+                case 7: mres.fill(hw_mul(a[0], b[0]) + hw_mul(a[1], b[1]) + hw_mul(a[2], b[2]) + hw_mul(a[3], b[3])); break;
+                case 8: mres = {1.0f, hw_mul(a[1], b[1]), a[2], b[3]}; break;
+                case 9: for (int i = 0; i < 4; ++i) mres[i] = std::min(a[i], b[i]); break;
+                case 10: for (int i = 0; i < 4; ++i) mres[i] = std::max(a[i], b[i]); break;
+                case 11: for (int i = 0; i < 4; ++i) mres[i] = a[i] < b[i] ? 1.0f : 0.0f; break;
+                case 12: for (int i = 0; i < 4; ++i) mres[i] = a[i] >= b[i] ? 1.0f : 0.0f; break;
+                default: break;
+            }
+            const float x = cc[0];
+            switch (ilu) {
+                case 1: ires = cc; break;
+                case 2: ires.fill(1.0f / x); break;
+                case 3: {
+                    float r = 1.0f / x;
+                    if (std::fabs(r) < 5.42101e-20f) r = std::copysign(5.42101e-20f, r);
+                    if (std::fabs(r) > 1.884467e+19f) r = std::copysign(1.884467e+19f, r);
+                    ires.fill(r);
+                    break;
+                }
+                case 4: ires.fill(x == 0.0f ? INFINITY : (std::isinf(x) ? 0.0f : 1.0f / std::sqrt(std::fabs(x)))); break;
+                case 5: ires = {std::exp2(std::floor(x)), x - std::floor(x), std::exp2(x), 1.0f}; break;
+                case 6: {
+                    const float m = std::fabs(x);
+                    if (m == 0.0f) ires = {-INFINITY, 1.0f, -INFINITY, 1.0f};
+                    else {
+                        const float e = std::floor(std::log2(m));
+                        ires = {e, m / std::exp2(e), std::log2(m), 1.0f};
+                    }
+                    break;
+                }
+                case 7: {
+                    const float sx = std::max(cc[0], 0.0f), sy = std::max(cc[1], 0.0f);
+                    const float sw = std::clamp(cc[3], -(128.0f - 1.0f / 256), 128.0f - 1.0f / 256);
+                    ires = {1.0f, sx, sx > 0.0f ? std::exp2(sw * std::log2(sy)) : 0.0f, 1.0f};
+                    break;
+                }
+                default: break;
+            }
+            auto write_out = [&](const Vec4& val) {
+                if (!in.o_mask) return;
+                if (in.orb == 0) {
+                    if (in.out_addr < 192) vp_write(g_vp.c[in.out_addr], val, in.o_mask);
+                } else {
+                    vp_write(s.o[in.out_addr & 0xF], val, in.o_mask);
+                }
+            };
+            auto write_r = [&](u32 reg, const Vec4& val, u32 mask) {
+                if (!mask) return;
+                if (reg == 12) vp_write(s.o[kOutPos], val, mask);
+                else if (reg < 12) vp_write(s.r[reg], val, mask);
+            };
+            if (mac) {
+                if (mac == 13) s.a0 = int(std::floor(a[0] + 0.001f));
+                else {
+                    write_r(in.out_r, mres, (ilu && in.out_r == 1) ? 0 : in.mac_mask);
+                    if (in.out_mux == 0) write_out(mres);
+                }
+            }
+            if (ilu) {
+                write_r(mac ? 1 : in.out_r, ires, in.ilu_mask);
+                if (in.out_mux == 1) write_out(ires);
+            }
+        }
+        if (in.final_) break;
+    }
+}
+
+// HOTD3_VP_SELFTEST: random programs and inputs through both interpreters; every output must match bit for bit.
+int vp_selftest() {
+    u64 rng = 0x1234567ull;
+    auto rnd = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return u32(rng); };
+    auto rndf = [&] { const u32 r = rnd(); return float(int(r % 2001) - 1000) / 37.0f; };
+    const auto saved_code = std::vector<u32>(&g_vp.code[0][0], &g_vp.code[0][0] + 136 * 4);
+    std::vector<Vec4> saved_c(g_vp.c, g_vp.c + 192);
+    int bad = 0;
+    for (int iter = 0; iter < 20000 && bad < 10; ++iter) {
+        const u32 start = rnd() % 8, len = 1 + rnd() % 24;
+        for (u32 pc = 0; pc < 136; ++pc)
+            for (int w = 0; w < 4; ++w) g_vp.code[pc][w] = rnd();
+        for (u32 pc = start; pc < 136; ++pc) g_vp.code[pc][3] &= ~1u;
+        if (start + len < 136) g_vp.code[start + len][3] |= 1u;
+        ++g_vp_code_version;
+        for (auto& c : g_vp.c) c = {rndf(), rndf(), rndf(), rndf()};
+        const std::vector<Vec4> c0(g_vp.c, g_vp.c + 192);
+        VpState a{}, b{};
+        for (int i = 0; i < 16; ++i) a.v[i] = {rndf(), rndf(), rndf(), rndf()};
+        a.a0 = int(rnd() % 8);
+        b = a;
+        run_program(a, start);
+        const std::vector<Vec4> ca(g_vp.c, g_vp.c + 192);
+        std::copy(c0.begin(), c0.end(), g_vp.c);
+        run_program_decoded(b, start);
+        const bool same = !std::memcmp(a.r, b.r, sizeof a.r) && !std::memcmp(a.o, b.o, sizeof a.o) && a.a0 == b.a0 &&
+                          !std::memcmp(ca.data(), g_vp.c, sizeof(Vec4) * 192);
+        if (!same) {
+            ++bad;
+            std::fprintf(stderr, "[vp-selftest] mismatch at iteration %d (start %u, length %u)\n", iter, start, len);
+        }
+    }
+    {  // speed: one 20-instruction program of MOV..DP4 (typical transform code), many vertices
+        for (u32 pc = 0; pc < 20; ++pc) {
+            g_vp.code[pc][1] = (g_vp.code[pc][1] & ~(0x7Fu << 21)) | ((1 + rnd() % 7) << 21);
+            g_vp.code[pc][3] = (g_vp.code[pc][3] & ~1u) | (pc == 19 ? 1u : 0u);
+        }
+        ++g_vp_code_version;
+        VpState v{};
+        auto time = [&](auto&& run) {
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 200000; ++i) { v.v[0][0] = float(i); run(v); }
+            return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / 200000;
+        };
+        const double slow = time([](VpState& x) { run_program(x, 0); });
+        const double fast = time([](VpState& x) { run_program_decoded(x, 0); });
+        std::fprintf(stderr, "[vp-selftest] per vertex: %.0f ns before, %.0f ns decoded\n", slow, fast);
+    }
+    std::copy(saved_code.begin(), saved_code.end(), &g_vp.code[0][0]);
+    std::copy(saved_c.begin(), saved_c.end(), g_vp.c);
+    ++g_vp_code_version;
+    std::fprintf(stderr, "[vp-selftest] %s\n", bad ? "FAILED" : "20000 random programs: identical");
+    return bad ? 1 : 0;
+}
+
 // ================================================================ vertex fetch
 
 Vec4 g_current[16];  // inline attribute values (SET_VERTEX_DATA*)
@@ -561,7 +789,7 @@ Vertex transform(VpState& s) {
     if (program) {
         for (auto& r : s.r) r = {0, 0, 0, 0};
         s.a0 = 0;
-        run_program(s, k(0x1EA0));
+        run_program_decoded(s, k(0x1EA0));
     } else {
         fixed_function(s);
     }
@@ -1925,6 +2153,8 @@ void flush_draw_impl() {
 
 using namespace detail;
 
+int vp_selftest_main() { return vp_selftest(); }
+
 std::string take_cpu_report() {
     char b[400];
     static u64 last_vertex = 0;
@@ -1970,7 +2200,7 @@ void method(u32 m, u32 data) {
     (void)use_gl;
     if (m == 0x130 && glb::active()) glb::flush();  // FLIP_STALL: end of frame
     if (m >= 0x0B00 && m < 0x0B80) {  // SET_TRANSFORM_PROGRAM: 4 dwords per slot
-        if (g_vp.load_slot < 136) g_vp.code[g_vp.load_slot][g_vp.load_word] = data;
+        if (g_vp.load_slot < 136) g_vp.code[g_vp.load_slot][g_vp.load_word] = data, ++g_vp_code_version;
         if (++g_vp.load_word == 4) { g_vp.load_word = 0; ++g_vp.load_slot; }
         return;
     }

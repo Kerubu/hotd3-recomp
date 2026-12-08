@@ -23,6 +23,7 @@ struct Host {
 
 void init(const Host& host);
 void method(uint32_t m, uint32_t data);  // called after kelvin[m/4] = data
+int vp_selftest_main();  // HOTD3_VP_SELFTEST: the decoded vertex-program interpreter against the reference
 std::string take_cpu_report();  // HOTD3_TRACE_HITCH: draw setup time since the last call
 std::string profile_report();            // time spent since the last call (HOTD3_FPS)
 
