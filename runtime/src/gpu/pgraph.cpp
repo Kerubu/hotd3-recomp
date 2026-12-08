@@ -30,6 +30,7 @@ Host g_host;
 
 // HOTD3_FPS profiling counters (ns / counts since last report)
 std::atomic<u64> g_ns_state{0}, g_ns_assemble{0}, g_ns_xform{0}, g_xf_gpu{0};
+std::atomic<u64> g_ns_wide_vp{0}, g_wide_vp_verts{0}, g_wide_draws{0};
 std::atomic<u64> g_ns_flush{0}, g_ns_state_all{0}, g_ns_wide{0}, g_wide_verts{0}, g_ns_gpu_path{0}, g_gpu_path_draws{0};  // HOTD3_TRACE_HITCH ([load])
 std::atomic<u64> g_ns_clear{0}, g_ns_vertex{0}, g_ns_raster{0}, g_draws{0}, g_pixels{0}, g_xf_verts{0}, g_xf_ff{0};
 // Feature usage per draw (HOTD3_GPU_STATS=1), to find what the renderer is missing.
@@ -979,6 +980,31 @@ void DrawState::own_target_bounds(const Vertex* v, size_t n) {
     fbx1 = x1 + kMargin;
     fby1 = y1 + kMargin;
     fb_bounds = true;
+}
+
+// Only where a fixed-function vertex lands (x, y, z, w; the rest left zero), for the widescreen
+// measuring: the same arithmetic as transform() for unskinned fixed-function vertices, without
+// decoding the other attributes or computing texture coordinates -- the measuring's main cost
+// (the chapter 1 gate and car park measure ~2 million vertices a second at 8x fast forward).
+Vertex fetch_array_vertex(u32 index);
+bool position_only_ff() { return !g_ff.program && g_ff.skin_count == 0; }
+void fetch_array_position_ff(u32 index, Vertex& out) {  // (sets x, y, z, w only)
+    const ArrayAttr& at = g_arrays[0];
+    const Vec4 pos = at.enabled ? decode_attr(at.fmt, ram(at.base + index * at.stride)) : g_current[0];
+    const Vec4 p = mul(pos, g_ff.composite);
+    float w = p[3];
+    if (std::fabs(w) < 5.42101e-20f) w = std::copysign(5.42101e-20f, w == 0 ? 1.0f : w);
+    out.x = p[0] / w + g_ff.vp_off[0];
+    out.y = p[1] / w + g_ff.vp_off[1];
+    out.z = p[2] / w;
+    out.w = w;
+}
+// Where vertex `index` lands (x, y, z, w valid), the cheap way where it can.
+Vertex fetch_array_where(u32 index) {
+    if (!position_only_ff()) return fetch_array_vertex(index);
+    Vertex v{};
+    fetch_array_position_ff(index, v);
+    return v;
 }
 
 Vertex fetch_array_vertex(u32 index) {
@@ -2070,8 +2096,8 @@ bool try_draw_ff_gpu_impl() {
     d.mesh_lo = lo; d.mesh_hi = hi;
     // (Shell parts with 64 or more vertices -- the brass rim -- are measured too: their first vertex shows them.)
     if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])) ||
-                              (hi - lo < 2048 && shellish(fetch_array_vertex(lo))))) {
-        FineNs prof_wide{g_ns_wide};
+                              (hi - lo < 2048 && shellish(fetch_array_where(lo))))) {
+        FineNs prof_wide{g_ff.program ? g_ns_wide_vp : g_ns_wide};
         struct PositionOnly { PositionOnly() { t_position_only = true; } ~PositionOnly() { t_position_only = false; } } position_only;
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
@@ -2082,25 +2108,34 @@ bool try_draw_ff_gpu_impl() {
         // shards, distortion meshes), and the rest needn't be transformed -- on the CPU, through
         // the vertex program interpreter, thousands per draw (frame drops in 16:9 otherwise).
         const bool big = hi - lo >= 64;
-        for (u32 i = lo; i <= hi; ++i) {
-            vs.push_back(fetch_array_vertex(i));
-            const Vertex& vx = vs.back();
-            if (i == lo) note_layer(vx.w, vx.z);
-            flat = flat && screen_layer_w(vx.w, vs.front().w);
+        const bool fast = position_only_ff();
+        // (Fast: positions only, nothing stored; vertices are fetched again below if a HUD piece needs them.)
+        Vertex first{}, cur{};
+        size_t n = 0;
+        for (u32 i = lo; i <= hi; ++i, ++n) {
+            if (fast) fetch_array_position_ff(i, cur);
+            else vs.push_back(fetch_array_vertex(i));
+            const Vertex& vx = fast ? cur : vs.back();
+            if (i == lo) { note_layer(vx.w, vx.z); first.x = vx.x; first.y = vx.y; first.z = vx.z; first.w = vx.w; }
+            flat = flat && screen_layer_w(vx.w, first.w);
             d.bw0 = i == lo ? vx.w : std::min(d.bw0, vx.w); d.bw1 = i == lo ? vx.w : std::max(d.bw1, vx.w);
             d.bz0 = i == lo ? vx.z : std::min(d.bz0, vx.z); d.bz1 = i == lo ? vx.z : std::max(d.bz1, vx.z);
             x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
-            if (big && !flat && !(hi - lo < 2048 && shellish(vs.front()))) break;
+            if (big && !flat && !(hi - lo < 2048 && shellish(first))) { ++n; break; }
         }
-        g_wide_verts += vs.size();
-        const bool measured = vs.size() == size_t(hi - lo + 1);
+        g_wide_verts += n;
+        ++g_wide_draws;
+        if (g_ff.program) g_wide_vp_verts += n;
+        const bool measured = n == size_t(hi - lo + 1);
         d.classify_wide(flat, x0, x1, y0, y1);
         // (3D HUD pieces -- the shells -- move whole; their other passes, whose vertices the CPU
         // can't evaluate, are recognised by their vertex data: mesh_key.)
         if (measured || (!flat && hi - lo < 8192)) hud_vertices = size_t(hi - lo + 1);
         // HUD pieces: triangle bounds for the backend's per-element decision.
         if (flat && gl_prim == 0x0004 && d.surf.width == 640 && d.surf.height == 480) {  // HUD: screen-size targets
+            if (fast)  // (texture coordinates too, for these few)
+                for (size_t m = 0; m < n; ++m) vs.push_back(fetch_array_vertex(lo + u32(m)));
             hud_vertices = vs.size();
             for (size_t t = 0; t + 2 < idx.size(); t += 3) {
                 const Vertex &a = vs[idx[t]], &b = vs[idx[t + 1]], &c = vs[idx[t + 2]];
@@ -2113,7 +2148,7 @@ bool try_draw_ff_gpu_impl() {
         }
     }
     // 4:3: only the shells are measured (the crosshair shows while a player's shells are on screen).
-    else if (!glb::widescreen() && hi - lo < 2048 && d.surf.width == 640 && d.surf.height == 480 && shellish(fetch_array_vertex(lo))) {
+    else if (!glb::widescreen() && hi - lo < 2048 && d.surf.width == 640 && d.surf.height == 480 && shellish(fetch_array_where(lo))) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         for (u32 i = lo; i <= hi; ++i) {
             const Vertex vx = fetch_array_vertex(i);
@@ -2254,13 +2289,15 @@ using namespace detail;
 int vp_selftest_main() { return vp_selftest(); }
 
 std::string take_cpu_report() {
-    char b[400];
+    char b[600];
     static u64 last_vertex = 0;
     const u64 vx = g_ns_vertex.load();
-    std::snprintf(b, sizeof b, "; draws in all %.0f ms, of it GPU-path draws %.0f ms (%llu), draw state %.0f ms, CPU vertices %.0f ms, 16:9 measuring %.0f ms (%llu vertices)",
+    std::snprintf(b, sizeof b, "; draws in all %.0f ms, of it GPU-path draws %.0f ms (%llu), draw state %.0f ms, CPU vertices %.0f ms, 16:9 measuring %.0f ms (%llu vertices, %llu draws; vertex programs %.0f ms, %llu vertices)",
                   g_ns_flush.exchange(0) / 1e6, g_ns_gpu_path.exchange(0) / 1e6, (unsigned long long)g_gpu_path_draws.exchange(0),
-                  g_ns_state_all.exchange(0) / 1e6, double(vx - std::min(vx, last_vertex)) / 1e6, g_ns_wide.exchange(0) / 1e6,
-                  (unsigned long long)g_wide_verts.exchange(0));
+                  g_ns_state_all.exchange(0) / 1e6, double(vx - std::min(vx, last_vertex)) / 1e6,
+                  (g_ns_wide.load() + g_ns_wide_vp.load()) / 1e6, (unsigned long long)g_wide_verts.exchange(0),
+                  (unsigned long long)g_wide_draws.exchange(0), g_ns_wide_vp.exchange(0) / 1e6, (unsigned long long)g_wide_vp_verts.exchange(0));
+    g_ns_wide = 0;
     last_vertex = vx;
     return b;
 }
