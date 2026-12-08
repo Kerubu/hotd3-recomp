@@ -1245,7 +1245,10 @@ DrawState make_draw_state() {
         d.poly_offset_scale = kf(0x384);
         d.poly_offset_bias = kf(0x388);
     }
-    d.w_buffer = (k(0x290) & 0x10000) != 0 && d.surf.zeta_fmt != 0 && !std::getenv("HOTD3_NO_WBUFFER");
+    // (getenv read once: on Windows it is a slow, locked, case-insensitive search of the whole environment --
+    // per 3D draw it cost about a third of the GPU thread's draw setup, and more with Steam's extra variables.)
+    static const bool no_wbuffer = std::getenv("HOTD3_NO_WBUFFER") != nullptr;
+    d.w_buffer = (k(0x290) & 0x10000) != 0 && d.surf.zeta_fmt != 0 && !no_wbuffer;
     if (static const bool tz = std::getenv("HOTD3_TRACE_ZFMT") != nullptr; tz) {
         static std::set<std::pair<u32, u32>> seen;
         static int n = 0;
