@@ -66,6 +66,14 @@ struct ProfScope {
     explicit ProfScope(Prof& pr) : p(pr) {}
     ~ProfScope() { p.t += std::chrono::steady_clock::now() - t0; ++p.n; }
 };
+// The finer timers inside a draw (HOTD3_TRACE_HITCH only: each costs two clock reads, per draw).
+const bool g_fine_prof = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+struct FineProf {
+    Prof& p;
+    std::chrono::steady_clock::time_point t0{};
+    explicit FineProf(Prof& pr) : p(pr) { if (g_fine_prof) t0 = std::chrono::steady_clock::now(); }
+    ~FineProf() { if (g_fine_prof) { p.t += std::chrono::steady_clock::now() - t0; ++p.n; } }
+};
 
 u64 hash_bytes(const u8* p, size_t n) {
     // Four independent lanes so the multiplies overlap (a single chain is latency-bound).
@@ -2769,7 +2777,7 @@ void request_draw_trace(const std::string& dir) {
 void submit_draw() {
     u8* p = g_dev->stream(sizeof(DrawUbo), g_dev->ubo_align(), g_dc.ubo0);
     std::memcpy(p, &g_draw_ubo, sizeof(DrawUbo));
-    { ProfScope prof(g_prof_dev); g_dev->draw(g_dc); }
+    { FineProf prof(g_prof_dev); g_dev->draw(g_dc); }
     trace_draw();
 }
 
@@ -3019,8 +3027,8 @@ void put4(float* dst, const Vec4& v) { std::memcpy(dst, v.data(), 16); }
 void put_mat(float* dst, const Mat4& m) { for (int r = 0; r < 4; ++r) std::memcpy(dst + 4 * r, m[r].data(), 16); }
 
 // Structural state of the generated vertex shader.
-std::vector<u32> ff_vs_key(const FfState& f, u32 cmp_mask) {
-    std::vector<u32> k;
+void ff_vs_key_into(std::vector<u32>& k, const FfState& f, u32 cmp_mask) {
+    k.clear();
     k.push_back(u32(f.skin_count) | (f.skin_mix ? 0x10u : 0) | (f.normalize ? 0x20u : 0) | (f.lighting ? 0x40u : 0) |
                 (f.local_eye ? 0x80u : 0) | (f.specular_enable ? 0x100u : 0) | (f.separate_specular ? 0x200u : 0) |
                 (f.two_sided ? 0x400u : 0) | (f.has_back_diffuse ? 0x800u : 0) | (f.has_back_specular ? 0x1000u : 0) |
@@ -3036,7 +3044,6 @@ std::vector<u32> ff_vs_key(const FfState& f, u32 cmp_mask) {
         k.push_back(w);
         for (int c = 0; c < 4; ++c) k.push_back(f.texgen[i][c]);
     }
-    return k;
 }
 
 std::string ff_vertex_source(const FfState& f, u32 cmp_mask) {
@@ -3228,7 +3235,8 @@ vec3 nrm3(vec3 v) { float l = length(v); return l > 0.0 ? v / l : v; }
 std::map<std::vector<u32>, std::string> g_ff_vs;  // vertex shader sources by key
 
 dev::Program program_for_ff(const DrawState& d, const FfState& f, u32 cmp_mask) {
-    const std::vector<u32> vk = ff_vs_key(f, cmp_mask);
+    static std::vector<u32> vk;
+    ff_vs_key_into(vk, f, cmp_mask);
     static ShaderKey key;
     key.words.clear();
     make_key_into(key, d);
@@ -3247,9 +3255,11 @@ dev::Program program_for_ff(const DrawState& d, const FfState& f, u32 cmp_mask) 
 
 // Shared GPU-vertex draw: uploads the arrays (attributes in `used`), sets culling,
 // binds the program from `program` and the uniform block written by `fill_ubo`.
+// (program and fill_ubo are templates, not std::function: their captures are too big for its
+// inline storage, so each draw paid two heap allocations.)
+template <class ProgramFn, class FillFn>
 bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& idx, const int* used, int nused,
-              size_t ubo_size, const std::function<dev::Program(u32 cmp_mask)>& program,
-              const std::function<void(u8* dst)>& fill_ubo) {
+              size_t ubo_size, const ProgramFn& program, const FillFn& fill_ubo) {
     if (idx.empty()) return true;
     // Upload sizes first: bail out (CPU path) before touching any GL state.
     struct Group { u32 stride, lo, hi; size_t off; };
@@ -3287,13 +3297,13 @@ bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& 
     total += idx.size() * 4 + ubo_size + 512;
     if (total > (8u << 20)) return false;
     dev::Program prog;
-    { ProfScope prof(g_prof_lookup); prog = program(cmp_mask); }
+    { FineProf prof(g_prof_lookup); prog = program(cmp_mask); }
     if (!prog) return false;
 
     poll_readbacks();
     ProfScope prof(g_prof_draw);
     ColorSurface* cs;
-    { ProfScope prof_t(g_prof_target); cs = bind_target(d.surf); }
+    { FineProf prof_t(g_prof_target); cs = bind_target(d.surf); }
     if (!cs) return true;
     smaa_before_overlay(d, cs);
     if (!cs) return true;

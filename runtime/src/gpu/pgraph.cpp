@@ -39,6 +39,14 @@ struct ScopedNs {
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     ~ScopedNs() { acc += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()); }
 };
+// (The [load] line's draw timers: only when tracing -- clock reads per draw add up.)
+const bool g_fine_ns = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+struct FineNs {
+    std::atomic<u64>& acc;
+    std::chrono::steady_clock::time_point t0{};
+    explicit FineNs(std::atomic<u64>& a) : acc(a) { if (g_fine_ns) t0 = std::chrono::steady_clock::now(); }
+    ~FineNs() { if (g_fine_ns) acc += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()); }
+};
 const u32* K = nullptr;  // kelvin state
 inline u32 k(u32 method) { return K[method / 4]; }
 inline float kf(u32 method) { float f; std::memcpy(&f, &K[method / 4], 4); return f; }
@@ -1895,7 +1903,7 @@ static bool shellish(const Vertex& v) {
 
 bool try_draw_ff_gpu_impl();
 bool try_draw_ff_gpu() {
-    ScopedNs prof{g_ns_gpu_path};
+    FineNs prof{g_ns_gpu_path};
     ++g_gpu_path_draws;
     return try_draw_ff_gpu_impl();
 }
@@ -1951,9 +1959,8 @@ bool try_draw_ff_gpu_impl() {
     }
 
     ScopedNs prof{g_ns_raster};
-    const auto t_state = std::chrono::steady_clock::now();
-    DrawState d = make_draw_state();
-    g_ns_state_all += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t_state).count());
+    DrawState d;
+    { FineNs prof_state{g_ns_state_all}; d = make_draw_state(); }
     if (!d.surf.width || !d.surf.height) return true;
     d.gl_prim = gl_prim;
     d.gpu_two_sided = g_ff.two_sided && gl_prim == 0x0004;
@@ -1973,7 +1980,7 @@ bool try_draw_ff_gpu_impl() {
     // (Shell parts with 64 or more vertices -- the brass rim -- are measured too: their first vertex shows them.)
     if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])) ||
                               (hi - lo < 2048 && shellish(fetch_array_vertex(lo))))) {
-        ScopedNs prof_wide{g_ns_wide};
+        FineNs prof_wide{g_ns_wide};
         struct PositionOnly { PositionOnly() { t_position_only = true; } ~PositionOnly() { t_position_only = false; } } position_only;
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
@@ -2060,7 +2067,7 @@ bool try_draw_ff_gpu_impl() {
 
 void flush_draw_impl();
 void flush_draw() {
-    ScopedNs prof{g_ns_flush};
+    FineNs prof{g_ns_flush};
     flush_draw_impl();
 }
 void flush_draw_impl() {

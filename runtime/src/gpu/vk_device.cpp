@@ -897,7 +897,16 @@ public:
             ds.s_read = o.s_read; ds.s_write = o.s_write; ds.s_ref = o.s_ref;
         }
         if (all && !r.poly_offset) ds.bias_units = ds.bias_scale = __builtin_nanf("");  // (never set yet: set on first use)
-        if (all && !r.stencil_test) ds.s_read = ds.s_write = ds.s_ref = 0xFFFFFFFFu, ds.s_func = VK_COMPARE_OP_MAX_ENUM;
+        if (all && !r.stencil_test) {
+            // (Dynamic stencil ops must be set before any draw in a command buffer, used or not -- the
+            // validation layers flagged VUID-vkCmdDraw-None-07848 when a buffer's first draws had no
+            // stencil test. Set to a neutral state; the first draw with stencil sets its own.)
+            vkCmdSetStencilOp(c, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP,
+                              VK_COMPARE_OP_ALWAYS);
+            ds.s_fail = ds.s_zpass = ds.s_zfail = VK_STENCIL_OP_KEEP;
+            ds.s_func = VK_COMPARE_OP_ALWAYS;
+            ds.s_read = ds.s_write = ds.s_ref = 0xFFFFFFFFu;
+        }
         dyn_ = ds;
         dyn_valid_ = true;
         if (idx) {
