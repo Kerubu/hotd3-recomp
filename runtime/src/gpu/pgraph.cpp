@@ -361,6 +361,10 @@ float fog_factor(float d) {
     return std::isnan(r) ? 1.0f : r;
 }
 
+// Set while the CPU only needs where vertices land (positions, texture coordinates): the widescreen
+// measuring of draws. Lighting and fog are then skipped -- most of the fixed-function cost per vertex.
+thread_local bool t_position_only = false;
+
 void fixed_function(VpState& s) {
     const FfState& f = g_ff;
     const Vec4& pos = s.v[0];
@@ -511,6 +515,12 @@ void fixed_function(VpState& s) {
             d1 = back && !f.lighting && f.has_back_specular ? s.v[8] : specular;
         }
     };
+    if (t_position_only) {
+        s.o[kOutD0] = diffuse;
+        s.o[kOutD1] = specular;
+        s.o[kOutPos] = mul(f.skin_count ? epos : pos, f.composite);
+        return;
+    }
     Vec4 d0, d1;
     light_side(false, d0, d1);
     s.o[kOutD0] = d0;
@@ -1736,6 +1746,7 @@ bool try_draw_ff_gpu_impl() {
     if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])) ||
                               (hi - lo < 2048 && shellish(fetch_array_vertex(lo))))) {
         ScopedNs prof_wide{g_ns_wide};
+        struct PositionOnly { PositionOnly() { t_position_only = true; } ~PositionOnly() { t_position_only = false; } } position_only;
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         static std::vector<Vertex> vs;
