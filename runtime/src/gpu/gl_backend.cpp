@@ -934,8 +934,14 @@ struct ShaderKeyHash {
     }
 };
 
+void make_key_into(ShaderKey& k, const DrawState& d);
 ShaderKey make_key(const DrawState& d) {
     ShaderKey k;
+    make_key_into(k, d);
+    return k;
+}
+// (Fills k.words after what is already there: callers reuse one buffer per draw.)
+void make_key_into(ShaderKey& k, const DrawState& d) {
     for (int i = 0; i < 4; ++i)
         k.words.push_back(((d.stage_modes >> (5 * i)) & 0x1F) | ((i < d.tex_used && d.tex[i].enabled) ? 0x100u : 0u) |
                           ((i < d.tex_used && d.tex[i].enabled && d.tex[i].cube) ? 0x200u : 0u) |
@@ -963,8 +969,22 @@ ShaderKey make_key(const DrawState& d) {
     k.words.push_back(d.point_sprite ? 1 : 0);
     k.words.push_back(d.dot_mapping | d.other_stage_input);
     k.words.push_back(d.gpu_two_sided ? 1 : 0);
-    return k;
 }
+
+// Per draw, the program lookups built new keys (heap vectors) and hashed them into the maps: a few
+// microseconds a draw, hundreds of draws a frame. Consecutive draws mostly use the same program, so
+// the last key and its map entry are kept, and the key buffers are reused. (The maps never drop entries.)
+template <class V>
+struct LastLookup {
+    ShaderKey key;
+    V* value = nullptr;
+    V& get(std::unordered_map<ShaderKey, V, ShaderKeyHash>& map, const ShaderKey& k) {
+        if (value && k.words == key.words) return *value;
+        key.words = k.words;
+        value = &map[k];
+        return *value;
+    }
+};
 
 std::string fragment_source(const ShaderKey& key, const DrawState& d) {
     std::string s = std::string("#version 450\n") + kDrawBlock + R"(layout(location = 0) in vec4 vD0;
@@ -3207,10 +3227,13 @@ std::map<std::vector<u32>, std::string> g_ff_vs;  // vertex shader sources by ke
 
 dev::Program program_for_ff(const DrawState& d, const FfState& f, u32 cmp_mask) {
     const std::vector<u32> vk = ff_vs_key(f, cmp_mask);
-    ShaderKey key = make_key(d);
+    static ShaderKey key;
+    key.words.clear();
+    make_key_into(key, d);
     key.words.push_back(0xFFFFFFFFu);  // separates the vertex shader key
     key.words.insert(key.words.end(), vk.begin(), vk.end());
-    dev::Program& p = g_programs[key];
+    static LastLookup<dev::Program> last;
+    dev::Program& p = last.get(g_programs, key);
     if (p) return p;
     std::string& vs = g_ff_vs[vk];
     if (vs.empty()) vs = ff_vertex_source(f, cmp_mask);
@@ -3535,7 +3558,8 @@ struct VpShader { std::string src; bool tried = false; };  // empty src: not tra
 std::unordered_map<ShaderKey, VpShader, ShaderKeyHash> g_vp_vs;
 
 dev::Program program_for_vp(const DrawState& d, const FfState& f, const VpInfo& vp, u32 cmp_mask) {
-    ShaderKey vk;
+    static ShaderKey vk;
+    vk.words.clear();
     vk.words.push_back(vp.start);
     vk.words.push_back(cmp_mask);
     vk.words.push_back(f.fog ? (0x10000u | f.fog_mode) : 0u);
@@ -3543,16 +3567,20 @@ dev::Program program_for_vp(const DrawState& d, const FfState& f, const VpInfo& 
         for (int w = 0; w < 4; ++w) vk.words.push_back(vp.code[pc][w]);
         if (vp.code[pc][3] & 1) break;
     }
-    VpShader& sh = g_vp_vs[vk];
+    static LastLookup<VpShader> last_vs;
+    VpShader& sh = last_vs.get(g_vp_vs, vk);
     if (!sh.tried) {
         sh.tried = true;
         sh.src = vp_vertex_source(vp.code, vp.start, cmp_mask, f);
     }
     if (sh.src.empty()) return {};
-    ShaderKey key = make_key(d);
+    static ShaderKey key;
+    key.words.clear();
+    make_key_into(key, d);
     key.words.push_back(0xFFFFFFFEu);
     key.words.insert(key.words.end(), vk.words.begin(), vk.words.end());
-    dev::Program& p = g_programs[key];
+    static LastLookup<dev::Program> last;
+    dev::Program& p = last.get(g_programs, key);
     if (!p) p = g_dev->program(sh.src, fragment_source(make_key(d), d));
     return p;
 }
@@ -3564,15 +3592,16 @@ bool draw_vp(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
     struct VpUbo { float c[192][4]; float g[4][4]; };
     return draw_gpu(
         d, arr, idx, kAll, 16, sizeof(VpUbo), [&](u32 cmp) { return program_for_vp(d, f, vp, cmp); },
-        [&](u8* dst) {
-            VpUbo u{};
-            for (int i = 0; i < 192; ++i) std::memcpy(u.c[i], vp.consts[i].data(), 16);
-            u.g[0][0] = float(d.surf.width);
-            u.g[0][1] = float(d.surf.height);
-            u.g[0][2] = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
-            u.g[1][0] = f.fog_p0;
-            u.g[1][1] = f.fog_p1;
-            std::memcpy(dst, &u, sizeof u);
+        [&](u8* dst) {  // (written straight into the upload buffer: no 3 KB copy on the stack per draw)
+            static_assert(sizeof(vp.consts[0]) == 16);
+            std::memcpy(dst + offsetof(VpUbo, c), vp.consts, sizeof(VpUbo::c));
+            float g[4][4] = {};
+            g[0][0] = float(d.surf.width);
+            g[0][1] = float(d.surf.height);
+            g[0][2] = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
+            g[1][0] = f.fog_p0;
+            g[1][1] = f.fog_p1;
+            std::memcpy(dst + offsetof(VpUbo, g), g, sizeof g);
         });
 }
 
