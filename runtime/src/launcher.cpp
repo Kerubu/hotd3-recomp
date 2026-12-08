@@ -867,6 +867,45 @@ void game_files_page(SDL_Window* win, float label_w) {
 // and set on a square. Without the game files installed: no icon of ours (the system's default).
 SDL_Surface* g_icon = nullptr;
 bool g_icon_tried = false;
+constexpr const char* kIcoName = "HouseOfTheDead3-recomp.ico";
+// An .ico of `src` at 256, 48, 32 and 16 pixels: uncompressed 32-bit images (every Windows reads them).
+bool write_ico(SDL_Surface* src, const char* path) {
+    static const int sizes[] = {256, 48, 32, 16};
+    std::vector<std::vector<uint8_t>> imgs;
+    for (int sz : sizes) {
+        SDL_Surface* sc = SDL_ScaleSurface(src, sz, sz, SDL_SCALEMODE_LINEAR);
+        SDL_Surface* c = sc ? SDL_ConvertSurface(sc, SDL_PIXELFORMAT_BGRA32) : nullptr;  // (bytes B,G,R,A)
+        if (sc) SDL_DestroySurface(sc);
+        if (!c) return false;
+        const int mask_row = ((sz + 31) / 32) * 4;
+        std::vector<uint8_t> b(40 + size_t(sz) * sz * 4 + size_t(mask_row) * sz, 0);
+        auto put32 = [&](size_t o, uint32_t v) { for (int i = 0; i < 4; ++i) b[o + i] = uint8_t(v >> (8 * i)); };
+        put32(0, 40); put32(4, uint32_t(sz)); put32(8, uint32_t(sz * 2));  // (height: image + mask)
+        b[12] = 1; b[14] = 32;                                              // planes, bits per pixel
+        put32(20, uint32_t(sz * sz * 4));
+        for (int y = 0; y < sz; ++y)  // bottom-up rows
+            std::memcpy(&b[40 + size_t(sz - 1 - y) * sz * 4], static_cast<const uint8_t*>(c->pixels) + size_t(y) * c->pitch, size_t(sz) * 4);
+        SDL_DestroySurface(c);
+        imgs.push_back(std::move(b));  // (AND mask all 0: the alpha channel decides)
+    }
+    std::vector<uint8_t> f(6 + 16 * imgs.size());
+    f[2] = 1; f[4] = uint8_t(imgs.size());
+    uint32_t off = uint32_t(f.size());
+    for (size_t i = 0; i < imgs.size(); ++i) {
+        uint8_t* e = &f[6 + 16 * i];
+        e[0] = e[1] = uint8_t(sizes[i] == 256 ? 0 : sizes[i]);  // (0 means 256)
+        e[4] = 1; e[6] = 32;
+        const uint32_t n = uint32_t(imgs[i].size());
+        for (int k = 0; k < 4; ++k) { e[8 + k] = uint8_t(n >> (8 * k)); e[12 + k] = uint8_t(off >> (8 * k)); }
+        off += n;
+    }
+    std::ofstream o(path, std::ios::binary);
+    o.write(reinterpret_cast<const char*>(f.data()), std::streamsize(f.size()));
+    for (const auto& im : imgs) o.write(reinterpret_cast<const char*>(im.data()), std::streamsize(im.size()));
+    const bool ok = bool(o);
+    std::fprintf(stderr, "[launcher] game icon %s %s\n", ok ? "saved as" : "could not be saved as", path);
+    return ok;
+}
 SDL_Surface* game_icon() {
     if (g_icon_tried) return g_icon;
     std::error_code ec;
@@ -895,6 +934,9 @@ SDL_Surface* game_icon() {
     SDL_Surface* src = SDL_CreateSurfaceFrom(side, side, SDL_PIXELFORMAT_ABGR8888, sq.px.data(), side * 4);
     if (!src) return nullptr;
     g_icon = SDL_ScaleSurface(src, 256, 256, SDL_SCALEMODE_LINEAR);  // (a copy: sq goes away)
+    // The same picture as an icon file in the game folder, for shortcuts, Steam and frontends (Harry: "extract the
+    // logo as a .ico"). Made once; a player's own edits to it are kept.
+    if (!std::filesystem::exists(kIcoName, ec)) write_ico(src, kIcoName);
     SDL_DestroySurface(src);
     return g_icon;
 }
