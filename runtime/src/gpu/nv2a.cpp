@@ -267,6 +267,9 @@ const bool g_flip_stall = !(std::getenv("HOTD3_FLIP_STALL") && !std::strcmp(std:
 // Deterministic mode: the GPU runs only while the guest waits for it (det_drain), so everything it
 // writes to guest memory lands at fixed points. A FLIP_STALL that would block parks it (the guest
 // carries on; the vblank handler frees it, and the next drain runs on).
+std::mutex g_get_m;  // DMA_GET progress, for a game thread waiting on it (wait_get_progress)
+std::condition_variable g_get_cv;
+std::atomic<int> g_get_waiters{0};
 std::condition_variable_any g_drain_cv;  // (with g.m)
 bool g_det_flip_parked = false;
 bool g_det_draining = false;  // (under g.m) the GPU may run only while a drain waits for it
@@ -439,7 +442,10 @@ void run_pusher(u32 base) {
             get = g.dma_put.load();
         }
         // Publish progress unless the guest moved DMA_GET meanwhile (checked above next time).
-        if (g.dma_get.compare_exchange_strong(published, get)) published = get;
+        if (g.dma_get.compare_exchange_strong(published, get)) {
+            published = get;
+            if (g_get_waiters.load(std::memory_order_relaxed)) { std::lock_guard lk(g_get_m); g_get_cv.notify_all(); }
+        }
     }
     // The guard only bounds one pass (the rest is processed next time); hitting it on a
     // big batch is normal, so it's reported only when tracing.
@@ -745,7 +751,29 @@ u32 scanline() {
     return u32((us % 16667) * 525 / 16667);  // 525 lines per frame, vblank after line 480
 }
 
+// The game waits for the GPU by re-reading DMA_GET in a tight loop (BlockOnFence). Each read
+// holds the game lock and takes g.m, so on a slow CPU (or one shared with overlays such as
+// Steam's) the spin starves the GPU thread and frames miss vblank: half speed. When a read
+// finds DMA_GET where this thread last saw it, sleep (game lock released) until the GPU moves
+// it, or a short while, before answering. Deterministic mode keeps the plain read.
+void wait_get_progress(u32 r) {
+    if (det::g_on || (r != PFIFO + 0x1244 && r != USER + 0x44)) return;
+    thread_local u32 t_last = ~0u;
+    const u32 seen = g.dma_get.load();
+    if (seen == t_last && seen != g.dma_put.load()) {
+        sched::Unlocked unlocked;
+        g_get_waiters.fetch_add(1);
+        {
+            std::unique_lock lk(g_get_m);
+            g_get_cv.wait_for(lk, std::chrono::microseconds(250), [&] { return g.dma_get.load() != seen || g.dma_get.load() == g.dma_put.load(); });
+        }
+        g_get_waiters.fetch_sub(1);
+    }
+    t_last = g.dma_get.load();
+}
+
 u32 reg_read(void*, u32 addr, unsigned size) {
+    wait_get_progress((addr - kBase) & ~3u);
     std::lock_guard lk(g.m);
     const u32 off = addr - kBase;
     const u32 r = off & ~3u;
