@@ -56,6 +56,8 @@ u64 g_n_fb_copy = 0, g_fb_copy_px = 0, g_n_dl_flip = 0, g_n_dl_sync = 0, g_n_dl_
 Prof g_prof_prog{"program"}, g_prof_texbind{"tex-bind"}, g_prof_state{"uniforms+state"}, g_prof_vbo{"vbo+draw"};
 Prof g_prof_tex_hash{"tex-hash"}, g_prof_tex_upload{"tex-decode+upload"}, g_prof_surf_up{"surf-upload"},
     g_prof_surf_down{"surf-download"}, g_prof_draw{"draw-submit"}, g_prof_rt_hash{"rt-hash"};
+// (Outside draws: waiting for the GPU to finish a frame's write-back to RAM, and handing a frame to the GPU.)
+Prof g_prof_rb_wait{"wait-for-gpu-readback"}, g_prof_submit{"submit-frame"};
 struct ProfScope {
     Prof& p;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -335,7 +337,9 @@ void write_ram(ColorSurface& cs, const u32* px) {
 // Complete an asynchronous write-back. Returns false if not ready (non-blocking).
 bool finish_readback(ColorSurface& cs, bool block) {
     if (!cs.pending) return true;
-    const void* px = g_dev->read_poll(cs.read_id, block);
+    const void* px;
+    if (block) { ProfScope prof(g_prof_rb_wait); px = g_dev->read_poll(cs.read_id, true); }
+    else px = g_dev->read_poll(cs.read_id, false);
     if (!px) return false;
     {
         ProfScope prof(g_prof_surf_down);
@@ -3773,17 +3777,17 @@ void publish(const ColorSurface& cs) {
 // with little renderer time was spent in the game code or waiting on the window.)
 void log_slow_frame() {
     static auto last = std::chrono::steady_clock::now();
-    static std::array<std::chrono::nanoseconds, 10> prev{};
+    static std::array<std::chrono::nanoseconds, 12> prev{};
     static int logged = 0;
     static u64 frames = 0;
     Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
-                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down};
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down, &g_prof_rb_wait, &g_prof_submit};
     const auto now = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(now - last).count();
     last = now;
     ++frames;
-    std::array<double, 10> d{};
-    for (size_t i = 0; i < 10; ++i) {
+    std::array<double, 12> d{};
+    for (size_t i = 0; i < 12; ++i) {
         d[i] = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
         prev[i] = ps[i]->t;
     }
@@ -3808,7 +3812,7 @@ void log_slow_frame() {
     ++logged;
     std::string r;
     double gpu = 0;
-    for (size_t i = 1; i < 10; ++i) {  // (draw-submit includes the others)
+    for (size_t i = 1; i < 12; ++i) {  // (draw-submit includes the others)
         gpu += d[i];
         if (d[i] >= 2.0) {
             char b[64];
@@ -3834,12 +3838,12 @@ void log_slow_frame() {
 
 // HOTD3_TRACE_HITCH: the renderer's time by activity since the last call (activities over 1 ms).
 std::string take_load_report() {
-    static std::array<std::chrono::nanoseconds, 10> prev{};
-    static std::array<u64, 10> prev_n{};
+    static std::array<std::chrono::nanoseconds, 12> prev{};
+    static std::array<u64, 12> prev_n{};
     Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
-                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down};
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down, &g_prof_rb_wait, &g_prof_submit};
     std::string r;
-    for (size_t i = 0; i < 10; ++i) {
+    for (size_t i = 0; i < 12; ++i) {
         const double ms = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
         const u64 n = ps[i]->n - prev_n[i];
         prev[i] = ps[i]->t;
@@ -3895,7 +3899,7 @@ void flush() {
             if (g_full_sync) download_color(cs);
             else start_readback(cs);
         }
-    g_dev->flush();  // end of the guest frame: submit it
+    { ProfScope prof(g_prof_submit); g_dev->flush(); }  // end of the guest frame: submit it
     // Zoomed cutscenes: the frame's letterbox bars set the next frames' zoom (no bars: none). The picture
     // between the bars (480 - 2 bars high) is scaled to the screen's height; as the game slides the bars
     // away at a cutscene's end, the zoom eases back out with them.
