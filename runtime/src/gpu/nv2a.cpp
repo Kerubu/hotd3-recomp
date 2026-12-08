@@ -246,8 +246,9 @@ void note_frame() {
             const u64 run_all = sched::total_hold_all();
             const u64 b = g_gpu_busy_total_ns.load(), w = g_gpu_wait_total_ns.load();
             const double work = double((b - load_busy) - std::min(b - load_busy, w - load_wait)) / 1e6;
-            std::fprintf(stderr, "[load] 5 s: GPU thread worked %.0f ms (+ %.0f ms waiting on the game); renderer:%s; game code ran %.0f ms in all\n",
-                         work, double(w - load_wait) / 1e6, pgraph::glb::take_load_report().c_str(), double(run_all - load_run) / 1e6);
+            std::fprintf(stderr, "[load] 5 s: GPU thread worked %.0f ms (+ %.0f ms waiting on the game); renderer:%s; game code ran %.0f ms in all%s\n",
+                         work, double(w - load_wait) / 1e6, pgraph::glb::take_load_report().c_str(), double(run_all - load_run) / 1e6,
+                         pgraph::take_cpu_report().c_str());
             load_run = run_all;
             load_busy = b;
             load_wait = w;
@@ -757,7 +758,8 @@ u32 scanline() {
 // finds DMA_GET where this thread last saw it, sleep (game lock released) until the GPU moves
 // it, or a short while, before answering. Deterministic mode keeps the plain read.
 void wait_get_progress(u32 r) {
-    if (det::g_on || g_fast_hold.load(std::memory_order_relaxed) || (r != PFIFO + 0x1244 && r != USER + 0x44)) return;  // (fast forward: spin, for speed)
+    static const bool off = std::getenv("HOTD3_NO_GET_WAIT") != nullptr;
+    if (off || det::g_on || g_fast_hold.load(std::memory_order_relaxed) || (r != PFIFO + 0x1244 && r != USER + 0x44)) return;  // (fast forward: spin, for speed)
     thread_local u32 t_last = ~0u;
     const u32 seen = g.dma_get.load();
     if (seen == t_last && seen != g.dma_put.load()) {

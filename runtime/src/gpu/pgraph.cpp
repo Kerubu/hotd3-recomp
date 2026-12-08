@@ -30,6 +30,7 @@ Host g_host;
 
 // HOTD3_FPS profiling counters (ns / counts since last report)
 std::atomic<u64> g_ns_state{0}, g_ns_assemble{0}, g_ns_xform{0}, g_xf_gpu{0};
+std::atomic<u64> g_ns_wide{0}, g_wide_verts{0}, g_ns_gpu_path{0}, g_gpu_path_draws{0};  // HOTD3_TRACE_HITCH ([load])
 std::atomic<u64> g_ns_clear{0}, g_ns_vertex{0}, g_ns_raster{0}, g_draws{0}, g_pixels{0}, g_xf_verts{0}, g_xf_ff{0};
 // Feature usage per draw (HOTD3_GPU_STATS=1), to find what the renderer is missing.
 std::map<std::string, u64> g_feature_use;
@@ -1651,7 +1652,13 @@ static bool shellish(const Vertex& v) {
     return w > 600.0f && w < 2200.0f && v.z > 3.5e6f && v.z < 1.25e7f;
 }
 
+bool try_draw_ff_gpu_impl();
 bool try_draw_ff_gpu() {
+    ScopedNs prof{g_ns_gpu_path};
+    ++g_gpu_path_draws;
+    return try_draw_ff_gpu_impl();
+}
+bool try_draw_ff_gpu_impl() {
     static const bool cpu_only = std::getenv("HOTD3_CPU_VERTEX") != nullptr;
     if (cpu_only || !glb::active() || !g_inline.empty() || !g_immediate.empty()) return false;
     if (g_indices.empty() && g_ranges.empty()) return false;
@@ -1723,6 +1730,7 @@ bool try_draw_ff_gpu() {
     // (Shell parts with 64 or more vertices -- the brass rim -- are measured too: their first vertex shows them.)
     if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])) ||
                               (hi - lo < 2048 && shellish(fetch_array_vertex(lo))))) {
+        ScopedNs prof_wide{g_ns_wide};
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         static std::vector<Vertex> vs;
@@ -1743,6 +1751,7 @@ bool try_draw_ff_gpu() {
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
             if (big && !flat && !(hi - lo < 2048 && shellish(vs.front()))) break;
         }
+        g_wide_verts += vs.size();
         const bool measured = vs.size() == size_t(hi - lo + 1);
         d.classify_wide(flat, x0, x1, y0, y1);
         // (3D HUD pieces -- the shells -- move whole; their other passes, whose vertices the CPU
@@ -1894,6 +1903,14 @@ void flush_draw() {
 }  // namespace detail
 
 using namespace detail;
+
+std::string take_cpu_report() {
+    char b[200];
+    std::snprintf(b, sizeof b, "; draw setup %.0f ms (%llu draws), of it 16:9 measuring %.0f ms (%llu vertices on the CPU)",
+                  g_ns_gpu_path.exchange(0) / 1e6, (unsigned long long)g_gpu_path_draws.exchange(0), g_ns_wide.exchange(0) / 1e6,
+                  (unsigned long long)g_wide_verts.exchange(0));
+    return b;
+}
 
 std::string profile_report() {
     if (!g_feature_use.empty()) {
