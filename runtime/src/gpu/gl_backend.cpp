@@ -58,6 +58,8 @@ Prof g_prof_tex_hash{"tex-hash"}, g_prof_tex_upload{"tex-decode+upload"}, g_prof
     g_prof_surf_down{"surf-download"}, g_prof_draw{"draw-submit"}, g_prof_rt_hash{"rt-hash"};
 // (Outside draws: waiting for the GPU to finish a frame's write-back to RAM, and handing a frame to the GPU.)
 Prof g_prof_rb_wait{"wait-for-gpu-readback"}, g_prof_submit{"submit-frame"};
+// (HOTD3_TRACE_HITCH [load] only: the device's own draw call, render-target binding, program lookup.)
+Prof g_prof_dev{"device-draw"}, g_prof_target{"bind-target"}, g_prof_lookup{"program-lookup"};
 struct ProfScope {
     Prof& p;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -2767,7 +2769,7 @@ void request_draw_trace(const std::string& dir) {
 void submit_draw() {
     u8* p = g_dev->stream(sizeof(DrawUbo), g_dev->ubo_align(), g_dc.ubo0);
     std::memcpy(p, &g_draw_ubo, sizeof(DrawUbo));
-    g_dev->draw(g_dc);
+    { ProfScope prof(g_prof_dev); g_dev->draw(g_dc); }
     trace_draw();
 }
 
@@ -3284,12 +3286,14 @@ bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& 
     for (int g2 = 0; g2 < ngroups; ++g2) total += groups[g2].hi - groups[g2].lo + 16;
     total += idx.size() * 4 + ubo_size + 512;
     if (total > (8u << 20)) return false;
-    const dev::Program prog = program(cmp_mask);
+    dev::Program prog;
+    { ProfScope prof(g_prof_lookup); prog = program(cmp_mask); }
     if (!prog) return false;
 
     poll_readbacks();
     ProfScope prof(g_prof_draw);
-    ColorSurface* cs = bind_target(d.surf);
+    ColorSurface* cs;
+    { ProfScope prof_t(g_prof_target); cs = bind_target(d.surf); }
     if (!cs) return true;
     smaa_before_overlay(d, cs);
     if (!cs) return true;
@@ -3867,12 +3871,13 @@ void log_slow_frame() {
 
 // HOTD3_TRACE_HITCH: the renderer's time by activity since the last call (activities over 1 ms).
 std::string take_load_report() {
-    static std::array<std::chrono::nanoseconds, 12> prev{};
-    static std::array<u64, 12> prev_n{};
+    static std::array<std::chrono::nanoseconds, 15> prev{};
+    static std::array<u64, 15> prev_n{};
     Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
-                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down, &g_prof_rb_wait, &g_prof_submit};
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down, &g_prof_rb_wait, &g_prof_submit,
+                        &g_prof_dev, &g_prof_target, &g_prof_lookup};
     std::string r;
-    for (size_t i = 0; i < 12; ++i) {
+    for (size_t i = 0; i < 15; ++i) {
         const double ms = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
         const u64 n = ps[i]->n - prev_n[i];
         prev[i] = ps[i]->t;
