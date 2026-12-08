@@ -757,7 +757,7 @@ u32 scanline() {
 // finds DMA_GET where this thread last saw it, sleep (game lock released) until the GPU moves
 // it, or a short while, before answering. Deterministic mode keeps the plain read.
 void wait_get_progress(u32 r) {
-    if (det::g_on || (r != PFIFO + 0x1244 && r != USER + 0x44)) return;
+    if (det::g_on || g_fast_hold.load(std::memory_order_relaxed) || (r != PFIFO + 0x1244 && r != USER + 0x44)) return;  // (fast forward: spin, for speed)
     thread_local u32 t_last = ~0u;
     const u32 seen = g.dma_get.load();
     if (seen == t_last && seen != g.dma_put.load()) {
