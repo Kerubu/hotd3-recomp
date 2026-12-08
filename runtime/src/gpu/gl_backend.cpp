@@ -34,7 +34,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace hotd3::gpu { void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
+namespace hotd3::gpu { extern std::atomic<bool> g_fast_hold; void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
 namespace hotd3::kernel::ke { void take_irq_latency(uint64_t& max_ns, uint32_t& isr); }
 namespace hotd3::gpu::pgraph::glb {
 
@@ -483,8 +483,20 @@ dev::Tex bind_zeta(const Surface& s, int gw, int gh) {
 ColorSurface* bind_target(const Surface& s, bool any_layout = false) {
     // (render targets: renderer-dependent memory, out of the netplay desync fingerprint)
     if (s.width > 0 && s.height > 0) {
-        det::mark_gpu(s.color_base, s.swizzled ? u32(s.width * s.height * s.color_bpp()) : s.color_pitch * u32(s.height));
-        if (s.zeta_base) det::mark_gpu(s.zeta_base, s.swizzled ? u32(s.width * s.height * 4) : std::max(s.zeta_pitch, u32(s.width * 4)) * u32(s.height));
+        // (Marks are never taken back: a range marked a moment ago needn't be marked again -- per draw
+        // that was ~600 page writes for a 640x480 target with depth.)
+        static u32 marked[8][2];
+        static unsigned next = 0;
+        auto mark = [](u32 base, u32 bytes) {
+            for (const auto& m : marked)
+                if (m[0] == base && m[1] == bytes) return;
+            det::mark_gpu(base, bytes);
+            marked[next][0] = base;
+            marked[next][1] = bytes;
+            next = (next + 1) % 8;
+        };
+        mark(s.color_base, s.swizzled ? u32(s.width * s.height * s.color_bpp()) : s.color_pitch * u32(s.height));
+        if (s.zeta_base) mark(s.zeta_base, s.swizzled ? u32(s.width * s.height * 4) : std::max(s.zeta_pitch, u32(s.width * 4)) * u32(s.height));
     }
     if (s.width <= 0 || s.height <= 0) return nullptr;
     ColorSurface& cs = bind_color(s, any_layout);
@@ -706,12 +718,21 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     if (const dev::Tex zt = alias_zeta(t, wide_k)) return zt;
     const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4) | (t.log_d << 12),
                                  t.fmt == 0x0B ? t.palette : 0u};
-    CachedTexture& c = g_textures[key];
+    // (Draws mostly use the textures of the draws just before: a few recent keys skip the map.
+    // Map nodes never move and are never erased.)
+    static struct { std::array<u32, 7> key; CachedTexture* c; } recent[16];
+    const unsigned slot = (t.base >> 6 ^ t.base >> 14 ^ t.w) & 15;
+    if (!recent[slot].c || recent[slot].key != key) recent[slot] = {key, &g_textures[key]};
+    CachedTexture& c = *recent[slot].c;
     struct Out {
         CachedTexture& c; u64* content;
         ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.movie; } }
     } out{c, content};
-    if (c.tex && c.epoch == g_epoch) return c.tex;
+    // Checked for changes once a guest frame -- while fast forward is held every third one: frames then
+    // last 4 ms, and hashing every texture in use for each was a tenth of the GPU thread's time in the
+    // chapter 1 car park (a changed texture shows at most 8 ms late).
+    const u64 fresh = g_fast_hold.load(std::memory_order_relaxed) ? 2 : 0;
+    if (c.tex && c.epoch != ~0ull && g_epoch - c.epoch <= fresh) return c.tex;
     const u32 bytes = texture_bytes(t);
     sync_range(t.base, bytes);  // render-to-texture: make RAM current first
     u64 h;
@@ -3368,7 +3389,9 @@ bool draw_ff(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
         d, arr, idx, kUsed, int(std::size(kUsed)), sizeof(FfUbo),
         [&](u32 cmp) { return program_for_ff(d, f, cmp); },
         [&](u8* dst) {
-            FfUbo u{};
+            // (Built in place, and only the lights in use: the block is 2.9 KB, most of it the
+            // eight lights' slots, which the shader reads up to the light count.)
+            FfUbo& u = *reinterpret_cast<FfUbo*>(dst);
             for (int i = 0; i < 4; ++i) {
                 put_mat(u.mv[i], f.mv[i]);
                 put_mat(u.imv[i], f.imv[i]);
@@ -3388,6 +3411,7 @@ bool draw_ff(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
             put4(u.g[9], f.vp_off);
             u.g[10][0] = float(d.surf.width); u.g[10][1] = float(d.surf.height);
             u.g[10][2] = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
+            u.g[10][3] = u.g[11][2] = u.g[11][3] = 0.0f;
             u32 lt = 0;
             for (int i = 0; i < f.nlights; ++i) lt |= u32(f.lights[i].type) << (2 * i);
             u.g[11][0] = float(f.nlights);
@@ -3404,8 +3428,8 @@ bool draw_ff(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
                 put4(L[7], dn);
                 put4(L[8], l.falloff); put4(L[9], l.spot_dir); put4(L[10], l.pos); put4(L[11], l.atten);
                 L[12][0] = l.range;
+                L[12][1] = L[12][2] = L[12][3] = 0.0f;
             }
-            std::memcpy(dst, &u, sizeof u);
         });
 }
 
