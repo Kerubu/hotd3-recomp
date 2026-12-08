@@ -30,7 +30,7 @@ Host g_host;
 
 // HOTD3_FPS profiling counters (ns / counts since last report)
 std::atomic<u64> g_ns_state{0}, g_ns_assemble{0}, g_ns_xform{0}, g_xf_gpu{0};
-std::atomic<u64> g_ns_wide{0}, g_wide_verts{0}, g_ns_gpu_path{0}, g_gpu_path_draws{0};  // HOTD3_TRACE_HITCH ([load])
+std::atomic<u64> g_ns_flush{0}, g_ns_state_all{0}, g_ns_wide{0}, g_wide_verts{0}, g_ns_gpu_path{0}, g_gpu_path_draws{0};  // HOTD3_TRACE_HITCH ([load])
 std::atomic<u64> g_ns_clear{0}, g_ns_vertex{0}, g_ns_raster{0}, g_draws{0}, g_pixels{0}, g_xf_verts{0}, g_xf_ff{0};
 // Feature usage per draw (HOTD3_GPU_STATS=1), to find what the renderer is missing.
 std::map<std::string, u64> g_feature_use;
@@ -1710,7 +1710,9 @@ bool try_draw_ff_gpu_impl() {
     }
 
     ScopedNs prof{g_ns_raster};
+    const auto t_state = std::chrono::steady_clock::now();
     DrawState d = make_draw_state();
+    g_ns_state_all += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t_state).count());
     if (!d.surf.width || !d.surf.height) return true;
     d.gl_prim = gl_prim;
     d.gpu_two_sided = g_ff.two_sided && gl_prim == 0x0004;
@@ -1814,7 +1816,12 @@ bool try_draw_ff_gpu_impl() {
     return true;
 }
 
+void flush_draw_impl();
 void flush_draw() {
+    ScopedNs prof{g_ns_flush};
+    flush_draw_impl();
+}
+void flush_draw_impl() {
     std::vector<Vertex> verts;
     {
     ScopedNs prof{g_ns_vertex};
@@ -1905,10 +1912,14 @@ void flush_draw() {
 using namespace detail;
 
 std::string take_cpu_report() {
-    char b[200];
-    std::snprintf(b, sizeof b, "; draw setup %.0f ms (%llu draws), of it 16:9 measuring %.0f ms (%llu vertices on the CPU)",
-                  g_ns_gpu_path.exchange(0) / 1e6, (unsigned long long)g_gpu_path_draws.exchange(0), g_ns_wide.exchange(0) / 1e6,
+    char b[400];
+    static u64 last_vertex = 0;
+    const u64 vx = g_ns_vertex.load();
+    std::snprintf(b, sizeof b, "; draws in all %.0f ms, of it GPU-path draws %.0f ms (%llu), draw state %.0f ms, CPU vertices %.0f ms, 16:9 measuring %.0f ms (%llu vertices)",
+                  g_ns_flush.exchange(0) / 1e6, g_ns_gpu_path.exchange(0) / 1e6, (unsigned long long)g_gpu_path_draws.exchange(0),
+                  g_ns_state_all.exchange(0) / 1e6, double(vx - std::min(vx, last_vertex)) / 1e6, g_ns_wide.exchange(0) / 1e6,
                   (unsigned long long)g_wide_verts.exchange(0));
+    last_vertex = vx;
     return b;
 }
 
