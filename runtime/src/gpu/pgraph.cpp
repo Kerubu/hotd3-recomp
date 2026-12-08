@@ -220,6 +220,8 @@ struct DecProgram {
     u64 version = 0;
     u32 start = ~0u;
     std::vector<DecInst> inst;
+    std::vector<DecInst> pos_inst;  // only what position and texture coordinate 0 depend on (measuring)
+    bool pos_ready = false;
 };
 
 DecOperand decode_operand(const u32* t, int mux, int rreg, int neg_word, int neg_bit, int swz_word, int swz_bit) {
@@ -240,6 +242,7 @@ const DecProgram& decoded_program(u32 start) {
     d.version = g_vp_code_version;
     d.start = start;
     d.inst.clear();
+    d.pos_ready = false;
     for (u32 pc = start; pc < 136; ++pc) {
         const u32* t = g_vp.code[pc];
         DecInst in{};
@@ -265,6 +268,77 @@ const DecProgram& decoded_program(u32 start) {
     return d;
 }
 
+// Backward liveness over the decoded program, per register component: keeps the instructions that
+// oPos and oT0 (the measuring's only outputs) depend on, plus constant writes and ARL (side effects).
+// Over-approximates uses (every swizzled component of every operand read), so it never drops a
+// needed instruction.
+void prune_for_position(DecProgram& d) {
+    u32 live_r[12] = {};                 // component masks, bit i = component i
+    u32 live_o[16] = {};
+    live_o[kOutPos] = 0xF;
+    live_o[kOutT0] = 0xF;
+    auto comps = [](u32 m) { u32 c = 0; for (int i = 0; i < 4; ++i) if (m & (8u >> i)) c |= 1u << i; return c; };
+    std::vector<bool> keep(d.inst.size(), false);
+    for (size_t n = d.inst.size(); n-- > 0;) {
+        const DecInst& in = d.inst[n];
+        const u32 ilu = in.ilu, mac = in.mac;
+        if (!ilu && !mac) continue;
+        // Writes, as run_program_decoded makes them: {kind 0 = r, 1 = o, 2 = constant; index; mask}.
+        struct W { int kind; u32 idx; u32 m; } w[4];
+        int nw = 0;
+        auto add_r = [&](u32 reg, u32 mask) {
+            if (!mask) return;
+            if (reg == 12) w[nw++] = {1, u32(kOutPos), comps(mask)};
+            else if (reg < 12) w[nw++] = {0, reg, comps(mask)};
+        };
+        auto add_out = [&]() {
+            if (!in.o_mask) return;
+            if (in.orb == 0) w[nw++] = {2, in.out_addr, 0};
+            else w[nw++] = {1, in.out_addr & 0xF, comps(in.o_mask)};
+        };
+        bool side = false;
+        if (mac) {
+            if (mac == 13) side = true;
+            else {
+                add_r(in.out_r, (ilu && in.out_r == 1) ? 0 : in.mac_mask);
+                if (in.out_mux == 0) add_out();
+            }
+        }
+        if (ilu) {
+            add_r(mac ? 1 : in.out_r, in.ilu_mask);
+            if (in.out_mux == 1) add_out();
+        }
+        bool k = side;
+        for (int i = 0; i < nw; ++i) {
+            if (w[i].kind == 2) k = true;
+            else if (w[i].kind == 0 && (live_r[w[i].idx] & w[i].m)) k = true;
+            else if (w[i].kind == 1 && (live_o[w[i].idx] & w[i].m)) k = true;
+        }
+        if (!k) continue;
+        keep[n] = true;
+        for (int i = 0; i < nw; ++i) {
+            if (w[i].kind == 0) live_r[w[i].idx] &= ~w[i].m;
+            else if (w[i].kind == 1) live_o[w[i].idx] &= ~w[i].m;
+        }
+        const bool need_b = mac == 2 || (mac >= 4 && mac <= 12);
+        const bool need_c = ilu || mac == 3 || mac == 4;
+        auto use = [&](const DecOperand& o) {
+            if (o.mux != 1) return;
+            u32 c = 0;
+            for (int i = 0; i < 4; ++i) c |= 1u << o.swz[i];
+            if (o.reg == 12) live_o[kOutPos] |= c;
+            else live_r[o.reg < 12 ? o.reg : 0] |= c;
+        };
+        if (mac) use(in.op[0]);
+        if (need_b) use(in.op[1]);
+        if (need_c) use(in.op[2]);
+    }
+    d.pos_inst.clear();
+    for (size_t n = 0; n < d.inst.size(); ++n)
+        if (keep[n]) d.pos_inst.push_back(d.inst[n]);
+    d.pos_ready = true;
+}
+
 inline Vec4 dec_read(const DecInst& in, const DecOperand& o, const VpState& s) {
     Vec4 src{};
     switch (o.mux) {
@@ -283,9 +357,10 @@ inline Vec4 dec_read(const DecInst& in, const DecOperand& o, const VpState& s) {
     return out;
 }
 
-void run_program_decoded(VpState& s, u32 start) {
-    const DecProgram& prog = decoded_program(start);
-    for (const DecInst& in : prog.inst) {
+void run_program_decoded(VpState& s, u32 start, bool position_only = false) {
+    DecProgram& prog = const_cast<DecProgram&>(decoded_program(start));
+    if (position_only && !prog.pos_ready) prune_for_position(prog);
+    for (const DecInst& in : position_only ? prog.pos_inst : prog.inst) {
         const u32 ilu = in.ilu, mac = in.mac;
         if (ilu || mac) {
             // (Operands an operation doesn't use aren't read: reads have no side effects.)
@@ -393,7 +468,22 @@ int vp_selftest() {
         run_program(a, start);
         const std::vector<Vec4> ca(g_vp.c, g_vp.c + 192);
         std::copy(c0.begin(), c0.end(), g_vp.c);
+        VpState pz = b;  // (the pruned program from the same start: position and oT0 must match)
+        const std::vector<Vec4> cb(g_vp.c, g_vp.c + 192);
         run_program_decoded(b, start);
+        {
+            const std::vector<Vec4> cfull(g_vp.c, g_vp.c + 192);
+            std::copy(cb.begin(), cb.end(), g_vp.c);
+            run_program_decoded(pz, start, true);
+            const bool same_pos = !std::memcmp(&pz.o[kOutPos], &b.o[kOutPos], sizeof(Vec4)) &&
+                                  !std::memcmp(&pz.o[kOutT0], &b.o[kOutT0], sizeof(Vec4)) &&
+                                  !std::memcmp(cfull.data(), g_vp.c, sizeof(Vec4) * 192);
+            if (!same_pos) {
+                ++bad;
+                std::fprintf(stderr, "[vp-selftest] position-only mismatch at iteration %d (start %u, length %u)\n", iter, start, len);
+            }
+            std::copy(cfull.begin(), cfull.end(), g_vp.c);
+        }
         const bool same = !std::memcmp(a.r, b.r, sizeof a.r) && !std::memcmp(a.o, b.o, sizeof a.o) && a.a0 == b.a0 &&
                           !std::memcmp(ca.data(), g_vp.c, sizeof(Vec4) * 192);
         if (!same) {
@@ -415,7 +505,8 @@ int vp_selftest() {
         };
         const double slow = time([](VpState& x) { run_program(x, 0); });
         const double fast = time([](VpState& x) { run_program_decoded(x, 0); });
-        std::fprintf(stderr, "[vp-selftest] per vertex: %.0f ns before, %.0f ns decoded\n", slow, fast);
+        const double pos = time([](VpState& x) { run_program_decoded(x, 0, true); });
+        std::fprintf(stderr, "[vp-selftest] per vertex: %.0f ns before, %.0f ns decoded, %.0f ns position only\n", slow, fast, pos);
     }
     std::copy(saved_code.begin(), saved_code.end(), &g_vp.code[0][0]);
     std::copy(saved_c.begin(), saved_c.end(), g_vp.c);
@@ -797,7 +888,7 @@ Vertex transform(VpState& s) {
     if (program) {
         for (auto& r : s.r) r = {0, 0, 0, 0};
         s.a0 = 0;
-        run_program_decoded(s, k(0x1EA0));
+        run_program_decoded(s, k(0x1EA0), t_position_only);
     } else {
         fixed_function(s);
     }
