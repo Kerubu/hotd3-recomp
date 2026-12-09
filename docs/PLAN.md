@@ -51,7 +51,7 @@ can't run with the wrong code.
 
 - Chapter 0 skip cheat (issue #13).
 - Animated glow crosshairs like the PS3 version's, as a crosshair option (RRT94 on Discord, 2026-12-09).
-- Boss scoring report from a top player (2026-12-09): body shots on bosses give the +10 of a weak point hit, and
-  The Sun's middle weak point doesn't. Waiting on which aspect and settings; suspects are 16:9 hit zones and the
-  Uncensored dialogue event table.
+- Boss scoring report from a top player (2026-12-09): body shots on bosses give the +10 of a weak point hit. Not
+  confirmed as a bug yet; waiting on a video with Show Score on. (The other half, The Sun's middle weak point not
+  scoring, is the game's own rule: a skull scores once until its animation has finished.)
 - The AI player.
