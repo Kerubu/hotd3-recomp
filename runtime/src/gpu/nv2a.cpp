@@ -679,7 +679,7 @@ void vblank_thread() {
                 if (err > period / 2) err -= period;
                 if (err < -period / 2) err += period;
                 next += std::chrono::nanoseconds(s64(err * 0.1));
-                period = std::clamp(period + err * 0.005, kPeriod * 0.99, kPeriod * 1.01);
+                period = std::clamp(period + err * 0.005, kPeriod * 0.985, kPeriod * 1.015);
             }
         } else {
             period += (kPeriod - period) * 0.01;  // relax back to the nominal rate
@@ -1592,7 +1592,11 @@ void report_dwm_timing() {
     // Lock only to a compositor running at the display's rate (0.5%), and report every k-th refresh
     // (one per guest vblank: 120 Hz -> every 2nd).
     const double per_ms = double(per) / 1e6, expected = 1000.0 / g_refresh;
-    const bool ok = std::fabs(per_ms - expected) < 0.005 * expected;
+    // (Locked within 1%, let go past 1.5%: with one limit of 0.5%, a "120 Hz" mode measured at 8.35-8.41 ms --
+    // 119.0-119.8 Hz, issue #14 -- crossed it back and forth, and the timer ran free at 60.00 Hz against a display
+    // showing 59.6-59.9 pictures a second: a picture on screen for one refresh instead of two every few seconds.)
+    const double off = std::fabs(per_ms - expected) / expected;
+    const bool ok = off < (g_vs_locked ? 0.015 : 0.010);
     if (ok && !g_vs_locked) {
         g_vs_locked = true;
         std::fprintf(stderr, "[present] phase-locked to the desktop compositor (%.3f ms refresh)\n", per_ms);
@@ -1774,11 +1778,13 @@ bool present() {
     static double m_worst_work = 0, m_worst_gap = 0;
     // Steadiness of new pictures' presents (what a variable-refresh display shows as its rate).
     static double m_int_min = 1e9, m_int_max = 0;
+    static u64 m_int_off = 0;  // new pictures more than 2 ms off the 16.67 ms step (how often, not only the extremes)
     {
         static Clock::time_point last_fresh{};
         if (fresh && last_fresh.time_since_epoch().count()) {
             const double d = std::chrono::duration<double, std::milli>(now - last_fresh).count();
             if (d < 50.0) { m_int_min = std::min(m_int_min, d); m_int_max = std::max(m_int_max, d); }
+            if (std::fabs(d - 1000.0 / 60.0) > 2.0) ++m_int_off;
         }
         if (fresh) last_fresh = now;
     }
@@ -1793,11 +1799,12 @@ bool present() {
         if (now - m_t0 > std::chrono::seconds(60)) {
             std::fprintf(stderr, "[present] last minute: %llu presents, %llu new pictures, %llu skipped; %.2f Hz display, %s%s; "
                                  "missed refreshes %llu, longest present work %.1f ms, longest gap between presents %.1f ms; "
-                                 "new pictures every %.2f-%.2f ms (flip %.1f ms after the tick)\n",
+                                 "new pictures every %.2f-%.2f ms, %llu more than 2 ms off 16.67 (flip %.1f ms after the tick)\n",
                          (unsigned long long)m_presents, (unsigned long long)m_new, (unsigned long long)m_skipped, g_refresh,
                          g_vs_locked ? "phase-locked" : "free timer", g_present_blocks ? ", vsync" : "",
                          (unsigned long long)m_missed, m_worst_work, m_worst_gap, m_int_min < 1e9 ? m_int_min : 0.0, m_int_max,
-                         flip_late_ms);
+                         (unsigned long long)m_int_off, flip_late_ms);
+            m_int_off = 0;
             m_int_min = 1e9;
             m_int_max = 0;
             m_presents = m_new = m_skipped = m_missed = 0;
