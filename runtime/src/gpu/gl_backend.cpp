@@ -2524,8 +2524,13 @@ void setup_draw(const DrawState& d, dev::Program prog) {
             hotd3::io::aim_point(gun, ax, ay);
             const bool at_aim = ax >= d.bx0 - 16 && ax <= d.bx1 + 16 && ay >= d.by0 - 16 && ay <= d.by1 + 16;
             if (!at_aim) continue;
+            // (With side-area shooting off, the aim stops at the 4:3 edges and so do its effects. With it on they
+            // are never clipped: the clip also cut whatever see-through scenery the crosshair rested on -- clouds,
+            // the buildings on the horizon -- and a shot's smoke drifting past the edge (issue 15).)
+            const bool wide_aim = hotd3::io::aim_extent() > 0.0f;
             if (ax < 0.0f || ax > 640.0f) side_shot = true;
-            else if (d.blend && !d.flat2d) shot_effect = true;
+            else if (d.blend && !d.flat2d) shot_effect = !wide_aim;
+            else if (d.blend && d.flat2d && wide_aim && d.bx1 - d.bx0 <= 160.0f && d.by1 - d.by0 <= 160.0f) side_shot = true;  // (sparks)
         }
     }
     if (static const bool tc = std::getenv("HOTD3_TRACE_CLIP") != nullptr; tc && g_cur_wide < 1.0f && d.bx0 < 0.0f && d.by0 < 140.0f && g_epoch >= 1000 && d.bx1 - d.bx0 < 600.0f) {
@@ -2564,6 +2569,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // The staff roll: in widescreen across the whole width, not cut at the 4:3 edges (staff_roll_draw).
     const bool staff_roll = staff_roll_draw(d);
     if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom && !staff_roll) || shot_effect) && !side_shot) {
+        // HOTD3_TRACE_SCISSOR=1 (testing): each kind of draw cut at the 4:3 edges that reaches past them.
+        if (static const bool tsc = std::getenv("HOTD3_TRACE_SCISSOR") != nullptr; tsc && (d.bx0 < -1.0f || d.bx1 > 641.0f)) {
+            static std::map<std::tuple<u64, bool, bool>, int> seen;
+            if (seen[{g_draw_tex0_hash, d.flat2d, d.blend}]++ < 2)
+                std::fprintf(stderr, "[scissor] epoch %llu tex %016llx %ux%u flat %d blend %d depth %d shot %d box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g tris %zu\n",
+                             (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, d.tex[0].w, d.tex[0].h, d.flat2d, d.blend, d.depth_test,
+                             shot_effect, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.bz0, d.bz1, g_draw_tris.size());
+        }
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
         rs.sy = 0;
