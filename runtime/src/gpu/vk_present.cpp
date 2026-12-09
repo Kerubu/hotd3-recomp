@@ -42,6 +42,7 @@ struct Buf {
 constexpr int kFrames = 2;
 SDL_Window* g_window = nullptr;
 bool g_active = false, g_block = true;
+bool g_tear_ok = false;  // V-Sync is off: presents that can tear are allowed
 VkDevice g_dev = VK_NULL_HANDLE;
 VkSwapchainKHR g_sc = VK_NULL_HANDLE;
 VkFormat g_sc_fmt = VK_FORMAT_B8G8R8A8_UNORM;
@@ -220,7 +221,10 @@ bool build_swapchain() {
     if (!g_block) {
         for (VkPresentModeKHR m : modes)
             if (m == VK_PRESENT_MODE_MAILBOX_KHR) g_mode = m;
-        if (g_mode == VK_PRESENT_MODE_FIFO_KHR)
+        // No mailbox (AMD on Windows): immediate presents only with V-Sync off. With it on they tore wherever
+        // Windows shows the borderless window without its compositor -- "tearing in the lower third" with
+        // V-Sync on, issue #1 -- so the presents wait for the refresh there (FIFO).
+        if (g_mode == VK_PRESENT_MODE_FIFO_KHR && g_tear_ok)
             for (VkPresentModeKHR m : modes)
                 if (m == VK_PRESENT_MODE_IMMEDIATE_KHR) g_mode = m;
     }
@@ -341,9 +345,10 @@ void reset_surface() {
     std::fprintf(stderr, "[present] Vulkan surface recreated\n");
 }
 
-void set_vsync(bool block) {
-    if (block == g_block) return;
+void set_vsync(bool block, bool tear_ok) {
+    if (block == g_block && tear_ok == g_tear_ok) return;
     g_block = block;
+    g_tear_ok = tear_ok;
     g_need_rebuild = true;
 }
 

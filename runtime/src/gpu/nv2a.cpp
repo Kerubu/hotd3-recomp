@@ -1013,7 +1013,7 @@ void update_display_mode() {
     const bool block = g_vsync && (g_vs_k || !wayland);
     g_present_blocks = block;
 #ifdef HOTD3_HAVE_VULKAN
-    if (g_vulkan) vkp::set_vsync(block);
+    if (g_vulkan) vkp::set_vsync(block, !g_vsync);
     else
 #endif
         SDL_GL_SetSwapInterval(block ? 1 : 0);
@@ -1574,7 +1574,7 @@ void choose_pacing() {
     g_vs_locked = false;  // lock again from the new timing source
     if (!g_vulkan) SDL_GL_SetSwapInterval(mode == 1 ? 0 : (g_present_blocks ? 1 : 0));
 #ifdef HOTD3_HAVE_VULKAN
-    else vkp::set_vsync(mode != 1 && g_present_blocks);  // mode 1: mailbox (the compositor takes the newest)
+    else vkp::set_vsync(mode != 1 && g_present_blocks, !g_vsync);  // mode 1: mailbox (the compositor takes the newest)
 #endif
     if (g_present_blocks)
         std::fprintf(stderr, "[present] pacing: %s (%s, %s)\n",
