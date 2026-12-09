@@ -2583,6 +2583,12 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         rs.sw = g_cur_native_w * g_scale;
         rs.sh = g_cur_gh;
     }
+    // HOTD3_HIDE_TEX=hash[,hash...] (testing): draws with that stage 0 texture (its hash as F9's draws.txt gives it) aren't shown.
+    if (static const char* ht = std::getenv("HOTD3_HIDE_TEX"); ht) {
+        char want[20];
+        std::snprintf(want, sizeof want, "%016llx", (unsigned long long)g_draw_tex0_hash);
+        if (std::strstr(ht, want)) { rs.scissor = true; rs.sx = rs.sy = 0; rs.sw = rs.sh = 1; }
+    }
     u.wide_shift = fmv_zoom ? 2.0f : hud ? 1.0f : 0.0f;
     u.shift_y = hud ? g_profile_shift_y : 0.0f;
     // The game's widened projection (hooks.cpp) narrowed its 3D draws already; 2D layers (the
@@ -2593,6 +2599,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool four3_layer = four3_screen() && std::strcmp(g_trace_path, "ff") != 0;
     if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_layer)
         u.wide_shift = hud ? 4.0f : 3.0f;
+    if (static const char* nt = std::getenv("HOTD3_NARROW_TEX"); nt && u.wide_shift == 3.0f) {  // (testing)
+        char want[20];
+        std::snprintf(want, sizeof want, "%016llx", (unsigned long long)g_draw_tex0_hash);
+        if (std::strstr(nt, want)) u.wide_shift = 0.0f;
+    }
     // The title logo's fade-in copies (the logo and the copyright line flying in) are 3D quads the
     // game lines up with its 2D title layer, so they take the same narrowing as that layer.
     if (u.wide_shift == 3.0f && title_logo_draw(d))
