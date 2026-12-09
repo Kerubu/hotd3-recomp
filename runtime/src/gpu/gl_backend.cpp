@@ -3991,6 +3991,30 @@ void flush() {
     }
     ++g_epoch;
     g_epoch_now.store(g_epoch, std::memory_order_relaxed);
+    // Textures not drawn with for two minutes give their GPU copy back (made again from the game's memory if
+    // they return). The cache is keyed by where the game loaded each texture, which differs from one chapter
+    // load to the next, and nothing was ever freed: a cabinet left running for a day ran out of video memory
+    // (loads of several seconds, then VK_ERROR_OUT_OF_DEVICE_MEMORY -- Harry's 24 h log on a Radeon RX 550).
+    // HOTD3_TEX_KEEP=frames changes the two minutes (0: keep everything, as before).
+    static const u64 keep = [] { const char* e = std::getenv("HOTD3_TEX_KEEP"); return e ? u64(std::atoll(e)) : 7200ull; }();
+    if (keep && g_epoch % 600 == 0) {
+        static u64 freed_total = 0, last_log = 0;
+        size_t live = 0, freed = 0;
+        for (auto& [key, c] : g_textures) {
+            if (!c.tex) continue;
+            if (c.epoch != ~0ull && c.epoch + keep < g_epoch) {
+                g_dev->destroy_texture(c.tex);
+                c.tex = {};
+                ++freed;
+            } else ++live;
+        }
+        freed_total += freed;
+        if (freed && (!last_log || g_epoch - last_log >= 36000)) {  // (at most a line every ten minutes)
+            last_log = g_epoch;
+            std::fprintf(stderr, "[tex] %zu textures in use, %llu unused ones freed so far (%zu places seen)\n", live,
+                         (unsigned long long)freed_total, g_textures.size());
+        }
+    }
 }
 
 void poll() {
