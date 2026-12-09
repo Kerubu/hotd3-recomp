@@ -584,6 +584,10 @@ std::atomic<u64> g_display_seq{0};
 // shows them one per tick (present: the jitter buffer). Guarded by g.m.
 std::array<u32, 8> g_flip_ring{};
 u64 g_flip_n = 0;
+double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
+u64 g_flip_late_hist[8] = {};  // (2 ms steps; the last one: 14 ms and later)
+std::atomic<double> g_due_ms{1.5};  // steady presents: how long after its tick each picture goes up
+u64 g_tick_waited = 0;  // ticks with no flip queued at the due time
 std::atomic<s64> g_tick_ns{0};  // when the latest vblank tick happened (steady clock, ns): the presenter's pace
 u32 g_display_start = 0;             // under g.m
 
@@ -882,7 +886,24 @@ void reg_write_locked(void*, u32 addr, u32 v, unsigned size) {
         case PCRTC + 0x100: g.pcrtc_intr &= ~v; update_irq(); break;
         case PCRTC + 0x140: g.pcrtc_intr_en = v; update_irq(); break;
         case PCRTC + 0x800:
-            if (v != g.pcrtc_start) g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
+            if (v != g.pcrtc_start) {
+                g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
+                // (how long after its tick each flip comes: the presenter's minute line)
+                const double late = double(to_ns(Clock::now()) - g_tick_ns.load(std::memory_order_relaxed)) / 1e6;
+                if (late >= 0 && late < 40) {
+                    g_flip_late_min = std::min(g_flip_late_min, late);
+                    g_flip_late_max = std::max(g_flip_late_max, late);
+                    ++g_flip_late_hist[std::min(7, int(late / 2))];
+                    // Where in the tick the presenter takes its picture (see present()): just after the flips when
+                    // they come early in the tick, 1 ms after the tick (the flip of the tick before) when they come late.
+                    static double hi = 1.0, late_part = 0.0;
+                    static bool early = true;
+                    late_part += ((late > 6.0 ? 1.0 : 0.0) - late_part) * 0.02;
+                    if (early ? late_part > 0.3 : late_part < 0.1) early = !early;
+                    if (late <= 6.0) hi += (late - hi) * (late > hi ? 0.25 : 0.002);
+                    g_due_ms.store(early ? std::clamp(hi + 1.0, 1.5, 7.0) : 1.0, std::memory_order_relaxed);
+                }
+            }
             g.pcrtc_start = v; pgraph::glb::note_scanout(v); wake_presenter(); break;
         case PFB + 0x410: g.regs[r] = v & ~0x10000u; break;  // WBC: write-back cache flush completes at once
         case USER + 0x40: g.dma_put = v; g.cv.notify_all(); break;
@@ -1706,7 +1727,12 @@ bool present() {
     if (steady) {
         u32 q = 0;
         u64 pending = queued(q);
-        auto due = tick_at + std::chrono::microseconds(pending ? 1000 : 4000);
+        // The time after the tick follows when the flips come (g_due_ms). It was 1 ms always, right for a handler
+        // that flips 9-12 ms after the tick; on a fast PC the flips come 0-2 ms after it, some before that 1 ms and
+        // some after, and each one after it went up 3 ms late and the next 3 ms early: "worst 19.8 ms" all through
+        // Harry's video, "new pictures every 13.46-19.93 ms" in issue 14's log.
+        const s64 due_us = s64(g_due_ms.load(std::memory_order_relaxed) * 1000.0);
+        auto due = tick_at + std::chrono::microseconds(due_us);
         // (And never sooner than 12 ms after the last new picture: a tick seen late put two presents 1 ms apart
         // now and then -- "new pictures every 1.2-33 ms" in Harry's test9 log.)
         static Clock::time_point last_fresh_present{};
@@ -1728,7 +1754,8 @@ bool present() {
             if (g_display_seq.load(std::memory_order_acquire) != seq) return lost_tick("for the due time");  // (a tick came meanwhile: next pass)
             pending = queued(q);
             if (!pending) {
-                due = tick_at + std::chrono::microseconds(4000);
+                ++g_tick_waited;
+                due = tick_at + std::chrono::microseconds(due_us + 3000);
                 platform::sleep_until(due);
                 if (g_display_seq.load(std::memory_order_acquire) != seq) return lost_tick("for a flip");
                 pending = queued(q);
@@ -1804,6 +1831,17 @@ bool present() {
                          g_vs_locked ? "phase-locked" : "free timer", g_present_blocks ? ", vsync" : "",
                          (unsigned long long)m_missed, m_worst_work, m_worst_gap, m_int_min < 1e9 ? m_int_min : 0.0, m_int_max,
                          (unsigned long long)m_int_off, flip_late_ms);
+            {
+                std::lock_guard lk(g.m);
+                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick\n",
+                             g_flip_late_min < 1e9 ? g_flip_late_min : 0.0, g_flip_late_max,
+                             (unsigned long long)g_flip_late_hist[0], (unsigned long long)g_flip_late_hist[1], (unsigned long long)g_flip_late_hist[2],
+                             (unsigned long long)g_flip_late_hist[3], (unsigned long long)g_flip_late_hist[4], (unsigned long long)g_flip_late_hist[5],
+                             (unsigned long long)g_flip_late_hist[6], (unsigned long long)g_flip_late_hist[7], (unsigned long long)g_tick_waited,
+                             g_due_ms.load(std::memory_order_relaxed));
+                g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0;
+                for (auto& h : g_flip_late_hist) h = 0;
+            }
             m_int_off = 0;
             m_int_min = 1e9;
             m_int_max = 0;
