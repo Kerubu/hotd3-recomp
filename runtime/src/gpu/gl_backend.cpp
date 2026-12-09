@@ -2530,7 +2530,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
             const bool wide_aim = hotd3::io::aim_extent() > 0.0f;
             if (ax < 0.0f || ax > 640.0f) side_shot = true;
             else if (d.blend && !d.flat2d) shot_effect = !wide_aim;
-            else if (d.blend && d.flat2d && wide_aim && d.bx1 - d.bx0 <= 160.0f && d.by1 - d.by0 <= 160.0f) side_shot = true;  // (sparks)
+            else if (d.blend && d.flat2d && wide_aim) side_shot = true;  // (sparks and smoke drawn on a 2D layer)
         }
     }
     if (static const bool tc = std::getenv("HOTD3_TRACE_CLIP") != nullptr; tc && g_cur_wide < 1.0f && d.bx0 < 0.0f && d.by0 < 140.0f && g_epoch >= 1000 && d.bx1 - d.bx0 < 600.0f) {
