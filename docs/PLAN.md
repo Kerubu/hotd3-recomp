@@ -46,3 +46,12 @@ can't run with the wrong code.
 - Does your MAME set match the MAME hashes above (the installer checks)? A different GD-ROM
   revision would need its own hashes.
 - Repository: create an empty GitHub repo for this (private is fine) so the work can be pushed.
+
+## Requests noted for later
+
+- Chapter 0 skip cheat (issue #13).
+- Animated glow crosshairs like the PS3 version's, as a crosshair option (RRT94 on Discord, 2026-12-09).
+- Boss scoring report from a top player (2026-12-09): body shots on bosses give the +10 of a weak point hit, and
+  The Sun's middle weak point doesn't. Waiting on which aspect and settings; suspects are 16:9 hit zones and the
+  Uncensored dialogue event table.
+- The AI player.
