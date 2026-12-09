@@ -262,6 +262,7 @@ std::string object_path(u32 oa) {
 // the differences (evtbl_patch.inc, tools/make_evtbl_patch.py), written once to work/patch/EVTBL.BIN, and
 // opened in place of the original. Anything unexpected (another version of the file): the original.
 #include "evtbl_patch.inc"
+constexpr size_t kEvtKeepArcade = 0x4AF9C;  // (in the patched table)
 uint32_t crc32_of(const std::vector<uint8_t>& d) {
     uint32_t c = 0xFFFFFFFFu;
     for (uint8_t b : d) {
@@ -311,6 +312,13 @@ bool make_uncensored_evtbl(const fs::path& orig, const fs::path& out) {
         std::fprintf(stderr, "[io] uncensored dialogue: the patched event table didn't check out: not used\n");
         return false;
     }
+    // One difference is not dialogue: the attract mode's game instructions. The home version's table has 2 where
+    // the arcade's has 3 (word at 0x4AF9C, in the last section), and with it the demo never pumps the shotgun: RELOAD
+    // stayed up through "The gun holds 6 shells." until the zombie's hit (Harry's video). The arcade's value is kept.
+    {
+        const uint32_t arcade = 3;
+        std::memcpy(&b[kEvtKeepArcade], &arcade, 4);
+    }
     std::error_code ec;
     fs::create_directories(out.parent_path(), ec);
     const fs::path tmp = fs::path(out).concat(".tmp");
@@ -330,8 +338,10 @@ fs::path maybe_uncensored(const fs::path& host) {
     std::lock_guard lk(m);
     auto it = made.find(host.string());
     if (it != made.end()) return it->second;
-    const fs::path out = fs::path("work") / "patch" / "EVTBL.BIN";
+    // (EVTBL-2.BIN: the first one, EVTBL.BIN, had the home version's game instructions too -- see above.)
+    const fs::path out = fs::path("work") / "patch" / "EVTBL-2.BIN";
     std::error_code ec;
+    fs::remove(fs::path("work") / "patch" / "EVTBL.BIN", ec);
     bool ok = fs::exists(out, ec) && fs::file_size(out, ec) == kEvtNewSize && !ec;
     if (!ok) ok = make_uncensored_evtbl(host, out);
     std::fprintf(stderr, "[io] uncensored dialogue: %s\n", ok ? "on (the home version's cutscene lines)" : "off (couldn't be made)");
