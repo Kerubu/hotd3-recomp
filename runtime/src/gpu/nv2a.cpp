@@ -45,6 +45,7 @@
 #include "netplay.h"
 #include "det.h"
 
+namespace hotd3 { uint64_t went_out_ns(int p); }  // hooks.cpp
 namespace hotd3::gpu {
 bool crosshair_wanted(int p);  // (below)
 void game_aim(int p, float& ax, float& ay);  // (below)
@@ -159,7 +160,7 @@ u32 ramht_lookup(u32 handle) {
 // HOTD3_TRACE_HITCH=1: frame times as the display sees them (vblanks at which the
 // picture changed: a new display buffer, or a new frame written into it). Logs every frame longer than
 // 20 ms with what happened meanwhile, and a summary every 5 s.
-extern std::atomic<u64> g_gpu_busy_total_ns;
+extern std::atomic<u64> g_gpu_busy_total_ns, g_gpu_wait_total_ns, g_gpu_trap_wait_ns, g_gpu_traps;
 // Without it, the log still gets a performance line every minute and frames over 100 ms
 // (the first 50), for bug reports.
 void note_frame_light() {
@@ -239,6 +240,24 @@ void note_frame() {
     if (now - report > std::chrono::seconds(5)) {
         std::fprintf(stderr, "[hitch] %llu frames, avg %.2f ms, worst %.1f ms, >20 ms: %llu, >33 ms: %llu\n",
                      (unsigned long long)n, sum / double(n), worst, (unsigned long long)over20, (unsigned long long)over33);
+        // Where the 5 s went, also when every frame made it: the GPU thread's busy time and each game thread's
+        // run time with where it ran (for the slowdown on slower PCs -- Harry: "on my computer it runs at 60").
+        {
+            static u64 load_busy = 0, load_wait = 0, load_run = 0;
+            const u64 run_all = sched::total_hold_all();
+            const u64 b = g_gpu_busy_total_ns.load(), w = g_gpu_wait_total_ns.load();
+            const double work = double((b - load_busy) - std::min(b - load_busy, w - load_wait)) / 1e6;
+            static u64 load_trap = 0, load_traps = 0;
+            const u64 tw = g_gpu_trap_wait_ns.load(), tn = g_gpu_traps.load();
+            std::fprintf(stderr, "[load] 5 s: GPU thread worked %.0f ms (+ %.0f ms waiting on the game, %.0f ms of it for %llu traps); renderer:%s; game code ran %.0f ms in all%s\n",
+                         work, double(w - load_wait) / 1e6, double(tw - load_trap) / 1e6, (unsigned long long)(tn - load_traps), pgraph::glb::take_load_report().c_str(), double(run_all - load_run) / 1e6,
+                         pgraph::take_cpu_report().c_str());
+            load_run = run_all;
+            load_trap = tw;
+            load_traps = tn;
+            load_busy = b;
+            load_wait = w;
+        }
         report = now;
         n = over20 = over33 = 0;
         worst = sum = 0;
@@ -249,10 +268,15 @@ void note_frame() {
 // ------------------------------------------------------------------ methods
 // HOTD3_FLIP_STALL=0: old behaviour (never stall on a full flip queue).
 std::atomic<u64> g_flip_stall_ns_frame{0};  // stutter log: GPU time waiting at FLIP_STALL
+std::atomic<u64> g_gpu_trap_wait_ns{0}, g_gpu_traps{0};  // of it: software-method traps answered by the game (HOTD3_TRACE_HITCH)
+std::atomic<u64> g_gpu_wait_total_ns{0};  // same and the waits for the game's GPU interrupt handler, never reset (HOTD3_TRACE_HITCH)
 const bool g_flip_stall = !(std::getenv("HOTD3_FLIP_STALL") && !std::strcmp(std::getenv("HOTD3_FLIP_STALL"), "0"));
 // Deterministic mode: the GPU runs only while the guest waits for it (det_drain), so everything it
 // writes to guest memory lands at fixed points. A FLIP_STALL that would block parks it (the guest
 // carries on; the vblank handler frees it, and the next drain runs on).
+std::mutex g_get_m;  // DMA_GET progress, for a game thread waiting on it (wait_get_progress)
+std::condition_variable g_get_cv;
+std::atomic<int> g_get_waiters{0};
 std::condition_variable_any g_drain_cv;  // (with g.m)
 bool g_det_flip_parked = false;
 bool g_det_draining = false;  // (under g.m) the GPU may run only while a drain waits for it
@@ -291,7 +315,9 @@ void kelvin_method(u32 method, u32 data) {
             } else if (g.flip_modulo && g_flip_stall) {
                 const auto fs0 = Clock::now();
                 const bool ok = g.cv.wait_for(lk, std::chrono::milliseconds(100), [] { return g.flip_read != g.flip_write; });
-                g_flip_stall_ns_frame += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - fs0).count());
+                const u64 fs_ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - fs0).count());
+                g_flip_stall_ns_frame += fs_ns;
+                g_gpu_wait_total_ns += fs_ns;
                 if (!ok) {
                     static int n = 0;
                     if (n++ < 3) std::fprintf(stderr, "[nv2a] FLIP_STALL timed out (read %u write %u modulo %u)\n", g.flip_read, g.flip_write, g.flip_modulo);
@@ -366,7 +392,12 @@ void method(int subch, u32 m, u32 data) {
             g.cv.wait(lk, [&] { return acked() && g_det_draining; });
             g_det_trap_parked = false;
         } else {
+            const auto w0 = Clock::now();
             g.cv.wait(lk, acked);
+            const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - w0).count());
+            g_gpu_wait_total_ns += ns;
+            g_gpu_trap_wait_ns += ns;
+            ++g_gpu_traps;
         }
         return;
     }
@@ -421,7 +452,10 @@ void run_pusher(u32 base) {
             get = g.dma_put.load();
         }
         // Publish progress unless the guest moved DMA_GET meanwhile (checked above next time).
-        if (g.dma_get.compare_exchange_strong(published, get)) published = get;
+        if (g.dma_get.compare_exchange_strong(published, get)) {
+            published = get;
+            if (g_get_waiters.load(std::memory_order_relaxed)) { std::lock_guard lk(g_get_m); g_get_cv.notify_all(); }
+        }
     }
     // The guard only bounds one pass (the rest is processed next time); hitting it on a
     // big batch is normal, so it's reported only when tracing.
@@ -551,6 +585,10 @@ std::atomic<u64> g_display_seq{0};
 // shows them one per tick (present: the jitter buffer). Guarded by g.m.
 std::array<u32, 8> g_flip_ring{};
 u64 g_flip_n = 0;
+double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
+u64 g_flip_late_hist[8] = {};  // (2 ms steps; the last one: 14 ms and later)
+std::atomic<double> g_due_ms{1.5};  // steady presents: how long after its tick each picture goes up
+u64 g_tick_waited = 0;  // ticks with no flip queued at the due time
 std::atomic<s64> g_tick_ns{0};  // when the latest vblank tick happened (steady clock, ns): the presenter's pace
 u32 g_display_start = 0;             // under g.m
 
@@ -646,7 +684,7 @@ void vblank_thread() {
                 if (err > period / 2) err -= period;
                 if (err < -period / 2) err += period;
                 next += std::chrono::nanoseconds(s64(err * 0.1));
-                period = std::clamp(period + err * 0.005, kPeriod * 0.99, kPeriod * 1.01);
+                period = std::clamp(period + err * 0.005, kPeriod * 0.985, kPeriod * 1.015);
             }
         } else {
             period += (kPeriod - period) * 0.01;  // relax back to the nominal rate
@@ -727,7 +765,30 @@ u32 scanline() {
     return u32((us % 16667) * 525 / 16667);  // 525 lines per frame, vblank after line 480
 }
 
+// The game waits for the GPU by re-reading DMA_GET in a tight loop (BlockOnFence). Each read
+// holds the game lock and takes g.m, so on a slow CPU (or one shared with overlays such as
+// Steam's) the spin starves the GPU thread and frames miss vblank: half speed. When a read
+// finds DMA_GET where this thread last saw it, sleep (game lock released) until the GPU moves
+// it, or a short while, before answering. Deterministic mode keeps the plain read.
+void wait_get_progress(u32 r) {
+    static const bool off = std::getenv("HOTD3_NO_GET_WAIT") != nullptr;
+    if (off || det::g_on || g_fast_hold.load(std::memory_order_relaxed) || (r != PFIFO + 0x1244 && r != USER + 0x44)) return;  // (fast forward: spin, for speed)
+    thread_local u32 t_last = ~0u;
+    const u32 seen = g.dma_get.load();
+    if (seen == t_last && seen != g.dma_put.load()) {
+        sched::Unlocked unlocked;
+        g_get_waiters.fetch_add(1);
+        {
+            std::unique_lock lk(g_get_m);
+            g_get_cv.wait_for(lk, std::chrono::microseconds(250), [&] { return g.dma_get.load() != seen || g.dma_get.load() == g.dma_put.load(); });
+        }
+        g_get_waiters.fetch_sub(1);
+    }
+    t_last = g.dma_get.load();
+}
+
 u32 reg_read(void*, u32 addr, unsigned size) {
+    wait_get_progress((addr - kBase) & ~3u);
     std::lock_guard lk(g.m);
     const u32 off = addr - kBase;
     const u32 r = off & ~3u;
@@ -826,7 +887,24 @@ void reg_write_locked(void*, u32 addr, u32 v, unsigned size) {
         case PCRTC + 0x100: g.pcrtc_intr &= ~v; update_irq(); break;
         case PCRTC + 0x140: g.pcrtc_intr_en = v; update_irq(); break;
         case PCRTC + 0x800:
-            if (v != g.pcrtc_start) g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
+            if (v != g.pcrtc_start) {
+                g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
+                // (how long after its tick each flip comes: the presenter's minute line)
+                const double late = double(to_ns(Clock::now()) - g_tick_ns.load(std::memory_order_relaxed)) / 1e6;
+                if (late >= 0 && late < 40) {
+                    g_flip_late_min = std::min(g_flip_late_min, late);
+                    g_flip_late_max = std::max(g_flip_late_max, late);
+                    ++g_flip_late_hist[std::min(7, int(late / 2))];
+                    // Where in the tick the presenter takes its picture (see present()): just after the flips when
+                    // they come early in the tick, 1 ms after the tick (the flip of the tick before) when they come late.
+                    static double hi = 1.0, late_part = 0.0;
+                    static bool early = true;
+                    late_part += ((late > 6.0 ? 1.0 : 0.0) - late_part) * 0.02;
+                    if (early ? late_part > 0.3 : late_part < 0.1) early = !early;
+                    if (late <= 6.0) hi += (late - hi) * (late > hi ? 0.25 : 0.002);
+                    g_due_ms.store(early ? std::clamp(hi + 1.0, 1.5, 7.0) : 1.0, std::memory_order_relaxed);
+                }
+            }
             g.pcrtc_start = v; pgraph::glb::note_scanout(v); wake_presenter(); break;
         case PFB + 0x410: g.regs[r] = v & ~0x10000u; break;  // WBC: write-back cache flush completes at once
         case USER + 0x40: g.dma_put = v; g.cv.notify_all(); break;
@@ -936,7 +1014,7 @@ void update_display_mode() {
     const bool block = g_vsync && (g_vs_k || !wayland);
     g_present_blocks = block;
 #ifdef HOTD3_HAVE_VULKAN
-    if (g_vulkan) vkp::set_vsync(block);
+    if (g_vulkan) vkp::set_vsync(block, !g_vsync);
     else
 #endif
         SDL_GL_SetSwapInterval(block ? 1 : 0);
@@ -1497,7 +1575,7 @@ void choose_pacing() {
     g_vs_locked = false;  // lock again from the new timing source
     if (!g_vulkan) SDL_GL_SetSwapInterval(mode == 1 ? 0 : (g_present_blocks ? 1 : 0));
 #ifdef HOTD3_HAVE_VULKAN
-    else vkp::set_vsync(mode != 1 && g_present_blocks);  // mode 1: mailbox (the compositor takes the newest)
+    else vkp::set_vsync(mode != 1 && g_present_blocks, !g_vsync);  // mode 1: mailbox (the compositor takes the newest)
 #endif
     if (g_present_blocks)
         std::fprintf(stderr, "[present] pacing: %s (%s, %s)\n",
@@ -1536,7 +1614,11 @@ void report_dwm_timing() {
     // Lock only to a compositor running at the display's rate (0.5%), and report every k-th refresh
     // (one per guest vblank: 120 Hz -> every 2nd).
     const double per_ms = double(per) / 1e6, expected = 1000.0 / g_refresh;
-    const bool ok = std::fabs(per_ms - expected) < 0.005 * expected;
+    // (Locked within 1%, let go past 1.5%: with one limit of 0.5%, a "120 Hz" mode measured at 8.35-8.41 ms --
+    // 119.0-119.8 Hz, issue #14 -- crossed it back and forth, and the timer ran free at 60.00 Hz against a display
+    // showing 59.6-59.9 pictures a second: a picture on screen for one refresh instead of two every few seconds.)
+    const double off = std::fabs(per_ms - expected) / expected;
+    const bool ok = off < (g_vs_locked ? 0.015 : 0.010);
     if (ok && !g_vs_locked) {
         g_vs_locked = true;
         std::fprintf(stderr, "[present] phase-locked to the desktop compositor (%.3f ms refresh)\n", per_ms);
@@ -1646,7 +1728,12 @@ bool present() {
     if (steady) {
         u32 q = 0;
         u64 pending = queued(q);
-        auto due = tick_at + std::chrono::microseconds(pending ? 1000 : 4000);
+        // The time after the tick follows when the flips come (g_due_ms). It was 1 ms always, right for a handler
+        // that flips 9-12 ms after the tick; on a fast PC the flips come 0-2 ms after it, some before that 1 ms and
+        // some after, and each one after it went up 3 ms late and the next 3 ms early: "worst 19.8 ms" all through
+        // Harry's video, "new pictures every 13.46-19.93 ms" in issue 14's log.
+        const s64 due_us = s64(g_due_ms.load(std::memory_order_relaxed) * 1000.0);
+        auto due = tick_at + std::chrono::microseconds(due_us);
         // (And never sooner than 12 ms after the last new picture: a tick seen late put two presents 1 ms apart
         // now and then -- "new pictures every 1.2-33 ms" in Harry's test9 log.)
         static Clock::time_point last_fresh_present{};
@@ -1668,7 +1755,8 @@ bool present() {
             if (g_display_seq.load(std::memory_order_acquire) != seq) return lost_tick("for the due time");  // (a tick came meanwhile: next pass)
             pending = queued(q);
             if (!pending) {
-                due = tick_at + std::chrono::microseconds(4000);
+                ++g_tick_waited;
+                due = tick_at + std::chrono::microseconds(due_us + 3000);
                 platform::sleep_until(due);
                 if (g_display_seq.load(std::memory_order_acquire) != seq) return lost_tick("for a flip");
                 pending = queued(q);
@@ -1718,11 +1806,13 @@ bool present() {
     static double m_worst_work = 0, m_worst_gap = 0;
     // Steadiness of new pictures' presents (what a variable-refresh display shows as its rate).
     static double m_int_min = 1e9, m_int_max = 0;
+    static u64 m_int_off = 0;  // new pictures more than 2 ms off the 16.67 ms step (how often, not only the extremes)
     {
         static Clock::time_point last_fresh{};
         if (fresh && last_fresh.time_since_epoch().count()) {
             const double d = std::chrono::duration<double, std::milli>(now - last_fresh).count();
             if (d < 50.0) { m_int_min = std::min(m_int_min, d); m_int_max = std::max(m_int_max, d); }
+            if (std::fabs(d - 1000.0 / 60.0) > 2.0) ++m_int_off;
         }
         if (fresh) last_fresh = now;
     }
@@ -1737,11 +1827,23 @@ bool present() {
         if (now - m_t0 > std::chrono::seconds(60)) {
             std::fprintf(stderr, "[present] last minute: %llu presents, %llu new pictures, %llu skipped; %.2f Hz display, %s%s; "
                                  "missed refreshes %llu, longest present work %.1f ms, longest gap between presents %.1f ms; "
-                                 "new pictures every %.2f-%.2f ms (flip %.1f ms after the tick)\n",
+                                 "new pictures every %.2f-%.2f ms, %llu more than 2 ms off 16.67 (flip %.1f ms after the tick)\n",
                          (unsigned long long)m_presents, (unsigned long long)m_new, (unsigned long long)m_skipped, g_refresh,
                          g_vs_locked ? "phase-locked" : "free timer", g_present_blocks ? ", vsync" : "",
                          (unsigned long long)m_missed, m_worst_work, m_worst_gap, m_int_min < 1e9 ? m_int_min : 0.0, m_int_max,
-                         flip_late_ms);
+                         (unsigned long long)m_int_off, flip_late_ms);
+            {
+                std::lock_guard lk(g.m);
+                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick\n",
+                             g_flip_late_min < 1e9 ? g_flip_late_min : 0.0, g_flip_late_max,
+                             (unsigned long long)g_flip_late_hist[0], (unsigned long long)g_flip_late_hist[1], (unsigned long long)g_flip_late_hist[2],
+                             (unsigned long long)g_flip_late_hist[3], (unsigned long long)g_flip_late_hist[4], (unsigned long long)g_flip_late_hist[5],
+                             (unsigned long long)g_flip_late_hist[6], (unsigned long long)g_flip_late_hist[7], (unsigned long long)g_tick_waited,
+                             g_due_ms.load(std::memory_order_relaxed));
+                g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0;
+                for (auto& h : g_flip_late_hist) h = 0;
+            }
+            m_int_off = 0;
             m_int_min = 1e9;
             m_int_max = 0;
             m_presents = m_new = m_skipped = m_missed = 0;
@@ -2021,7 +2123,10 @@ bool crosshair_wanted(int p) {
     // the game), or a menu right after the player's start button (mode / difficulty before lives).
     const Uint64 st = io::input::last_start_ns(p);
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
-    const bool choice = menus && pgraph::glb::choice_screen();
+    // (Not in the first 3 s after the start press: the title screen counts as a screen with no shells, so the
+    // crosshair showed for a moment between the press and the instructions. Harry.)
+    const bool just_started = st && SDL_GetTicksNS() - st < 3'000'000'000ull;
+    const bool choice = menus && pgraph::glb::choice_screen() && !just_started;
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
     // RESCUE! and the DANGER box after it: the player who is being rescued (the game hid their shells at HOLD
     // YOUR FIRE!) gets no crosshair until play resumes; the other player, shells still up, keeps theirs, shown
@@ -2029,7 +2134,10 @@ bool crosshair_wanted(int p) {
     // rescuing". (The popup can count as a cutscene: not hidden for that while their shells are up.)
     const bool rescue_x = pgraph::glb::rescue_shown() && pgraph::glb::shells_shown(p);
     if (pgraph::glb::cutscene_hides_crosshair(p) && !rescue_x) return false;
-    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
+    // (Out of lives since that start press -- the CONTINUE? countdown and the game over screen: no crosshair,
+    // nothing is shot at there. Harry.)
+    const bool ended = st && hotd3::went_out_ns(p) > st;
+    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started && !ended;
 }
 
 // Stutter log: since the last call, the GPU thread's time processing the game's commands (including
@@ -2037,6 +2145,16 @@ bool crosshair_wanted(int p) {
 void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns) {
     busy_ns = g_gpu_busy_ns_frame.exchange(0);
     flip_stall_ns = g_flip_stall_ns_frame.exchange(0);
+}
+
+unsigned long long flip_count() { return (unsigned long long)g.flips.load(); }
+std::string state_line() {
+    char b[240];
+    std::lock_guard lk(g.m);
+    std::snprintf(b, sizeof b, "push buffer get %08x put %08x, flips read %u write %u of %u, graphics interrupts %08x, fifo access %u",
+                  unsigned(g.dma_get.load()), unsigned(g.dma_put.load()), unsigned(g.flip_read), unsigned(g.flip_write), unsigned(g.flip_modulo),
+                  unsigned(g.pgraph_intr), unsigned(g.fifo_access));
+    return b;
 }
 
 }  // namespace hotd3::gpu

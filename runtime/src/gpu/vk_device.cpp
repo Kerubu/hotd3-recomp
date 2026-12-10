@@ -436,6 +436,50 @@ public:
             std::fprintf(stderr, "[vk] new shaders compile %s (%d workers)\n", async_ ? "in the background" : "immediately", n);
         }
         warm_up();
+        {
+            const char* t = std::getenv("HOTD3_VK_THREAD");
+            threaded_ = !(t && !std::strcmp(t, "0")) && std::thread::hardware_concurrency() >= 4;
+            if (threaded_) {
+                recs_.reset(new Rec[kRecs]);
+                std::thread([this] { rec_loop(); }).detach();
+            }
+            std::fprintf(stderr, "[vk] draws recorded %s\n", threaded_ ? "on a thread of their own" : "on the GPU thread");
+        }
+    }
+    static void cpu_relax() {
+#if defined(__x86_64__) || defined(__i386__)
+        __builtin_ia32_pause();
+#else
+        std::this_thread::yield();
+#endif
+    }
+    void rec_loop() {
+        for (;;) {
+            u64 t = tail_.load(std::memory_order_relaxed);
+            u64 h = head_.load(std::memory_order_acquire);
+            if (h == t) {
+                for (int spin = 0; spin < 4000 && (h = head_.load(std::memory_order_acquire)) == t; ++spin) cpu_relax();
+                if (h == t) {
+                    rec_sleeping_.store(true, std::memory_order_seq_cst);
+                    if (head_.load(std::memory_order_seq_cst) == t) head_.wait(t, std::memory_order_seq_cst);
+                    rec_sleeping_.store(false, std::memory_order_relaxed);
+                    continue;
+                }
+            }
+            while (t != h) {
+                record(recs_[t % kRecs]);
+                tail_.store(++t, std::memory_order_release);
+            }
+        }
+    }
+    // Waits until the recording thread has recorded every draw queued so far.
+    void drain() {
+        if (!threaded_) return;
+        const u64 h = head_.load(std::memory_order_relaxed);
+        for (int spin = 0; tail_.load(std::memory_order_acquire) != h; ++spin) {
+            if (spin < 20000) cpu_relax();
+            else std::this_thread::yield();
+        }
     }
 
     const char* name() const override { return "Vulkan"; }
@@ -446,6 +490,7 @@ public:
 
     // ================================================================ textures
     Tex create_texture(int w, int h, int levels, Fmt fmt, bool cube) override {
+        drain();
         Image im;
         im.w = w;
         im.h = h;
@@ -475,6 +520,7 @@ public:
                                   (bc || cube ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VKCHECK(vkCreateImage(dev_, &ci, nullptr, &im.img));
+        if (std::getenv("HOTD3_VK_LOG_IMAGES")) std::fprintf(stderr, "[vk] image %llx: %dx%d levels %d%s%s fmt %d\n", (unsigned long long)(uintptr_t)im.img, w, h, im.levels, cube ? " cube" : "", im.depth ? " depth" : "", int(im.fmt));
         VkMemoryRequirements mr;
         vkGetImageMemoryRequirements(dev_, im.img, &mr);
         im.mem = alloc(mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -509,6 +555,7 @@ public:
         return Tex{id};
     }
     void destroy_texture(Tex t) override {
+        drain();
         if (!t) return;
         Image im = images_[t.id - 1];
         {
@@ -530,6 +577,7 @@ public:
         free_images_.push_back(t.id);
     }
     void upload(Tex t, int level, int face, int x, int y, int w, int h, const void* data, size_t bytes) override {
+        drain();
         Image& im = images_[t.id - 1];
         Slice s;
         u8* p = stream(bytes, 16, s);
@@ -544,6 +592,7 @@ public:
     }
     void copy(Tex src, Tex dst, int w, int h) override { copy_region(src, dst, 0, 0, w, h); }
     void copy_region(Tex src, Tex dst, int x, int y, int w, int h) override {
+        drain();
         Image &s = images_[src.id - 1], &d = images_[dst.id - 1];
         transfer_read(s);
         transfer_write(d);
@@ -556,6 +605,7 @@ public:
         vkCmdCopyImage(cb(), s.img, VK_IMAGE_LAYOUT_GENERAL, d.img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
     }
     void blit(Tex src, int sx0, int sy0, int sx1, int sy1, Tex dst, int dx0, int dy0, int dx1, int dy1, bool linear) override {
+        drain();
         Image &s = images_[src.id - 1], &d = images_[dst.id - 1];
         transfer_read(s);
         transfer_write(d);
@@ -572,12 +622,14 @@ public:
 
     // ================================================================ read-back
     void read(Tex t, int w, int h, void* dst) override {
+        drain();
         const u32 id = read_start(t, w, h);
         const void* p = read_poll(id, true);
         if (p) std::memcpy(dst, p, size_t(w) * size_t(h) * 4);
         read_release(id);
     }
     u32 read_start(Tex t, int w, int h) override {
+        drain();
         const size_t bytes = size_t(w) * size_t(h) * 4;
         u32 id = 0;
         for (u32 i = 0; i < reads_.size() && !id; ++i)
@@ -617,6 +669,7 @@ public:
         return id;
     }
     const void* read_poll(u32 id, bool wait_done) override {
+        drain();
         Read& r = reads_[id - 1];
         if (!reached(r.value)) {
             if (!wait_done) return nullptr;
@@ -634,7 +687,9 @@ public:
 
     // ================================================================ rendering
     void set_target(Tex color, Tex depth, int w, int h) override {
+        drain();
         if (color.id == cur_color_ && depth.id == cur_depth_) return;
+        drain();
         end_rendering();
         cur_color_ = color.id;
         cur_depth_ = depth.id;
@@ -643,6 +698,7 @@ public:
     }
     void clear(int x, int y, int w, int h, bool color, u8 color_mask, const float rgba[4], bool depth, float z, bool stencil,
                u8 s) override {
+        drain();
         x = std::max(0, x);
         y = std::max(0, y);
         w = std::min(w, target_w_ - x);
@@ -671,6 +727,7 @@ public:
     }
 
     Program program(const std::string& vs, const std::string& fs) override {
+        drain();
         shader_store::save(vs, fs);
         return build(vs, fs, async_);
     }
@@ -698,6 +755,7 @@ public:
             chunk_value_[chunk] = submitted_ + 1;
             chunk = (chunk + 1) % kChunks;
             pos = chunk * kChunk;
+            if (chunk_value_[chunk] > submitted_) drain();  // (its user still being recorded: submitted first)
             if (chunk_value_[chunk]) wait_value(g_gpu_tl(), chunk_value_[chunk]);
             chunk_ = chunk;
         }
@@ -706,37 +764,65 @@ public:
         return static_cast<u8*>(ring_.map) + pos;
     }
 
-    bool draw(const DrawCall& dc) override {
-        if (!cur_color_) return false;
-        // Textures first: sampling something written since the last barrier needs one
-        // (and that ends the rendering pass).
-        VkDescriptorImageInfo ii[8];
-        for (int i = 0; i < 8; ++i) {
-            const bool cube = i >= 4;
-            Tex t = dc.tex[i];
-            if (!t || images_[t.id - 1].cube != cube) t = cube ? dummycube_ : dummy2d_;
-            Image& im = images_[t.id - 1];
-            sample_read(im);
-            ii[i].sampler = sampler(dc.samp[i]);
-            ii[i].imageView = im.depth || (dc.samp[i].alpha_one && im.view_a1) ? im.view_a1 : im.view;
-            ii[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-        }
-        const RasterState& r = dc.rs;
-        // Constant attributes: one stride-0 binding each, after the draw's own bindings.
+    // A draw in two halves. prepare() runs on the GPU thread: everything that streams data or looks up
+    // buffers. record() writes the commands. With the recording thread (default; HOTD3_VK_THREAD=0
+    // turns it off) record() runs there, overlapped with the GPU thread's work on the next draws --
+    // the chapter 1 gate and car park make ~1000 draws a frame. Every other device call first waits
+    // until the recording thread has caught up (drain), so only draws ever overlap.
+    struct Rec {
+        u32 prog = 0;
+        RasterState rs;
+        Tex tex[8];
+        SamplerDesc samp[8];
+        u8 nattr = 0;
+        u32 nb = 0, count = 0, first = 0;
+        VertexAttr kattr[16];
         VkBuffer bufs[32];
         VkDeviceSize offs[32], strides[32];
+        VkDescriptorBufferInfo ub0, ub1, hb;
+        bool has_ub1 = false;
+        VkBuffer idx_buf = VK_NULL_HANDLE;
+        VkDeviceSize idx_off = 0;
+    };
+    bool draw(const DrawCall& dc) override {
+        if (!cur_color_) return false;
+        if (!threaded_) {
+            prepare(dc, inline_rec_);
+            return record(inline_rec_);
+        }
+        const u64 h = head_.load(std::memory_order_relaxed);
+        if (h - tail_.load(std::memory_order_acquire) >= kRecs)  // full: wait for room
+            for (int spin = 0; h - tail_.load(std::memory_order_acquire) >= kRecs; ++spin)
+                if (spin > 64) std::this_thread::yield();
+        prepare(dc, recs_[h % kRecs]);
+        head_.store(h + 1, std::memory_order_seq_cst);
+        if (rec_sleeping_.load(std::memory_order_seq_cst)) head_.notify_one();
+        return true;  // (a draw whose shader failed to build is skipped there, as before)
+    }
+    void prepare(const DrawCall& dc, Rec& r) {
+        r.prog = dc.prog.id;
+        r.rs = dc.rs;
+        std::copy(dc.tex, dc.tex + 8, r.tex);
+        std::copy(dc.samp, dc.samp + 8, r.samp);
+        r.nattr = dc.nattr;
+        // Constant attributes: one stride-0 binding each, after the draw's own bindings.
+        VkBuffer* bufs = r.bufs;
+        VkDeviceSize *offs = r.offs, *strides = r.strides;
         u32 nb = dc.nbind;
         for (u32 b = 0; b < dc.nbind; ++b) {
             bufs[b] = buffer_of(dc.vbuf[b]);
             offs[b] = dc.vbuf[b].off;
             strides[b] = dc.stride[b];
         }
-        DrawCall key_dc = dc;  // constant attributes get their binding numbers here
+        // (The pipeline's view of the attributes: constant ones get their binding numbers here. Only these are
+        // copied -- a whole DrawCall is over 1 KB, per draw.)
+        VertexAttr* kattr = r.kattr;
+        std::copy(dc.attr, dc.attr + dc.nattr, kattr);
         for (int i = 0; i < dc.nattr; ++i)
             if (dc.attr[i].constant) {
                 Slice s;
                 std::memcpy(stream(16, 16, s), dc.attr[i].value, 16);
-                key_dc.attr[i].binding = u8(nb);
+                kattr[i].binding = u8(nb);
                 bufs[nb] = buffer_of(s);
                 offs[nb] = s.off;
                 strides[nb] = 0;
@@ -755,9 +841,9 @@ public:
             Slice s;
             float* out = reinterpret_cast<float*>(stream(count * 16, 16, s));
             for (size_t v = 0; v < count; ++v) decode_attr(a.fmt, in + v * stride, out + v * 4);
-            key_dc.attr[i].fmt = kF32x4;
-            key_dc.attr[i].binding = u8(nb);
-            key_dc.attr[i].offset = 0;
+            kattr[i].fmt = kF32x4;
+            kattr[i].binding = u8(nb);
+            kattr[i].offset = 0;
             bufs[nb] = buffer_of(s);
             offs[nb] = s.off;
             strides[nb] = 16;
@@ -768,7 +854,7 @@ public:
         // Line loops: drawn as a strip closed by the first vertex again.
         Slice idx = dc.index;
         u32 count = dc.count;
-        if (r.topology == kLineLoop && count > 1) {
+        if (r.rs.topology == kLineLoop && count > 1) {
             const u32* src = dc.index ? reinterpret_cast<const u32*>(static_cast<const u8*>(map_of(dc.index)) + dc.index.off)
                                       : nullptr;
             u32* p = reinterpret_cast<u32*>(stream(size_t(count + 1) * 4, 4, idx));
@@ -776,23 +862,56 @@ public:
             p[count] = src ? src[0] : dc.first;
             ++count;
         }
+        if (!nb) {  // (a zero binding: see vkCmdBindVertexBuffers2 in record())
+            Slice z;
+            std::memset(stream(16, 16, z), 0, 16);
+            bufs[0] = buffer_of(z);
+            offs[0] = z.off;
+            strides[0] = 0;
+        }
+        r.nb = nb;
+        r.count = count;
+        r.first = dc.first;
+        r.ub0 = {buffer_of(dc.ubo0), dc.ubo0.off, dc.ubo0.size};
+        r.has_ub1 = bool(dc.ubo1);
+        r.ub1 = {buffer_of(dc.ubo1), dc.ubo1.off, std::max<size_t>(dc.ubo1.size, 16)};
+        r.hb = {buffer_of(hud), hud.off, hud.size};
+        r.idx_buf = idx ? buffer_of(idx) : VK_NULL_HANDLE;
+        r.idx_off = idx.off;
+    }
+    bool record(const Rec& rec) {
+        // Textures first: sampling something written since the last barrier needs one
+        // (and that ends the rendering pass).
+        VkDescriptorImageInfo ii[8];
+        for (int i = 0; i < 8; ++i) {
+            const bool cube = i >= 4;
+            Tex t = rec.tex[i];
+            if (!t || images_[t.id - 1].cube != cube) t = cube ? dummycube_ : dummy2d_;
+            Image& im = images_[t.id - 1];
+            sample_read(im);
+            ii[i].sampler = sampler(rec.samp[i]);
+            ii[i].imageView = im.depth || (rec.samp[i].alpha_one && im.view_a1) ? im.view_a1 : im.view;
+            ii[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        }
+        const RasterState& r = rec.rs;
+        const u32 nb = rec.nb;
         // Everything streamed: now record.
         begin_rendering();
         VkCommandBuffer c = cb();
-        Prog* const prog = progs_[dc.prog.id - 1].get();
+        Prog* const prog = progs_[rec.prog - 1].get();
         const VkPipeline pipe = shader_wait_.wait([&] { return prog->state != 0; }) && prog->state == 1
-                                    ? pipeline(key_dc, nb)
+                                    ? pipeline(rec.prog, r, rec.nattr, rec.kattr, nb)
                                     : VK_NULL_HANDLE;
         if (!pipe) return false;  // still being built in the background
         if (pipe != bound_pipe_) {
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
             bound_pipe_ = pipe;
         }
-        if (nb) vkCmdBindVertexBuffers2(c, 0, nb, bufs, offs, nullptr, strides);
+        // (No vertex data -- positions from the vertex index: the pipelines' vertex strides are dynamic state
+        // all the same, so a binding must still be set. Without one AMD's Linux driver (RADV) read undefined
+        // strides and crashed in vkCmdDraw: issue #7, VUID-vkCmdDraw-pStrides-04913.)
+        vkCmdBindVertexBuffers2(c, 0, nb ? nb : 1, rec.bufs, rec.offs, nullptr, rec.strides);
         // Descriptors
-        VkDescriptorBufferInfo ub0{buffer_of(dc.ubo0), dc.ubo0.off, dc.ubo0.size};
-        VkDescriptorBufferInfo ub1{buffer_of(dc.ubo1), dc.ubo1.off, std::max<size_t>(dc.ubo1.size, 16)};
-        VkDescriptorBufferInfo hb{buffer_of(hud), hud.off, hud.size};
         VkWriteDescriptorSet w[11]{};
         u32 nw = 0;
         auto wbuf = [&](u32 binding, VkDescriptorType t, const VkDescriptorBufferInfo* bi) {
@@ -803,10 +922,13 @@ public:
             w[nw].pBufferInfo = bi;
             ++nw;
         };
-        wbuf(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &ub0);
-        if (dc.ubo1) wbuf(1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &ub1);
-        wbuf(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &hb);
+        wbuf(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &rec.ub0);
+        if (rec.has_ub1) wbuf(1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &rec.ub1);
+        wbuf(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &rec.hb);
         for (u32 i = 0; i < 8; ++i) {
+            // (Textures the same as the last draw's in this command buffer stay pushed.)
+            if (dyn_valid_ && pushed_tex_[i].sampler == ii[i].sampler && pushed_tex_[i].imageView == ii[i].imageView) continue;
+            pushed_tex_[i] = ii[i];
             w[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[nw].dstBinding = 4 + i;
             w[nw].descriptorCount = 1;
@@ -815,45 +937,88 @@ public:
             ++nw;
         }
         c_.push_descriptor(c, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, nw, w);
-        // Dynamic state
-        VkViewport vp{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
-        vkCmdSetViewport(c, 0, 1, &vp);
-        VkRect2D sc{{0, 0}, {u32(target_w_), u32(target_h_)}};
+        // Dynamic state: only what changed since the last draw in this command buffer (each call costs
+        // driver time, and the gate and car park of chapter 1 make ~1000 draws a frame).
+        DynState ds{};
+        ds.vw = target_w_; ds.vh = target_h_;
+        ds.sc = {{0, 0}, {u32(target_w_), u32(target_h_)}};
         if (r.scissor) {
             const int x0 = std::clamp(r.sx, 0, target_w_), y0 = std::clamp(r.sy, 0, target_h_);
             const int x1 = std::clamp(r.sx + r.sw, 0, target_w_), y1 = std::clamp(r.sy + r.sh, 0, target_h_);
-            sc = {{x0, y0}, {u32(std::max(0, x1 - x0)), u32(std::max(0, y1 - y0))}};
+            ds.sc = {{x0, y0}, {u32(std::max(0, x1 - x0)), u32(std::max(0, y1 - y0))}};
         }
-        vkCmdSetScissor(c, 0, 1, &sc);
-        vkCmdSetCullMode(c, r.cull == kCullFront ? VK_CULL_MODE_FRONT_BIT
-                            : r.cull == kCullBack ? VK_CULL_MODE_BACK_BIT
-                            : r.cull == kCullBoth ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE);
+        ds.cull = r.cull == kCullFront ? VK_CULL_MODE_FRONT_BIT
+                  : r.cull == kCullBack ? VK_CULL_MODE_BACK_BIT
+                  : r.cull == kCullBoth ? VK_CULL_MODE_FRONT_AND_BACK : VK_CULL_MODE_NONE;
         // Framebuffer y runs down like the NV2A's screen: same winding sense.
-        vkCmdSetFrontFace(c, r.front_ccw ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE);
+        ds.front = r.front_ccw ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
         const bool has_depth = cur_depth_ != 0;
-        vkCmdSetDepthTestEnable(c, has_depth && (r.depth_test || r.depth_write));
-        vkCmdSetDepthWriteEnable(c, has_depth && r.depth_write);
-        vkCmdSetDepthCompareOp(c, r.depth_test ? vk_compare(r.depth_func) : VK_COMPARE_OP_ALWAYS);
-        vkCmdSetDepthBoundsTestEnable(c, VK_FALSE);
-        vkCmdSetDepthBiasEnable(c, has_depth && r.poly_offset);
-        if (r.poly_offset) vkCmdSetDepthBias(c, r.poly_offset_units, 0.0f, r.poly_offset_scale);
-        vkCmdSetStencilTestEnable(c, has_depth && r.stencil_test);
+        ds.dtest = has_depth && (r.depth_test || r.depth_write);
+        ds.dwrite = has_depth && r.depth_write;
+        ds.dcmp = r.depth_test ? vk_compare(r.depth_func) : VK_COMPARE_OP_ALWAYS;
+        ds.bias = has_depth && r.poly_offset;
+        if (r.poly_offset) { ds.bias_units = r.poly_offset_units; ds.bias_scale = r.poly_offset_scale; }
+        ds.stencil = has_depth && r.stencil_test;
         if (r.stencil_test) {
-            vkCmdSetStencilOp(c, VK_STENCIL_FACE_FRONT_AND_BACK, vk_stencil_op(r.stencil_fail), vk_stencil_op(r.stencil_zpass),
-                              vk_stencil_op(r.stencil_zfail), vk_compare(r.stencil_func));
-            vkCmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, r.stencil_read_mask);
-            vkCmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, r.stencil_write_mask);
-            vkCmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, r.stencil_ref);
+            ds.s_fail = vk_stencil_op(r.stencil_fail); ds.s_zpass = vk_stencil_op(r.stencil_zpass);
+            ds.s_zfail = vk_stencil_op(r.stencil_zfail); ds.s_func = vk_compare(r.stencil_func);
+            ds.s_read = r.stencil_read_mask; ds.s_write = r.stencil_write_mask; ds.s_ref = r.stencil_ref;
         }
-        vkCmdSetBlendConstants(c, r.blend_color);
-        vkCmdSetPrimitiveRestartEnable(c, VK_FALSE);
-        vkCmdSetRasterizerDiscardEnable(c, VK_FALSE);
-        vkCmdSetLineWidth(c, 1.0f);
-        if (idx) {
-            vkCmdBindIndexBuffer(c, buffer_of(idx), idx.off, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(c, count, 1, 0, 0, 0);
+        std::memcpy(ds.blend, r.blend_color, sizeof ds.blend);
+        DynState& o = dyn_;
+        const bool all = !dyn_valid_;
+        if (all || o.vw != ds.vw || o.vh != ds.vh) {
+            VkViewport vp{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
+            vkCmdSetViewport(c, 0, 1, &vp);
+        }
+        if (all || std::memcmp(&o.sc, &ds.sc, sizeof ds.sc)) vkCmdSetScissor(c, 0, 1, &ds.sc);
+        if (all || o.cull != ds.cull) vkCmdSetCullMode(c, ds.cull);
+        if (all || o.front != ds.front) vkCmdSetFrontFace(c, ds.front);
+        if (all || o.dtest != ds.dtest) vkCmdSetDepthTestEnable(c, ds.dtest);
+        if (all || o.dwrite != ds.dwrite) vkCmdSetDepthWriteEnable(c, ds.dwrite);
+        if (all || o.dcmp != ds.dcmp) vkCmdSetDepthCompareOp(c, ds.dcmp);
+        if (all) vkCmdSetDepthBoundsTestEnable(c, VK_FALSE);
+        if (all || o.bias != ds.bias) vkCmdSetDepthBiasEnable(c, ds.bias);
+        if (r.poly_offset && (all || o.bias_units != ds.bias_units || o.bias_scale != ds.bias_scale))
+            vkCmdSetDepthBias(c, ds.bias_units, 0.0f, ds.bias_scale);
+        if (all || o.stencil != ds.stencil) vkCmdSetStencilTestEnable(c, ds.stencil);
+        if (r.stencil_test) {
+            if (all || o.s_fail != ds.s_fail || o.s_zpass != ds.s_zpass || o.s_zfail != ds.s_zfail || o.s_func != ds.s_func)
+                vkCmdSetStencilOp(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_fail, ds.s_zpass, ds.s_zfail, ds.s_func);
+            if (all || o.s_read != ds.s_read) vkCmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_read);
+            if (all || o.s_write != ds.s_write) vkCmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_write);
+            if (all || o.s_ref != ds.s_ref) vkCmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, ds.s_ref);
+        }
+        if (all || std::memcmp(o.blend, ds.blend, sizeof ds.blend)) vkCmdSetBlendConstants(c, ds.blend);
+        if (all) {
+            vkCmdSetPrimitiveRestartEnable(c, VK_FALSE);
+            vkCmdSetRasterizerDiscardEnable(c, VK_FALSE);
+            vkCmdSetLineWidth(c, 1.0f);
+        }
+        // (Stencil and bias values kept from the last draw that used them: they are only set when in use.)
+        if (!r.poly_offset) { ds.bias_units = o.bias_units; ds.bias_scale = o.bias_scale; }
+        if (!r.stencil_test) {
+            ds.s_fail = o.s_fail; ds.s_zpass = o.s_zpass; ds.s_zfail = o.s_zfail; ds.s_func = o.s_func;
+            ds.s_read = o.s_read; ds.s_write = o.s_write; ds.s_ref = o.s_ref;
+        }
+        if (all && !r.poly_offset) ds.bias_units = ds.bias_scale = __builtin_nanf("");  // (never set yet: set on first use)
+        if (all && !r.stencil_test) {
+            // (Dynamic stencil ops must be set before any draw in a command buffer, used or not -- the
+            // validation layers flagged VUID-vkCmdDraw-None-07848 when a buffer's first draws had no
+            // stencil test. Set to a neutral state; the first draw with stencil sets its own.)
+            vkCmdSetStencilOp(c, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP,
+                              VK_COMPARE_OP_ALWAYS);
+            ds.s_fail = ds.s_zpass = ds.s_zfail = VK_STENCIL_OP_KEEP;
+            ds.s_func = VK_COMPARE_OP_ALWAYS;
+            ds.s_read = ds.s_write = ds.s_ref = 0xFFFFFFFFu;
+        }
+        dyn_ = ds;
+        dyn_valid_ = true;
+        if (rec.idx_buf) {
+            vkCmdBindIndexBuffer(c, rec.idx_buf, rec.idx_off, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(c, rec.count, 1, 0, 0, 0);
         } else {
-            vkCmdDraw(c, count, 1, dc.first, 0);
+            vkCmdDraw(c, rec.count, 1, rec.first, 0);
         }
         Image& tgt = images_[cur_color_ - 1];
         tgt.write_epoch = epoch_;
@@ -862,8 +1027,12 @@ public:
     }
 
     // ================================================================ sync
-    Sync fence() override { return submit(); }
+    Sync fence() override {
+        drain();
+        return submit();
+    }
     bool wait(Sync s, u64 timeout_ns) override {
+        drain();
         if (!s) return true;
         const VkSemaphore sem = (s & vk::kPresenterBit) ? g_present_tl_() : g_gpu_tl();
         const u64 v = s & ~vk::kPresenterBit;
@@ -881,6 +1050,7 @@ public:
     }
     void release(Sync) override {}
     void flush() override {
+        drain();
         submit();
         save_pipeline_cache(false);
         shader_wait_.new_frame();
@@ -1057,6 +1227,7 @@ private:
             VKCHECK(vkBeginCommandBuffer(cm.cb, &bi));
             recording_ = true;
             bound_pipe_ = VK_NULL_HANDLE;
+            dyn_valid_ = false;  // (dynamic state starts undefined in a new command buffer)
             // Order everything here after all earlier submissions on the queue (a barrier
             // covers prior submissions), then hazards start afresh.
             record_barrier(cm.cb);
@@ -1346,27 +1517,34 @@ private:
         VkPipeline pipe = VK_NULL_HANDLE;
     };
     // The pipeline for a draw, waited for if still building (VK_NULL_HANDLE: failed, skip it).
-    VkPipeline pipeline(const DrawCall& dc, u32 nbind) {
+    VkPipeline pipeline(u32 prog_id, const RasterState& rs, u8 nattr, const VertexAttr* attr, u32 nbind) {
         PipeKey k{};
-        k.prog = dc.prog.id;
-        k.topology = u8(vk_topology(dc.rs.topology));
-        k.blend = dc.rs.blend;
-        if (dc.rs.blend) {
-            k.src = dc.rs.blend_src;
-            k.dst = dc.rs.blend_dst;
-            k.eq = dc.rs.blend_eq;
+        k.prog = prog_id;
+        k.topology = u8(vk_topology(rs.topology));
+        k.blend = rs.blend;
+        if (rs.blend) {
+            k.src = rs.blend_src;
+            k.dst = rs.blend_dst;
+            k.eq = rs.blend_eq;
         }
-        k.mask = dc.rs.color_mask & 0xF;
+        k.mask = rs.color_mask & 0xF;
         k.depth = cur_depth_ != 0;
-        k.nattr = dc.nattr;
+        k.nattr = nattr;
         k.nbind = u8(nbind);
-        for (int i = 0; i < dc.nattr; ++i) {
-            k.attr[i][0] = dc.attr[i].location;
-            k.attr[i][1] = dc.attr[i].binding;
-            k.attr[i][2] = dc.attr[i].constant ? u8(kF32x4) : dc.attr[i].fmt;
-            k.offset[i] = dc.attr[i].constant ? 0 : dc.attr[i].offset;
+        for (int i = 0; i < nattr; ++i) {
+            k.attr[i][0] = attr[i].location;
+            k.attr[i][1] = attr[i].binding;
+            k.attr[i][2] = attr[i].constant ? u8(kF32x4) : attr[i].fmt;
+            k.offset[i] = attr[i].constant ? 0 : attr[i].offset;
         }
-        Pipe* p = get_pipe(k, async_);
+        // (Consecutive draws mostly share a pipeline: the last one is kept, skipping the key hash.)
+        Pipe* p;
+        if (last_pipe_ && !std::memcmp(&k, &last_pipe_key_, sizeof k)) p = last_pipe_;
+        else {
+            p = get_pipe(k, async_);
+            last_pipe_ = p;
+            last_pipe_key_ = k;
+        }
         shader_wait_.wait([&] { return p->state != 0; });
         return p->state == 1 ? p->pipe : VK_NULL_HANDLE;
     }
@@ -1575,6 +1753,7 @@ private:
         VkCommandBuffer c = cb();
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         bound_pipe_ = pipe;
+        dyn_valid_ = false;  // (its static state may leave the draws' dynamic state undefined)
         VkViewport vpt{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
         vkCmdSetViewport(c, 0, 1, &vpt);
         VkRect2D sc{{x, y}, {u32(w), u32(h)}};
@@ -1649,6 +1828,15 @@ private:
     std::vector<std::unique_ptr<Prog>> progs_;
     std::unordered_map<u64, u32> programs_by_key_;
     std::unordered_map<u64, std::unique_ptr<Pipe>> pipes_;
+    Pipe* last_pipe_ = nullptr;  // (pipeline(): the last draw's pipeline and its key)
+    PipeKey last_pipe_key_{};
+    // The recording thread (see draw()): a ring of prepared draws, the GPU thread the only producer.
+    static constexpr u64 kRecs = 1024;
+    std::unique_ptr<Rec[]> recs_;
+    Rec inline_rec_;
+    std::atomic<u64> head_{0}, tail_{0};
+    std::atomic<bool> rec_sleeping_{false};
+    bool threaded_ = false;
     Workers workers_;
     bool async_ = true;
     float max_aniso_ = 1.0f;  // HOTD3_ANISOTROPIC
@@ -1661,6 +1849,22 @@ private:
     VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE, clear_layout_ = VK_NULL_HANDLE;
     VkPipeline bound_pipe_ = VK_NULL_HANDLE;
+    // The dynamic state last set by draw() in the command buffer being recorded.
+    struct DynState {
+        int vw = 0, vh = 0;
+        VkRect2D sc{};
+        VkCullModeFlags cull = 0;
+        VkFrontFace front = VK_FRONT_FACE_CLOCKWISE;
+        bool dtest = false, dwrite = false, bias = false, stencil = false;
+        VkCompareOp dcmp = VK_COMPARE_OP_ALWAYS, s_func = VK_COMPARE_OP_ALWAYS;
+        float bias_units = 0, bias_scale = 0;
+        VkStencilOp s_fail = VK_STENCIL_OP_KEEP, s_zpass = VK_STENCIL_OP_KEEP, s_zfail = VK_STENCIL_OP_KEEP;
+        u32 s_read = 0, s_write = 0, s_ref = 0;
+        float blend[4]{};
+    };
+    DynState dyn_;
+    bool dyn_valid_ = false;  // dyn_ and pushed_tex_ hold what this command buffer has (and the draw layout is bound)
+    VkDescriptorImageInfo pushed_tex_[8]{};
     VkPipelineCache pcache_ = VK_NULL_HANDLE;
     std::string pcache_path_;
     u32 new_pipes_ = 0, frames_since_save_ = 0;

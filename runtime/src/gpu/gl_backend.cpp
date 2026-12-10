@@ -34,7 +34,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace hotd3::gpu { void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
+namespace hotd3::gpu { extern std::atomic<bool> g_fast_hold; void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
 namespace hotd3::kernel::ke { void take_irq_latency(uint64_t& max_ns, uint32_t& isr); }
 namespace hotd3::gpu::pgraph::glb {
 
@@ -56,11 +56,23 @@ u64 g_n_fb_copy = 0, g_fb_copy_px = 0, g_n_dl_flip = 0, g_n_dl_sync = 0, g_n_dl_
 Prof g_prof_prog{"program"}, g_prof_texbind{"tex-bind"}, g_prof_state{"uniforms+state"}, g_prof_vbo{"vbo+draw"};
 Prof g_prof_tex_hash{"tex-hash"}, g_prof_tex_upload{"tex-decode+upload"}, g_prof_surf_up{"surf-upload"},
     g_prof_surf_down{"surf-download"}, g_prof_draw{"draw-submit"}, g_prof_rt_hash{"rt-hash"};
+// (Outside draws: waiting for the GPU to finish a frame's write-back to RAM, and handing a frame to the GPU.)
+Prof g_prof_rb_wait{"wait-for-gpu-readback"}, g_prof_submit{"submit-frame"};
+// (HOTD3_TRACE_HITCH [load] only: the device's own draw call, render-target binding, program lookup.)
+Prof g_prof_dev{"device-draw"}, g_prof_target{"bind-target"}, g_prof_lookup{"program-lookup"};
 struct ProfScope {
     Prof& p;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     explicit ProfScope(Prof& pr) : p(pr) {}
     ~ProfScope() { p.t += std::chrono::steady_clock::now() - t0; ++p.n; }
+};
+// The finer timers inside a draw (HOTD3_TRACE_HITCH only: each costs two clock reads, per draw).
+const bool g_fine_prof = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+struct FineProf {
+    Prof& p;
+    std::chrono::steady_clock::time_point t0{};
+    explicit FineProf(Prof& pr) : p(pr) { if (g_fine_prof) t0 = std::chrono::steady_clock::now(); }
+    ~FineProf() { if (g_fine_prof) { p.t += std::chrono::steady_clock::now() - t0; ++p.n; } }
 };
 
 u64 hash_bytes(const u8* p, size_t n) {
@@ -335,7 +347,9 @@ void write_ram(ColorSurface& cs, const u32* px) {
 // Complete an asynchronous write-back. Returns false if not ready (non-blocking).
 bool finish_readback(ColorSurface& cs, bool block) {
     if (!cs.pending) return true;
-    const void* px = g_dev->read_poll(cs.read_id, block);
+    const void* px;
+    if (block) { ProfScope prof(g_prof_rb_wait); px = g_dev->read_poll(cs.read_id, true); }
+    else px = g_dev->read_poll(cs.read_id, false);
     if (!px) return false;
     {
         ProfScope prof(g_prof_surf_down);
@@ -469,8 +483,20 @@ dev::Tex bind_zeta(const Surface& s, int gw, int gh) {
 ColorSurface* bind_target(const Surface& s, bool any_layout = false) {
     // (render targets: renderer-dependent memory, out of the netplay desync fingerprint)
     if (s.width > 0 && s.height > 0) {
-        det::mark_gpu(s.color_base, s.swizzled ? u32(s.width * s.height * s.color_bpp()) : s.color_pitch * u32(s.height));
-        if (s.zeta_base) det::mark_gpu(s.zeta_base, s.swizzled ? u32(s.width * s.height * 4) : std::max(s.zeta_pitch, u32(s.width * 4)) * u32(s.height));
+        // (Marks are never taken back: a range marked a moment ago needn't be marked again -- per draw
+        // that was ~600 page writes for a 640x480 target with depth.)
+        static u32 marked[8][2];
+        static unsigned next = 0;
+        auto mark = [](u32 base, u32 bytes) {
+            for (const auto& m : marked)
+                if (m[0] == base && m[1] == bytes) return;
+            det::mark_gpu(base, bytes);
+            marked[next][0] = base;
+            marked[next][1] = bytes;
+            next = (next + 1) % 8;
+        };
+        mark(s.color_base, s.swizzled ? u32(s.width * s.height * s.color_bpp()) : s.color_pitch * u32(s.height));
+        if (s.zeta_base) mark(s.zeta_base, s.swizzled ? u32(s.width * s.height * 4) : std::max(s.zeta_pitch, u32(s.width * 4)) * u32(s.height));
     }
     if (s.width <= 0 || s.height <= 0) return nullptr;
     ColorSurface& cs = bind_color(s, any_layout);
@@ -692,12 +718,21 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     if (const dev::Tex zt = alias_zeta(t, wide_k)) return zt;
     const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4) | (t.log_d << 12),
                                  t.fmt == 0x0B ? t.palette : 0u};
-    CachedTexture& c = g_textures[key];
+    // (Draws mostly use the textures of the draws just before: a few recent keys skip the map.
+    // Map nodes never move and are never erased.)
+    static struct { std::array<u32, 7> key; CachedTexture* c; } recent[16];
+    const unsigned slot = (t.base >> 6 ^ t.base >> 14 ^ t.w) & 15;
+    if (!recent[slot].c || recent[slot].key != key) recent[slot] = {key, &g_textures[key]};
+    CachedTexture& c = *recent[slot].c;
     struct Out {
         CachedTexture& c; u64* content;
         ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.movie; } }
     } out{c, content};
-    if (c.tex && c.epoch == g_epoch) return c.tex;
+    // Checked for changes once a guest frame -- while fast forward is held every third one: frames then
+    // last 4 ms, and hashing every texture in use for each was a tenth of the GPU thread's time in the
+    // chapter 1 car park (a changed texture shows at most 8 ms late).
+    const u64 fresh = g_fast_hold.load(std::memory_order_relaxed) ? 2 : 0;
+    if (c.tex && c.epoch != ~0ull && g_epoch - c.epoch <= fresh) return c.tex;
     const u32 bytes = texture_bytes(t);
     sync_range(t.base, bytes);  // render-to-texture: make RAM current first
     u64 h;
@@ -706,6 +741,24 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
         h = hash_bytes(ram(t.base), bytes);
         if (t.fmt == 0x0B) h ^= hash_bytes(ram(t.palette & ~0x3Fu), 1024) * 31;
     }
+    // The sunset sheet of the facility's sky (title flyover, chapter 1): its far end is plain blue, which the
+    // cloud layer drawn after it is meant to cover. That layer's mesh ends at the side, so in a view wider than
+    // 4:3 the blue corner showed past it as a wedge (issue #2). In widescreen the plain end fades out instead.
+    // (Its own hash, so the texture is decoded again when the aspect setting changes.)
+    const bool sunset_fade = h == 0x65ee154827241727ull && t.w == 256 && t.h == 256 && game_widens();
+    if (sunset_fade) h ^= 1;
+    const auto fade_sunset = [&](const Texture& m, u32* p) {
+        if (!sunset_fade) return;
+        for (u32 y = 0; y < m.h; ++y) {
+            const float v = (float(y) + 0.5f) / float(m.h);  // plain from about 0.8 down
+            const float k = std::clamp((0.82f - v) / 0.14f, 0.0f, 1.0f);
+            if (k >= 1.0f) continue;
+            for (u32 x = 0; x < m.w; ++x) {
+                u32& c4 = p[size_t(y) * m.w + x];
+                c4 = (c4 & 0x00FFFFFFu) | (u32(float(c4 >> 24) * k) << 24);
+            }
+        }
+    };
     c.epoch = g_epoch;
     if (c.tex && c.hash == h) return c.tex;
     if (c.tex) {
@@ -773,9 +826,11 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
             Texture m = mip_level(ft, l, off);
             m.base = ft.base + off;
             decode_texture(m, px.data());
+            fade_sunset(m, px.data());
             g_dev->upload(c.tex, int(l), face, 0, 0, int(m.w), int(m.h), px.data(), size_t(m.w) * m.h * 4);
         }
         decode_texture(ft, px.data());
+        fade_sunset(ft, px.data());
         if (!strip.empty())
             for (u32 y = 0; y < t.h; ++y)
                 std::memcpy(&strip[size_t(y) * t.w * 6 + size_t(face) * t.w], &px[size_t(y) * t.w], t.w * 4);
@@ -930,8 +985,14 @@ struct ShaderKeyHash {
     }
 };
 
+void make_key_into(ShaderKey& k, const DrawState& d);
 ShaderKey make_key(const DrawState& d) {
     ShaderKey k;
+    make_key_into(k, d);
+    return k;
+}
+// (Fills k.words after what is already there: callers reuse one buffer per draw.)
+void make_key_into(ShaderKey& k, const DrawState& d) {
     for (int i = 0; i < 4; ++i)
         k.words.push_back(((d.stage_modes >> (5 * i)) & 0x1F) | ((i < d.tex_used && d.tex[i].enabled) ? 0x100u : 0u) |
                           ((i < d.tex_used && d.tex[i].enabled && d.tex[i].cube) ? 0x200u : 0u) |
@@ -959,8 +1020,22 @@ ShaderKey make_key(const DrawState& d) {
     k.words.push_back(d.point_sprite ? 1 : 0);
     k.words.push_back(d.dot_mapping | d.other_stage_input);
     k.words.push_back(d.gpu_two_sided ? 1 : 0);
-    return k;
 }
+
+// Per draw, the program lookups built new keys (heap vectors) and hashed them into the maps: a few
+// microseconds a draw, hundreds of draws a frame. Consecutive draws mostly use the same program, so
+// the last key and its map entry are kept, and the key buffers are reused. (The maps never drop entries.)
+template <class V>
+struct LastLookup {
+    ShaderKey key;
+    V* value = nullptr;
+    V& get(std::unordered_map<ShaderKey, V, ShaderKeyHash>& map, const ShaderKey& k) {
+        if (value && k.words == key.words) return *value;
+        key.words = k.words;
+        value = &map[k];
+        return *value;
+    }
+};
 
 std::string fragment_source(const ShaderKey& key, const DrawState& d) {
     std::string s = std::string("#version 450\n") + kDrawBlock + R"(layout(location = 0) in vec4 vD0;
@@ -2469,8 +2544,13 @@ void setup_draw(const DrawState& d, dev::Program prog) {
             hotd3::io::aim_point(gun, ax, ay);
             const bool at_aim = ax >= d.bx0 - 16 && ax <= d.bx1 + 16 && ay >= d.by0 - 16 && ay <= d.by1 + 16;
             if (!at_aim) continue;
+            // (With side-area shooting off, the aim stops at the 4:3 edges and so do its effects. With it on they
+            // are never clipped: the clip also cut whatever see-through scenery the crosshair rested on -- clouds,
+            // the buildings on the horizon -- and a shot's smoke drifting past the edge (issue 15).)
+            const bool wide_aim = hotd3::io::aim_extent() > 0.0f;
             if (ax < 0.0f || ax > 640.0f) side_shot = true;
-            else if (d.blend && !d.flat2d) shot_effect = true;
+            else if (d.blend && !d.flat2d) shot_effect = !wide_aim;
+            else if (d.blend && d.flat2d && wide_aim) side_shot = true;  // (sparks and smoke drawn on a 2D layer)
         }
     }
     if (static const bool tc = std::getenv("HOTD3_TRACE_CLIP") != nullptr; tc && g_cur_wide < 1.0f && d.bx0 < 0.0f && d.by0 < 140.0f && g_epoch >= 1000 && d.bx1 - d.bx0 < 600.0f) {
@@ -2509,11 +2589,25 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // The staff roll: in widescreen across the whole width, not cut at the 4:3 edges (staff_roll_draw).
     const bool staff_roll = staff_roll_draw(d);
     if (g_cur_wide < 1.0f && ((d.flat2d && !full_read && !hud && !fmv_zoom && !staff_roll) || shot_effect) && !side_shot) {
+        // HOTD3_TRACE_SCISSOR=1 (testing): each kind of draw cut at the 4:3 edges that reaches past them.
+        if (static const bool tsc = std::getenv("HOTD3_TRACE_SCISSOR") != nullptr; tsc && (d.bx0 < -1.0f || d.bx1 > 641.0f)) {
+            static std::map<std::tuple<u64, bool, bool>, int> seen;
+            if (seen[{g_draw_tex0_hash, d.flat2d, d.blend}]++ < 2)
+                std::fprintf(stderr, "[scissor] epoch %llu tex %016llx %ux%u flat %d blend %d depth %d shot %d box %.0f,%.0f-%.0f,%.0f w %g..%g z %g..%g tris %zu\n",
+                             (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, d.tex[0].w, d.tex[0].h, d.flat2d, d.blend, d.depth_test,
+                             shot_effect, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.bw1, d.bz0, d.bz1, g_draw_tris.size());
+        }
         rs.scissor = true;
         rs.sx = (g_cur_gw - g_cur_native_w * g_scale) / 2;
         rs.sy = 0;
         rs.sw = g_cur_native_w * g_scale;
         rs.sh = g_cur_gh;
+    }
+    // HOTD3_HIDE_TEX=hash[,hash...] (testing): draws with that stage 0 texture (its hash as F9's draws.txt gives it) aren't shown.
+    if (static const char* ht = std::getenv("HOTD3_HIDE_TEX"); ht) {
+        char want[20];
+        std::snprintf(want, sizeof want, "%016llx", (unsigned long long)g_draw_tex0_hash);
+        if (std::strstr(ht, want)) { rs.scissor = true; rs.sx = rs.sy = 0; rs.sw = rs.sh = 1; }
     }
     u.wide_shift = fmv_zoom ? 2.0f : hud ? 1.0f : 0.0f;
     u.shift_y = hud ? g_profile_shift_y : 0.0f;
@@ -2525,6 +2619,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool four3_layer = four3_screen() && std::strcmp(g_trace_path, "ff") != 0;
     if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_layer)
         u.wide_shift = hud ? 4.0f : 3.0f;
+    if (static const char* nt = std::getenv("HOTD3_NARROW_TEX"); nt && u.wide_shift == 3.0f) {  // (testing)
+        char want[20];
+        std::snprintf(want, sizeof want, "%016llx", (unsigned long long)g_draw_tex0_hash);
+        if (std::strstr(nt, want)) u.wide_shift = 0.0f;
+    }
     // The title logo's fade-in copies (the logo and the copyright line flying in) are 3D quads the
     // game lines up with its 2D title layer, so they take the same narrowing as that layer.
     if (u.wide_shift == 3.0f && title_logo_draw(d))
@@ -2743,7 +2842,7 @@ void request_draw_trace(const std::string& dir) {
 void submit_draw() {
     u8* p = g_dev->stream(sizeof(DrawUbo), g_dev->ubo_align(), g_dc.ubo0);
     std::memcpy(p, &g_draw_ubo, sizeof(DrawUbo));
-    g_dev->draw(g_dc);
+    { FineProf prof(g_prof_dev); g_dev->draw(g_dc); }
     trace_draw();
 }
 
@@ -2993,8 +3092,8 @@ void put4(float* dst, const Vec4& v) { std::memcpy(dst, v.data(), 16); }
 void put_mat(float* dst, const Mat4& m) { for (int r = 0; r < 4; ++r) std::memcpy(dst + 4 * r, m[r].data(), 16); }
 
 // Structural state of the generated vertex shader.
-std::vector<u32> ff_vs_key(const FfState& f, u32 cmp_mask) {
-    std::vector<u32> k;
+void ff_vs_key_into(std::vector<u32>& k, const FfState& f, u32 cmp_mask) {
+    k.clear();
     k.push_back(u32(f.skin_count) | (f.skin_mix ? 0x10u : 0) | (f.normalize ? 0x20u : 0) | (f.lighting ? 0x40u : 0) |
                 (f.local_eye ? 0x80u : 0) | (f.specular_enable ? 0x100u : 0) | (f.separate_specular ? 0x200u : 0) |
                 (f.two_sided ? 0x400u : 0) | (f.has_back_diffuse ? 0x800u : 0) | (f.has_back_specular ? 0x1000u : 0) |
@@ -3010,7 +3109,6 @@ std::vector<u32> ff_vs_key(const FfState& f, u32 cmp_mask) {
         k.push_back(w);
         for (int c = 0; c < 4; ++c) k.push_back(f.texgen[i][c]);
     }
-    return k;
 }
 
 std::string ff_vertex_source(const FfState& f, u32 cmp_mask) {
@@ -3202,11 +3300,15 @@ vec3 nrm3(vec3 v) { float l = length(v); return l > 0.0 ? v / l : v; }
 std::map<std::vector<u32>, std::string> g_ff_vs;  // vertex shader sources by key
 
 dev::Program program_for_ff(const DrawState& d, const FfState& f, u32 cmp_mask) {
-    const std::vector<u32> vk = ff_vs_key(f, cmp_mask);
-    ShaderKey key = make_key(d);
+    static std::vector<u32> vk;
+    ff_vs_key_into(vk, f, cmp_mask);
+    static ShaderKey key;
+    key.words.clear();
+    make_key_into(key, d);
     key.words.push_back(0xFFFFFFFFu);  // separates the vertex shader key
     key.words.insert(key.words.end(), vk.begin(), vk.end());
-    dev::Program& p = g_programs[key];
+    static LastLookup<dev::Program> last;
+    dev::Program& p = last.get(g_programs, key);
     if (p) return p;
     std::string& vs = g_ff_vs[vk];
     if (vs.empty()) vs = ff_vertex_source(f, cmp_mask);
@@ -3218,9 +3320,11 @@ dev::Program program_for_ff(const DrawState& d, const FfState& f, u32 cmp_mask) 
 
 // Shared GPU-vertex draw: uploads the arrays (attributes in `used`), sets culling,
 // binds the program from `program` and the uniform block written by `fill_ubo`.
+// (program and fill_ubo are templates, not std::function: their captures are too big for its
+// inline storage, so each draw paid two heap allocations.)
+template <class ProgramFn, class FillFn>
 bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& idx, const int* used, int nused,
-              size_t ubo_size, const std::function<dev::Program(u32 cmp_mask)>& program,
-              const std::function<void(u8* dst)>& fill_ubo) {
+              size_t ubo_size, const ProgramFn& program, const FillFn& fill_ubo) {
     if (idx.empty()) return true;
     // Upload sizes first: bail out (CPU path) before touching any GL state.
     struct Group { u32 stride, lo, hi; size_t off; };
@@ -3257,12 +3361,14 @@ bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& 
     for (int g2 = 0; g2 < ngroups; ++g2) total += groups[g2].hi - groups[g2].lo + 16;
     total += idx.size() * 4 + ubo_size + 512;
     if (total > (8u << 20)) return false;
-    const dev::Program prog = program(cmp_mask);
+    dev::Program prog;
+    { FineProf prof(g_prof_lookup); prog = program(cmp_mask); }
     if (!prog) return false;
 
     poll_readbacks();
     ProfScope prof(g_prof_draw);
-    ColorSurface* cs = bind_target(d.surf);
+    ColorSurface* cs;
+    { FineProf prof_t(g_prof_target); cs = bind_target(d.surf); }
     if (!cs) return true;
     smaa_before_overlay(d, cs);
     if (!cs) return true;
@@ -3327,7 +3433,9 @@ bool draw_ff(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
         d, arr, idx, kUsed, int(std::size(kUsed)), sizeof(FfUbo),
         [&](u32 cmp) { return program_for_ff(d, f, cmp); },
         [&](u8* dst) {
-            FfUbo u{};
+            // (Built in place, and only the lights in use: the block is 2.9 KB, most of it the
+            // eight lights' slots, which the shader reads up to the light count.)
+            FfUbo& u = *reinterpret_cast<FfUbo*>(dst);
             for (int i = 0; i < 4; ++i) {
                 put_mat(u.mv[i], f.mv[i]);
                 put_mat(u.imv[i], f.imv[i]);
@@ -3347,6 +3455,7 @@ bool draw_ff(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
             put4(u.g[9], f.vp_off);
             u.g[10][0] = float(d.surf.width); u.g[10][1] = float(d.surf.height);
             u.g[10][2] = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
+            u.g[10][3] = u.g[11][2] = u.g[11][3] = 0.0f;
             u32 lt = 0;
             for (int i = 0; i < f.nlights; ++i) lt |= u32(f.lights[i].type) << (2 * i);
             u.g[11][0] = float(f.nlights);
@@ -3363,8 +3472,8 @@ bool draw_ff(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
                 put4(L[7], dn);
                 put4(L[8], l.falloff); put4(L[9], l.spot_dir); put4(L[10], l.pos); put4(L[11], l.atten);
                 L[12][0] = l.range;
+                L[12][1] = L[12][2] = L[12][3] = 0.0f;
             }
-            std::memcpy(dst, &u, sizeof u);
         });
 }
 
@@ -3531,7 +3640,8 @@ struct VpShader { std::string src; bool tried = false; };  // empty src: not tra
 std::unordered_map<ShaderKey, VpShader, ShaderKeyHash> g_vp_vs;
 
 dev::Program program_for_vp(const DrawState& d, const FfState& f, const VpInfo& vp, u32 cmp_mask) {
-    ShaderKey vk;
+    static ShaderKey vk;
+    vk.words.clear();
     vk.words.push_back(vp.start);
     vk.words.push_back(cmp_mask);
     vk.words.push_back(f.fog ? (0x10000u | f.fog_mode) : 0u);
@@ -3539,16 +3649,20 @@ dev::Program program_for_vp(const DrawState& d, const FfState& f, const VpInfo& 
         for (int w = 0; w < 4; ++w) vk.words.push_back(vp.code[pc][w]);
         if (vp.code[pc][3] & 1) break;
     }
-    VpShader& sh = g_vp_vs[vk];
+    static LastLookup<VpShader> last_vs;
+    VpShader& sh = last_vs.get(g_vp_vs, vk);
     if (!sh.tried) {
         sh.tried = true;
         sh.src = vp_vertex_source(vp.code, vp.start, cmp_mask, f);
     }
     if (sh.src.empty()) return {};
-    ShaderKey key = make_key(d);
+    static ShaderKey key;
+    key.words.clear();
+    make_key_into(key, d);
     key.words.push_back(0xFFFFFFFEu);
     key.words.insert(key.words.end(), vk.words.begin(), vk.words.end());
-    dev::Program& p = g_programs[key];
+    static LastLookup<dev::Program> last;
+    dev::Program& p = last.get(g_programs, key);
     if (!p) p = g_dev->program(sh.src, fragment_source(make_key(d), d));
     return p;
 }
@@ -3560,15 +3674,16 @@ bool draw_vp(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
     struct VpUbo { float c[192][4]; float g[4][4]; };
     return draw_gpu(
         d, arr, idx, kAll, 16, sizeof(VpUbo), [&](u32 cmp) { return program_for_vp(d, f, vp, cmp); },
-        [&](u8* dst) {
-            VpUbo u{};
-            for (int i = 0; i < 192; ++i) std::memcpy(u.c[i], vp.consts[i].data(), 16);
-            u.g[0][0] = float(d.surf.width);
-            u.g[0][1] = float(d.surf.height);
-            u.g[0][2] = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
-            u.g[1][0] = f.fog_p0;
-            u.g[1][1] = f.fog_p1;
-            std::memcpy(dst, &u, sizeof u);
+        [&](u8* dst) {  // (written straight into the upload buffer: no 3 KB copy on the stack per draw)
+            static_assert(sizeof(vp.consts[0]) == 16);
+            std::memcpy(dst + offsetof(VpUbo, c), vp.consts, sizeof(VpUbo::c));
+            float g[4][4] = {};
+            g[0][0] = float(d.surf.width);
+            g[0][1] = float(d.surf.height);
+            g[0][2] = d.surf.zeta_fmt == 1 ? 65535.0f : 16777215.0f;
+            g[1][0] = f.fog_p0;
+            g[1][1] = f.fog_p1;
+            std::memcpy(dst + offsetof(VpUbo, g), g, sizeof g);
         });
 }
 
@@ -3773,17 +3888,17 @@ void publish(const ColorSurface& cs) {
 // with little renderer time was spent in the game code or waiting on the window.)
 void log_slow_frame() {
     static auto last = std::chrono::steady_clock::now();
-    static std::array<std::chrono::nanoseconds, 10> prev{};
+    static std::array<std::chrono::nanoseconds, 12> prev{};
     static int logged = 0;
     static u64 frames = 0;
     Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
-                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down};
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down, &g_prof_rb_wait, &g_prof_submit};
     const auto now = std::chrono::steady_clock::now();
     const double ms = std::chrono::duration<double, std::milli>(now - last).count();
     last = now;
     ++frames;
-    std::array<double, 10> d{};
-    for (size_t i = 0; i < 10; ++i) {
+    std::array<double, 12> d{};
+    for (size_t i = 0; i < 12; ++i) {
         d[i] = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
         prev[i] = ps[i]->t;
     }
@@ -3802,11 +3917,13 @@ void log_slow_frame() {
     take_gpu_frame_stats(gpu_busy, flip_stall);
     kernel::ke::take_irq_latency(irq_lat, irq_isr);
     // (Not the first frames, while everything starts up.)
-    if (frames < 120 || ms < 50.0 || logged >= 300) return;
+    // (HOTD3_TRACE_HITCH: every frame over 20 ms -- the game's slowdown is frames of 33 ms, two refreshes.)
+    static const bool trace = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+    if (frames < 120 || ms < (trace ? 20.0 : 50.0) || logged >= (trace ? 3000 : 300)) return;
     ++logged;
     std::string r;
     double gpu = 0;
-    for (size_t i = 1; i < 10; ++i) {  // (draw-submit includes the others)
+    for (size_t i = 1; i < 12; ++i) {  // (draw-submit includes the others)
         gpu += d[i];
         if (d[i] >= 2.0) {
             char b[64];
@@ -3827,7 +3944,35 @@ void log_slow_frame() {
     std::fprintf(stderr, "[stutter] frame %llu took %.0f ms (renderer %.0f ms:%s; file reads %.0f ms; guest ran %.0f ms in all, longest run %.0f ms, priority %d%s)%s\n",
                  (unsigned long long)g_epoch, ms, d[0], r.empty() ? " nothing big" : r.c_str(), io_ms, total_run_ms, double(hold) / 1e6, hold_prio, wbs.c_str(),
                  d[0] < ms * 0.4 ? " -- mostly outside the renderer" : "");
-    if (logged == 300) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
+    if (logged == (trace ? 3000 : 300)) std::fprintf(stderr, "[stutter] (no more stutter lines this run)\n");
+}
+
+// HOTD3_TRACE_HITCH: the renderer's time by activity since the last call (activities over 1 ms).
+std::string take_load_report() {
+    static std::array<std::chrono::nanoseconds, 15> prev{};
+    static std::array<u64, 15> prev_n{};
+    Prof* const ps[] = {&g_prof_draw, &g_prof_prog, &g_prof_texbind, &g_prof_state, &g_prof_vbo, &g_prof_tex_hash,
+                        &g_prof_tex_upload, &g_prof_rt_hash, &g_prof_surf_up, &g_prof_surf_down, &g_prof_rb_wait, &g_prof_submit,
+                        &g_prof_dev, &g_prof_target, &g_prof_lookup};
+    std::string r;
+    for (size_t i = 0; i < 15; ++i) {
+        const double ms = std::max(0.0, (ps[i]->t - prev[i]).count() / 1e6);
+        const u64 n = ps[i]->n - prev_n[i];
+        prev[i] = ps[i]->t;
+        prev_n[i] = ps[i]->n;
+        if (ms < 1.0) continue;
+        char b[96];
+        std::snprintf(b, sizeof b, " %s %.0f ms (%llu)", ps[i]->name, ms, (unsigned long long)n);
+        r += b;
+    }
+    // Pictures read back from the GPU into game memory (each one waits for the GPU) and sent up to it.
+    static u64 p_fb = 0, p_dlf = 0, p_dls = 0, p_dlr = 0, p_upn = 0, p_upc = 0;
+    char b[192];
+    std::snprintf(b, sizeof b, "; feedback copies %llu, read back flip %llu sync %llu reshape %llu, sent up new %llu changed %llu",
+                  (unsigned long long)(g_n_fb_copy - p_fb), (unsigned long long)(g_n_dl_flip - p_dlf), (unsigned long long)(g_n_dl_sync - p_dls),
+                  (unsigned long long)(g_n_dl_reshape - p_dlr), (unsigned long long)(g_n_up_new - p_upn), (unsigned long long)(g_n_up_changed - p_upc));
+    p_fb = g_n_fb_copy; p_dlf = g_n_dl_flip; p_dls = g_n_dl_sync; p_dlr = g_n_dl_reshape; p_upn = g_n_up_new; p_upc = g_n_up_changed;
+    return r + b;
 }
 
 void flush() {
@@ -3866,7 +4011,7 @@ void flush() {
             if (g_full_sync) download_color(cs);
             else start_readback(cs);
         }
-    g_dev->flush();  // end of the guest frame: submit it
+    { ProfScope prof(g_prof_submit); g_dev->flush(); }  // end of the guest frame: submit it
     // Zoomed cutscenes: the frame's letterbox bars set the next frames' zoom (no bars: none). The picture
     // between the bars (480 - 2 bars high) is scaled to the screen's height; as the game slides the bars
     // away at a cutscene's end, the zoom eases back out with them.
@@ -3877,6 +4022,30 @@ void flush() {
     }
     ++g_epoch;
     g_epoch_now.store(g_epoch, std::memory_order_relaxed);
+    // Textures not drawn with for two minutes give their GPU copy back (made again from the game's memory if
+    // they return). The cache is keyed by where the game loaded each texture, which differs from one chapter
+    // load to the next, and nothing was ever freed: a cabinet left running for a day ran out of video memory
+    // (loads of several seconds, then VK_ERROR_OUT_OF_DEVICE_MEMORY -- Harry's 24 h log on a Radeon RX 550).
+    // HOTD3_TEX_KEEP=frames changes the two minutes (0: keep everything, as before).
+    static const u64 keep = [] { const char* e = std::getenv("HOTD3_TEX_KEEP"); return e ? u64(std::atoll(e)) : 7200ull; }();
+    if (keep && g_epoch % 600 == 0) {
+        static u64 freed_total = 0, last_log = 0;
+        size_t live = 0, freed = 0;
+        for (auto& [key, c] : g_textures) {
+            if (!c.tex) continue;
+            if (c.epoch != ~0ull && c.epoch + keep < g_epoch) {
+                g_dev->destroy_texture(c.tex);
+                c.tex = {};
+                ++freed;
+            } else ++live;
+        }
+        freed_total += freed;
+        if (freed && (!last_log || g_epoch - last_log >= 36000)) {  // (at most a line every ten minutes)
+            last_log = g_epoch;
+            std::fprintf(stderr, "[tex] %zu textures in use, %llu unused ones freed so far (%zu places seen)\n", live,
+                         (unsigned long long)freed_total, g_textures.size());
+        }
+    }
 }
 
 void poll() {

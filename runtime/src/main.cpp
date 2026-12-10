@@ -35,6 +35,8 @@
 #include "io/ohci.h"
 #include "io/outputs.h"
 #include "kernel/ke.h"
+#include "kernel/objects.h"
+#include "scheduler.h"
 #include "kernel/kernel.h"
 #include "kernel/ps.h"
 #include "install.h"
@@ -51,6 +53,7 @@
 #include "settings.h"
 #include "mmio.h"
 #include "platform.h"
+#include "gpu/pgraph.h"
 #include "hotd3/memory.h"
 #include "hotd3/recomp.h"
 #include "xbe.h"
@@ -95,6 +98,7 @@ int main(int argc, char** argv) {
     updater::cleanup();  // (what an earlier update left behind)
     std::setvbuf(stdout, nullptr, _IOLBF, 0);  // keep logs when the guest aborts
     platform::init_process();
+    if (std::getenv("HOTD3_VP_SELFTEST")) return gpu::pgraph::vp_selftest_main();  // (testing)
     std::string xbe_path;  // empty: the installed one (install::xbe_path())
     bool headless = false, want_launcher = false, no_launcher = false, no_settings = false, extract_gunmarks = false;
     std::string install_pic, install_chd, install_netboot;
@@ -225,13 +229,20 @@ int main(int argc, char** argv) {
                          {"HOTD3_CROSSHAIR", "off"}, {"HOTD3_CONTRAST", "0"}, {"HOTD3_SUBTITLES", "1"}, {"HOTD3_HIDE_BOARD_ID", "off"}})
                     platform::set_env(kv.first, kv.second);
             }
+        }
+        // Stage Selection (the Cheats page; its ending, return and start-as choices are on the Debug page).
+        {
             platform::unset_env("HOTD3_DEBUG_STAGE");
             if (netplay::game_role() == netplay::Role::None && settings::get("debug_stage_select") == "on") {
-                platform::set_env("HOTD3_DEBUG_STAGE", settings::get("debug_stage").c_str());
+                // (Outside Debug mode: no "Ending only" chapter and no chosen ending -- the game picks its own.)
+                const std::string stage = settings::get("debug_stage");
+                platform::set_env("HOTD3_DEBUG_STAGE", !game::debug_mode() && stage == "6" ? "5" : stage.c_str());
                 platform::set_env("HOTD3_DEBUG_START_AS", settings::get("debug_start_as").c_str());
-                platform::set_env("HOTD3_DEBUG_ENDING", settings::get("debug_ending").c_str());
+                if (game::debug_mode()) platform::set_env("HOTD3_DEBUG_ENDING", settings::get("debug_ending").c_str());
+                else platform::unset_env("HOTD3_DEBUG_ENDING");
                 platform::set_env("HOTD3_DEBUG_REVERSED", settings::get("debug_reversed").c_str());
-                platform::set_env("HOTD3_DEBUG_STAGE_RETURN", settings::get("debug_stage_return").c_str());
+                // (Keeps playing after the chapter unless the Debug page says back to the launcher. Harry.)
+                platform::set_env("HOTD3_DEBUG_STAGE_RETURN", game::debug_mode() ? settings::get("debug_stage_return").c_str() : "off");
                 platform::set_env("HOTD3_FREE_PLAY", "on");
                 platform::set_env("HOTD3_COIN_CHUTE", "common");
                 // On a copy of the saves (free play would otherwise be kept in the board's settings).
@@ -524,6 +535,22 @@ int main(int argc, char** argv) {
         pause_menu::frame(win);
         t_menu = SDL_GetTicksNS() - menu_t0;
         if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
+        // The game has made no new picture for 10 s (it isn't paused): say where it stands, once per stop.
+        // (A start that stayed on a black screen now and then left nothing in the log to go by.)
+        {
+            static unsigned long long seen = ~0ull;
+            static Uint64 since = 0;
+            static bool told = false;
+            const unsigned long long fc = gpu::flip_count();
+            const Uint64 now_ms = SDL_GetTicks();
+            if (fc != seen || pause::active()) seen = fc, since = now_ms, told = false;
+            else if (!told && now_ms - since >= 10000) {
+                told = true;
+                std::fprintf(stderr, "[stuck] %.1f s: no new picture for 10 s after %llu. GPU: %s. Waits:%s\n", log::uptime(), fc,
+                             gpu::state_line().c_str(), kernel::waits_in_progress().c_str());
+                std::fprintf(stderr, "[stuck] threads:%s\n", sched::take_thread_report().c_str());
+            }
+        }
         // "Exit to launcher": tidied up as for Exit to desktop, then the launcher again (the same arguments).
         if (pause_menu::launcher_requested()) {
             SDL_HideWindow(win);

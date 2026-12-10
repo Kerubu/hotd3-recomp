@@ -6,6 +6,7 @@
 // implementation. Handle-created objects get an OBJECT_HEADER
 // ({PointerCount, HandleCount, Type*, Flags}, 0x10 bytes) in front, as on Xbox.
 #pragma once
+#include <string>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -51,6 +52,8 @@ bool close_handle(u32 handle);
 // positive = absolute system time. Returns STATUS_WAIT_0 + index, STATUS_TIMEOUT...
 std::optional<s64> read_timeout(u32 plarge_integer);
 u32 wait_for_objects(const std::vector<u32>& objects, bool wait_all, std::optional<s64> timeout);
+// The waits threads are in now (for the report of a game that has stopped making pictures).
+std::string waits_in_progress();
 
 // Signalling helpers (take kmutex internally).
 s32 set_event(u32 event);       // returns previous state

@@ -30,6 +30,8 @@ Host g_host;
 
 // HOTD3_FPS profiling counters (ns / counts since last report)
 std::atomic<u64> g_ns_state{0}, g_ns_assemble{0}, g_ns_xform{0}, g_xf_gpu{0};
+std::atomic<u64> g_ns_wide_vp{0}, g_wide_vp_verts{0}, g_wide_draws{0};
+std::atomic<u64> g_ns_flush{0}, g_ns_state_all{0}, g_ns_wide{0}, g_wide_verts{0}, g_ns_gpu_path{0}, g_gpu_path_draws{0};  // HOTD3_TRACE_HITCH ([load])
 std::atomic<u64> g_ns_clear{0}, g_ns_vertex{0}, g_ns_raster{0}, g_draws{0}, g_pixels{0}, g_xf_verts{0}, g_xf_ff{0};
 // Feature usage per draw (HOTD3_GPU_STATS=1), to find what the renderer is missing.
 std::map<std::string, u64> g_feature_use;
@@ -37,6 +39,14 @@ struct ScopedNs {
     std::atomic<u64>& acc;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     ~ScopedNs() { acc += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()); }
+};
+// (The [load] line's draw timers: only when tracing -- clock reads per draw add up.)
+const bool g_fine_ns = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
+struct FineNs {
+    std::atomic<u64>& acc;
+    std::chrono::steady_clock::time_point t0{};
+    explicit FineNs(std::atomic<u64>& a) : acc(a) { if (g_fine_ns) t0 = std::chrono::steady_clock::now(); }
+    ~FineNs() { if (g_fine_ns) acc += u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()); }
 };
 const u32* K = nullptr;  // kelvin state
 inline u32 k(u32 method) { return K[method / 4]; }
@@ -185,6 +195,325 @@ void run_program(VpState& s, u32 start) {
         }
         if (field(t, 3, 0, 1)) break;  // FINAL
     }
+}
+
+// The same program, decoded once: the fields above pulled out of each instruction ahead of time,
+// for the CPU's own use of vertex programs (the widescreen measuring runs them for thousands of
+// vertices a frame). Must give exactly run_program's results (HOTD3_VP_SELFTEST compares them).
+struct DecOperand {
+    u8 mux;        // 1 R, 2 V, 3 C (else zero)
+    u8 reg;        // R: register (12 = oPos)
+    u8 swz[4];
+    bool neg;
+};
+struct DecInst {
+    u8 ilu, mac;
+    DecOperand op[3];
+    u8 vreg;       // V operand register
+    int cidx;      // C operand index (before a0)
+    bool use_a0;
+    u8 out_r, mac_mask, ilu_mask, o_mask, orb, out_mux;
+    u32 out_addr;
+    bool final_;
+};
+u64 g_vp_code_version = 1;  // bumped by every SET_TRANSFORM_PROGRAM write
+struct DecProgram {
+    u64 version = 0;
+    u32 start = ~0u;
+    std::vector<DecInst> inst;
+    std::vector<DecInst> pos_inst;  // only what position and texture coordinate 0 depend on (measuring)
+    bool pos_ready = false;
+};
+
+DecOperand decode_operand(const u32* t, int mux, int rreg, int neg_word, int neg_bit, int swz_word, int swz_bit) {
+    DecOperand o{};
+    o.mux = u8(mux);
+    o.reg = u8(rreg);
+    for (int i = 0; i < 4; ++i) o.swz[i] = u8(field(t, swz_word, swz_bit + 2 * (3 - i), 2));
+    o.neg = field(t, neg_word, neg_bit, 1) != 0;
+    return o;
+}
+
+const DecProgram& decoded_program(u32 start) {
+    thread_local DecProgram cache[4];
+    thread_local unsigned next = 0;
+    for (auto& d : cache)
+        if (d.version == g_vp_code_version && d.start == start) return d;
+    DecProgram& d = cache[next++ % 4];
+    d.version = g_vp_code_version;
+    d.start = start;
+    d.inst.clear();
+    d.pos_ready = false;
+    for (u32 pc = start; pc < 136; ++pc) {
+        const u32* t = g_vp.code[pc];
+        DecInst in{};
+        in.ilu = u8(field(t, 1, 25, 3));
+        in.mac = u8(field(t, 1, 21, 4));
+        in.op[0] = decode_operand(t, int(field(t, 2, 26, 2)), int(field(t, 2, 28, 4)), 1, 8, 1, 0);
+        in.op[1] = decode_operand(t, int(field(t, 2, 11, 2)), int(field(t, 2, 13, 4)), 2, 25, 2, 17);
+        in.op[2] = decode_operand(t, int(field(t, 3, 28, 2)), int((field(t, 2, 0, 2) << 2) | field(t, 3, 30, 2)), 2, 10, 2, 2);
+        in.vreg = u8(field(t, 1, 9, 4));
+        in.cidx = int(field(t, 1, 13, 8));
+        in.use_a0 = field(t, 3, 1, 1) != 0;
+        in.out_r = u8(field(t, 3, 20, 4));
+        in.mac_mask = u8(field(t, 3, 24, 4));
+        in.ilu_mask = u8(field(t, 3, 16, 4));
+        in.o_mask = u8(field(t, 3, 12, 4));
+        in.orb = u8(field(t, 3, 11, 1));
+        in.out_addr = field(t, 3, 3, 8);
+        in.out_mux = u8(field(t, 3, 2, 1));
+        in.final_ = field(t, 3, 0, 1) != 0;
+        d.inst.push_back(in);
+        if (in.final_) break;
+    }
+    return d;
+}
+
+// Backward liveness over the decoded program, per register component: keeps the instructions that
+// oPos and oT0 (the measuring's only outputs) depend on, plus constant writes and ARL (side effects).
+// Over-approximates uses (every swizzled component of every operand read), so it never drops a
+// needed instruction.
+void prune_for_position(DecProgram& d) {
+    u32 live_r[12] = {};                 // component masks, bit i = component i
+    u32 live_o[16] = {};
+    live_o[kOutPos] = 0xF;
+    live_o[kOutT0] = 0xF;
+    auto comps = [](u32 m) { u32 c = 0; for (int i = 0; i < 4; ++i) if (m & (8u >> i)) c |= 1u << i; return c; };
+    std::vector<bool> keep(d.inst.size(), false);
+    for (size_t n = d.inst.size(); n-- > 0;) {
+        const DecInst& in = d.inst[n];
+        const u32 ilu = in.ilu, mac = in.mac;
+        if (!ilu && !mac) continue;
+        // Writes, as run_program_decoded makes them: {kind 0 = r, 1 = o, 2 = constant; index; mask}.
+        struct W { int kind; u32 idx; u32 m; } w[4];
+        int nw = 0;
+        auto add_r = [&](u32 reg, u32 mask) {
+            if (!mask) return;
+            if (reg == 12) w[nw++] = {1, u32(kOutPos), comps(mask)};
+            else if (reg < 12) w[nw++] = {0, reg, comps(mask)};
+        };
+        auto add_out = [&]() {
+            if (!in.o_mask) return;
+            if (in.orb == 0) w[nw++] = {2, in.out_addr, 0};
+            else w[nw++] = {1, in.out_addr & 0xF, comps(in.o_mask)};
+        };
+        bool side = false;
+        if (mac) {
+            if (mac == 13) side = true;
+            else {
+                add_r(in.out_r, (ilu && in.out_r == 1) ? 0 : in.mac_mask);
+                if (in.out_mux == 0) add_out();
+            }
+        }
+        if (ilu) {
+            add_r(mac ? 1 : in.out_r, in.ilu_mask);
+            if (in.out_mux == 1) add_out();
+        }
+        bool k = side;
+        for (int i = 0; i < nw; ++i) {
+            if (w[i].kind == 2) k = true;
+            else if (w[i].kind == 0 && (live_r[w[i].idx] & w[i].m)) k = true;
+            else if (w[i].kind == 1 && (live_o[w[i].idx] & w[i].m)) k = true;
+        }
+        if (!k) continue;
+        keep[n] = true;
+        for (int i = 0; i < nw; ++i) {
+            if (w[i].kind == 0) live_r[w[i].idx] &= ~w[i].m;
+            else if (w[i].kind == 1) live_o[w[i].idx] &= ~w[i].m;
+        }
+        const bool need_b = mac == 2 || (mac >= 4 && mac <= 12);
+        const bool need_c = ilu || mac == 3 || mac == 4;
+        auto use = [&](const DecOperand& o) {
+            if (o.mux != 1) return;
+            u32 c = 0;
+            for (int i = 0; i < 4; ++i) c |= 1u << o.swz[i];
+            if (o.reg == 12) live_o[kOutPos] |= c;
+            else live_r[o.reg < 12 ? o.reg : 0] |= c;
+        };
+        if (mac) use(in.op[0]);
+        if (need_b) use(in.op[1]);
+        if (need_c) use(in.op[2]);
+    }
+    d.pos_inst.clear();
+    for (size_t n = 0; n < d.inst.size(); ++n)
+        if (keep[n]) d.pos_inst.push_back(d.inst[n]);
+    d.pos_ready = true;
+}
+
+inline Vec4 dec_read(const DecInst& in, const DecOperand& o, const VpState& s) {
+    Vec4 src{};
+    switch (o.mux) {
+        case 1: src = o.reg == 12 ? s.o[kOutPos] : s.r[o.reg < 12 ? o.reg : 0]; break;
+        case 2: src = s.v[in.vreg]; break;
+        case 3: {
+            const int idx = in.cidx + (in.use_a0 ? s.a0 : 0);
+            src = (idx >= 0 && idx < 192) ? g_vp.c[idx] : Vec4{};
+            break;
+        }
+        default: break;
+    }
+    Vec4 out{src[o.swz[0]], src[o.swz[1]], src[o.swz[2]], src[o.swz[3]]};
+    if (o.neg)
+        for (auto& x : out) x = -x;
+    return out;
+}
+
+void run_program_decoded(VpState& s, u32 start, bool position_only = false) {
+    DecProgram& prog = const_cast<DecProgram&>(decoded_program(start));
+    if (position_only && !prog.pos_ready) prune_for_position(prog);
+    for (const DecInst& in : position_only ? prog.pos_inst : prog.inst) {
+        const u32 ilu = in.ilu, mac = in.mac;
+        if (ilu || mac) {
+            // (Operands an operation doesn't use aren't read: reads have no side effects.)
+            const bool need_b = mac == 2 || (mac >= 4 && mac <= 12);
+            const bool need_c = ilu || mac == 3 || mac == 4;
+            const Vec4 a = mac ? dec_read(in, in.op[0], s) : Vec4{};
+            const Vec4 b = need_b ? dec_read(in, in.op[1], s) : Vec4{};
+            const Vec4 cc = need_c ? dec_read(in, in.op[2], s) : Vec4{};
+            Vec4 mres{}, ires{};
+            switch (mac) {
+                case 1: mres = a; break;
+                case 2: for (int i = 0; i < 4; ++i) mres[i] = hw_mul(a[i], b[i]); break;
+                case 3: for (int i = 0; i < 4; ++i) mres[i] = a[i] + cc[i]; break;
+                case 4: for (int i = 0; i < 4; ++i) mres[i] = hw_mul(a[i], b[i]) + cc[i]; break;
+                case 5: mres.fill(hw_mul(a[0], b[0]) + hw_mul(a[1], b[1]) + hw_mul(a[2], b[2])); break;
+                case 6: mres.fill(hw_mul(a[0], b[0]) + hw_mul(a[1], b[1]) + hw_mul(a[2], b[2]) + b[3]); break;
+                case 7: mres.fill(hw_mul(a[0], b[0]) + hw_mul(a[1], b[1]) + hw_mul(a[2], b[2]) + hw_mul(a[3], b[3])); break;
+                case 8: mres = {1.0f, hw_mul(a[1], b[1]), a[2], b[3]}; break;
+                case 9: for (int i = 0; i < 4; ++i) mres[i] = std::min(a[i], b[i]); break;
+                case 10: for (int i = 0; i < 4; ++i) mres[i] = std::max(a[i], b[i]); break;
+                case 11: for (int i = 0; i < 4; ++i) mres[i] = a[i] < b[i] ? 1.0f : 0.0f; break;
+                case 12: for (int i = 0; i < 4; ++i) mres[i] = a[i] >= b[i] ? 1.0f : 0.0f; break;
+                default: break;
+            }
+            const float x = cc[0];
+            switch (ilu) {
+                case 1: ires = cc; break;
+                case 2: ires.fill(1.0f / x); break;
+                case 3: {
+                    float r = 1.0f / x;
+                    if (std::fabs(r) < 5.42101e-20f) r = std::copysign(5.42101e-20f, r);
+                    if (std::fabs(r) > 1.884467e+19f) r = std::copysign(1.884467e+19f, r);
+                    ires.fill(r);
+                    break;
+                }
+                case 4: ires.fill(x == 0.0f ? INFINITY : (std::isinf(x) ? 0.0f : 1.0f / std::sqrt(std::fabs(x)))); break;
+                case 5: ires = {std::exp2(std::floor(x)), x - std::floor(x), std::exp2(x), 1.0f}; break;
+                case 6: {
+                    const float m = std::fabs(x);
+                    if (m == 0.0f) ires = {-INFINITY, 1.0f, -INFINITY, 1.0f};
+                    else {
+                        const float e = std::floor(std::log2(m));
+                        ires = {e, m / std::exp2(e), std::log2(m), 1.0f};
+                    }
+                    break;
+                }
+                case 7: {
+                    const float sx = std::max(cc[0], 0.0f), sy = std::max(cc[1], 0.0f);
+                    const float sw = std::clamp(cc[3], -(128.0f - 1.0f / 256), 128.0f - 1.0f / 256);
+                    ires = {1.0f, sx, sx > 0.0f ? std::exp2(sw * std::log2(sy)) : 0.0f, 1.0f};
+                    break;
+                }
+                default: break;
+            }
+            auto write_out = [&](const Vec4& val) {
+                if (!in.o_mask) return;
+                if (in.orb == 0) {
+                    if (in.out_addr < 192) vp_write(g_vp.c[in.out_addr], val, in.o_mask);
+                } else {
+                    vp_write(s.o[in.out_addr & 0xF], val, in.o_mask);
+                }
+            };
+            auto write_r = [&](u32 reg, const Vec4& val, u32 mask) {
+                if (!mask) return;
+                if (reg == 12) vp_write(s.o[kOutPos], val, mask);
+                else if (reg < 12) vp_write(s.r[reg], val, mask);
+            };
+            if (mac) {
+                if (mac == 13) s.a0 = int(std::floor(a[0] + 0.001f));
+                else {
+                    write_r(in.out_r, mres, (ilu && in.out_r == 1) ? 0 : in.mac_mask);
+                    if (in.out_mux == 0) write_out(mres);
+                }
+            }
+            if (ilu) {
+                write_r(mac ? 1 : in.out_r, ires, in.ilu_mask);
+                if (in.out_mux == 1) write_out(ires);
+            }
+        }
+        if (in.final_) break;
+    }
+}
+
+// HOTD3_VP_SELFTEST: random programs and inputs through both interpreters; every output must match bit for bit.
+int vp_selftest() {
+    u64 rng = 0x1234567ull;
+    auto rnd = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return u32(rng); };
+    auto rndf = [&] { const u32 r = rnd(); return float(int(r % 2001) - 1000) / 37.0f; };
+    const auto saved_code = std::vector<u32>(&g_vp.code[0][0], &g_vp.code[0][0] + 136 * 4);
+    std::vector<Vec4> saved_c(g_vp.c, g_vp.c + 192);
+    int bad = 0;
+    for (int iter = 0; iter < 20000 && bad < 10; ++iter) {
+        const u32 start = rnd() % 8, len = 1 + rnd() % 24;
+        for (u32 pc = 0; pc < 136; ++pc)
+            for (int w = 0; w < 4; ++w) g_vp.code[pc][w] = rnd();
+        for (u32 pc = start; pc < 136; ++pc) g_vp.code[pc][3] &= ~1u;
+        if (start + len < 136) g_vp.code[start + len][3] |= 1u;
+        ++g_vp_code_version;
+        for (auto& c : g_vp.c) c = {rndf(), rndf(), rndf(), rndf()};
+        const std::vector<Vec4> c0(g_vp.c, g_vp.c + 192);
+        VpState a{}, b{};
+        for (int i = 0; i < 16; ++i) a.v[i] = {rndf(), rndf(), rndf(), rndf()};
+        a.a0 = int(rnd() % 8);
+        b = a;
+        run_program(a, start);
+        const std::vector<Vec4> ca(g_vp.c, g_vp.c + 192);
+        std::copy(c0.begin(), c0.end(), g_vp.c);
+        VpState pz = b;  // (the pruned program from the same start: position and oT0 must match)
+        const std::vector<Vec4> cb(g_vp.c, g_vp.c + 192);
+        run_program_decoded(b, start);
+        {
+            const std::vector<Vec4> cfull(g_vp.c, g_vp.c + 192);
+            std::copy(cb.begin(), cb.end(), g_vp.c);
+            run_program_decoded(pz, start, true);
+            const bool same_pos = !std::memcmp(&pz.o[kOutPos], &b.o[kOutPos], sizeof(Vec4)) &&
+                                  !std::memcmp(&pz.o[kOutT0], &b.o[kOutT0], sizeof(Vec4)) &&
+                                  !std::memcmp(cfull.data(), g_vp.c, sizeof(Vec4) * 192);
+            if (!same_pos) {
+                ++bad;
+                std::fprintf(stderr, "[vp-selftest] position-only mismatch at iteration %d (start %u, length %u)\n", iter, start, len);
+            }
+            std::copy(cfull.begin(), cfull.end(), g_vp.c);
+        }
+        const bool same = !std::memcmp(a.r, b.r, sizeof a.r) && !std::memcmp(a.o, b.o, sizeof a.o) && a.a0 == b.a0 &&
+                          !std::memcmp(ca.data(), g_vp.c, sizeof(Vec4) * 192);
+        if (!same) {
+            ++bad;
+            std::fprintf(stderr, "[vp-selftest] mismatch at iteration %d (start %u, length %u)\n", iter, start, len);
+        }
+    }
+    {  // speed: one 20-instruction program of MOV..DP4 (typical transform code), many vertices
+        for (u32 pc = 0; pc < 20; ++pc) {
+            g_vp.code[pc][1] = (g_vp.code[pc][1] & ~(0x7Fu << 21)) | ((1 + rnd() % 7) << 21);
+            g_vp.code[pc][3] = (g_vp.code[pc][3] & ~1u) | (pc == 19 ? 1u : 0u);
+        }
+        ++g_vp_code_version;
+        VpState v{};
+        auto time = [&](auto&& run) {
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 200000; ++i) { v.v[0][0] = float(i); run(v); }
+            return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / 200000;
+        };
+        const double slow = time([](VpState& x) { run_program(x, 0); });
+        const double fast = time([](VpState& x) { run_program_decoded(x, 0); });
+        const double pos = time([](VpState& x) { run_program_decoded(x, 0, true); });
+        std::fprintf(stderr, "[vp-selftest] per vertex: %.0f ns before, %.0f ns decoded, %.0f ns position only\n", slow, fast, pos);
+    }
+    std::copy(saved_code.begin(), saved_code.end(), &g_vp.code[0][0]);
+    std::copy(saved_c.begin(), saved_c.end(), g_vp.c);
+    ++g_vp_code_version;
+    std::fprintf(stderr, "[vp-selftest] %s\n", bad ? "FAILED" : "20000 random programs: identical");
+    return bad ? 1 : 0;
 }
 
 // ================================================================ vertex fetch
@@ -360,6 +689,10 @@ float fog_factor(float d) {
     return std::isnan(r) ? 1.0f : r;
 }
 
+// Set while the CPU only needs where vertices land (positions, texture coordinates): the widescreen
+// measuring of draws. Lighting and fog are then skipped -- most of the fixed-function cost per vertex.
+thread_local bool t_position_only = false;
+
 void fixed_function(VpState& s) {
     const FfState& f = g_ff;
     const Vec4& pos = s.v[0];
@@ -510,6 +843,12 @@ void fixed_function(VpState& s) {
             d1 = back && !f.lighting && f.has_back_specular ? s.v[8] : specular;
         }
     };
+    if (t_position_only) {
+        s.o[kOutD0] = diffuse;
+        s.o[kOutD1] = specular;
+        s.o[kOutPos] = mul(f.skin_count ? epos : pos, f.composite);
+        return;
+    }
     Vec4 d0, d1;
     light_side(false, d0, d1);
     s.o[kOutD0] = d0;
@@ -550,7 +889,7 @@ Vertex transform(VpState& s) {
     if (program) {
         for (auto& r : s.r) r = {0, 0, 0, 0};
         s.a0 = 0;
-        run_program(s, k(0x1EA0));
+        run_program_decoded(s, k(0x1EA0), t_position_only);
     } else {
         fixed_function(s);
     }
@@ -641,6 +980,31 @@ void DrawState::own_target_bounds(const Vertex* v, size_t n) {
     fbx1 = x1 + kMargin;
     fby1 = y1 + kMargin;
     fb_bounds = true;
+}
+
+// Only where a fixed-function vertex lands (x, y, z, w; the rest left zero), for the widescreen
+// measuring: the same arithmetic as transform() for unskinned fixed-function vertices, without
+// decoding the other attributes or computing texture coordinates -- the measuring's main cost
+// (the chapter 1 gate and car park measure ~2 million vertices a second at 8x fast forward).
+Vertex fetch_array_vertex(u32 index);
+bool position_only_ff() { return !g_ff.program && g_ff.skin_count == 0; }
+void fetch_array_position_ff(u32 index, Vertex& out) {  // (sets x, y, z, w only)
+    const ArrayAttr& at = g_arrays[0];
+    const Vec4 pos = at.enabled ? decode_attr(at.fmt, ram(at.base + index * at.stride)) : g_current[0];
+    const Vec4 p = mul(pos, g_ff.composite);
+    float w = p[3];
+    if (std::fabs(w) < 5.42101e-20f) w = std::copysign(5.42101e-20f, w == 0 ? 1.0f : w);
+    out.x = p[0] / w + g_ff.vp_off[0];
+    out.y = p[1] / w + g_ff.vp_off[1];
+    out.z = p[2] / w;
+    out.w = w;
+}
+// Where vertex `index` lands (x, y, z, w valid), the cheap way where it can.
+Vertex fetch_array_where(u32 index) {
+    if (!position_only_ff()) return fetch_array_vertex(index);
+    Vertex v{};
+    fetch_array_position_ff(index, v);
+    return v;
 }
 
 Vertex fetch_array_vertex(u32 index) {
@@ -1244,7 +1608,10 @@ DrawState make_draw_state() {
         d.poly_offset_scale = kf(0x384);
         d.poly_offset_bias = kf(0x388);
     }
-    d.w_buffer = (k(0x290) & 0x10000) != 0 && d.surf.zeta_fmt != 0 && !std::getenv("HOTD3_NO_WBUFFER");
+    // (getenv read once: on Windows it is a slow, locked, case-insensitive search of the whole environment --
+    // per 3D draw it cost about a third of the GPU thread's draw setup, and more with Steam's extra variables.)
+    static const bool no_wbuffer = std::getenv("HOTD3_NO_WBUFFER") != nullptr;
+    d.w_buffer = (k(0x290) & 0x10000) != 0 && d.surf.zeta_fmt != 0 && !no_wbuffer;
     if (static const bool tz = std::getenv("HOTD3_TRACE_ZFMT") != nullptr; tz) {
         static std::set<std::pair<u32, u32>> seen;
         static int n = 0;
@@ -1651,7 +2018,13 @@ static bool shellish(const Vertex& v) {
     return w > 600.0f && w < 2200.0f && v.z > 3.5e6f && v.z < 1.25e7f;
 }
 
+bool try_draw_ff_gpu_impl();
 bool try_draw_ff_gpu() {
+    FineNs prof{g_ns_gpu_path};
+    ++g_gpu_path_draws;
+    return try_draw_ff_gpu_impl();
+}
+bool try_draw_ff_gpu_impl() {
     static const bool cpu_only = std::getenv("HOTD3_CPU_VERTEX") != nullptr;
     if (cpu_only || !glb::active() || !g_inline.empty() || !g_immediate.empty()) return false;
     if (g_indices.empty() && g_ranges.empty()) return false;
@@ -1703,7 +2076,8 @@ bool try_draw_ff_gpu() {
     }
 
     ScopedNs prof{g_ns_raster};
-    DrawState d = make_draw_state();
+    DrawState d;
+    { FineNs prof_state{g_ns_state_all}; d = make_draw_state(); }
     if (!d.surf.width || !d.surf.height) return true;
     d.gl_prim = gl_prim;
     d.gpu_two_sided = g_ff.two_sided && gl_prim == 0x0004;
@@ -1722,7 +2096,9 @@ bool try_draw_ff_gpu() {
     d.mesh_lo = lo; d.mesh_hi = hi;
     // (Shell parts with 64 or more vertices -- the brass rim -- are measured too: their first vertex shows them.)
     if (glb::widescreen() && (hi - lo < 64 || (hi - lo < 4096 && d.tex_used && d.tex[0].enabled && glb::samples_wide_target(d.tex[0])) ||
-                              (hi - lo < 2048 && shellish(fetch_array_vertex(lo))))) {
+                              (hi - lo < 2048 && shellish(fetch_array_where(lo))))) {
+        FineNs prof_wide{g_ff.program ? g_ns_wide_vp : g_ns_wide};
+        struct PositionOnly { PositionOnly() { t_position_only = true; } ~PositionOnly() { t_position_only = false; } } position_only;
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         static std::vector<Vertex> vs;
@@ -1732,24 +2108,34 @@ bool try_draw_ff_gpu() {
         // shards, distortion meshes), and the rest needn't be transformed -- on the CPU, through
         // the vertex program interpreter, thousands per draw (frame drops in 16:9 otherwise).
         const bool big = hi - lo >= 64;
-        for (u32 i = lo; i <= hi; ++i) {
-            vs.push_back(fetch_array_vertex(i));
-            const Vertex& vx = vs.back();
-            if (i == lo) note_layer(vx.w, vx.z);
-            flat = flat && screen_layer_w(vx.w, vs.front().w);
+        const bool fast = position_only_ff();
+        // (Fast: positions only, nothing stored; vertices are fetched again below if a HUD piece needs them.)
+        Vertex first{}, cur{};
+        size_t n = 0;
+        for (u32 i = lo; i <= hi; ++i, ++n) {
+            if (fast) fetch_array_position_ff(i, cur);
+            else vs.push_back(fetch_array_vertex(i));
+            const Vertex& vx = fast ? cur : vs.back();
+            if (i == lo) { note_layer(vx.w, vx.z); first.x = vx.x; first.y = vx.y; first.z = vx.z; first.w = vx.w; }
+            flat = flat && screen_layer_w(vx.w, first.w);
             d.bw0 = i == lo ? vx.w : std::min(d.bw0, vx.w); d.bw1 = i == lo ? vx.w : std::max(d.bw1, vx.w);
             d.bz0 = i == lo ? vx.z : std::min(d.bz0, vx.z); d.bz1 = i == lo ? vx.z : std::max(d.bz1, vx.z);
             x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
-            if (big && !flat && !(hi - lo < 2048 && shellish(vs.front()))) break;
+            if (big && !flat && !(hi - lo < 2048 && shellish(first))) { ++n; break; }
         }
-        const bool measured = vs.size() == size_t(hi - lo + 1);
+        g_wide_verts += n;
+        ++g_wide_draws;
+        if (g_ff.program) g_wide_vp_verts += n;
+        const bool measured = n == size_t(hi - lo + 1);
         d.classify_wide(flat, x0, x1, y0, y1);
         // (3D HUD pieces -- the shells -- move whole; their other passes, whose vertices the CPU
         // can't evaluate, are recognised by their vertex data: mesh_key.)
         if (measured || (!flat && hi - lo < 8192)) hud_vertices = size_t(hi - lo + 1);
         // HUD pieces: triangle bounds for the backend's per-element decision.
         if (flat && gl_prim == 0x0004 && d.surf.width == 640 && d.surf.height == 480) {  // HUD: screen-size targets
+            if (fast)  // (texture coordinates too, for these few)
+                for (size_t m = 0; m < n; ++m) vs.push_back(fetch_array_vertex(lo + u32(m)));
             hud_vertices = vs.size();
             for (size_t t = 0; t + 2 < idx.size(); t += 3) {
                 const Vertex &a = vs[idx[t]], &b = vs[idx[t + 1]], &c = vs[idx[t + 2]];
@@ -1762,7 +2148,7 @@ bool try_draw_ff_gpu() {
         }
     }
     // 4:3: only the shells are measured (the crosshair shows while a player's shells are on screen).
-    else if (!glb::widescreen() && hi - lo < 2048 && d.surf.width == 640 && d.surf.height == 480 && shellish(fetch_array_vertex(lo))) {
+    else if (!glb::widescreen() && hi - lo < 2048 && d.surf.width == 640 && d.surf.height == 480 && shellish(fetch_array_where(lo))) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         for (u32 i = lo; i <= hi; ++i) {
             const Vertex vx = fetch_array_vertex(i);
@@ -1805,7 +2191,12 @@ bool try_draw_ff_gpu() {
     return true;
 }
 
+void flush_draw_impl();
 void flush_draw() {
+    FineNs prof{g_ns_flush};
+    flush_draw_impl();
+}
+void flush_draw_impl() {
     std::vector<Vertex> verts;
     {
     ScopedNs prof{g_ns_vertex};
@@ -1895,6 +2286,22 @@ void flush_draw() {
 
 using namespace detail;
 
+int vp_selftest_main() { return vp_selftest(); }
+
+std::string take_cpu_report() {
+    char b[600];
+    static u64 last_vertex = 0;
+    const u64 vx = g_ns_vertex.load();
+    std::snprintf(b, sizeof b, "; draws in all %.0f ms, of it GPU-path draws %.0f ms (%llu), draw state %.0f ms, CPU vertices %.0f ms, 16:9 measuring %.0f ms (%llu vertices, %llu draws; vertex programs %.0f ms, %llu vertices)",
+                  g_ns_flush.exchange(0) / 1e6, g_ns_gpu_path.exchange(0) / 1e6, (unsigned long long)g_gpu_path_draws.exchange(0),
+                  g_ns_state_all.exchange(0) / 1e6, double(vx - std::min(vx, last_vertex)) / 1e6,
+                  (g_ns_wide.load() + g_ns_wide_vp.load()) / 1e6, (unsigned long long)g_wide_verts.exchange(0),
+                  (unsigned long long)g_wide_draws.exchange(0), g_ns_wide_vp.exchange(0) / 1e6, (unsigned long long)g_wide_vp_verts.exchange(0));
+    g_ns_wide = 0;
+    last_vertex = vx;
+    return b;
+}
+
 std::string profile_report() {
     if (!g_feature_use.empty()) {
         std::string r = "[pgraph] draws by feature:";
@@ -1928,7 +2335,7 @@ void method(u32 m, u32 data) {
     (void)use_gl;
     if (m == 0x130 && glb::active()) glb::flush();  // FLIP_STALL: end of frame
     if (m >= 0x0B00 && m < 0x0B80) {  // SET_TRANSFORM_PROGRAM: 4 dwords per slot
-        if (g_vp.load_slot < 136) g_vp.code[g_vp.load_slot][g_vp.load_word] = data;
+        if (g_vp.load_slot < 136) g_vp.code[g_vp.load_slot][g_vp.load_word] = data, ++g_vp_code_version;
         if (++g_vp.load_word == 4) { g_vp.load_word = 0; ++g_vp.load_slot; }
         return;
     }

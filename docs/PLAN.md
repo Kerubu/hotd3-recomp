@@ -46,3 +46,16 @@ can't run with the wrong code.
 - Does your MAME set match the MAME hashes above (the installer checks)? A different GD-ROM
   revision would need its own hashes.
 - Repository: create an empty GitHub repo for this (private is fine) so the work can be pushed.
+
+## Requests noted for later
+
+- Chapter 0 skip cheat (issue #13).
+- Animated glow crosshairs like the PS3 version's, as a crosshair option (RRT94 on Discord, 2026-12-09).
+- Boss scoring report from a top player (2026-12-09): body shots on bosses give the +10 of a weak point hit. Not
+  confirmed as a bug yet; waiting on a video with Show Score on. (The other half, The Sun's middle weak point not
+  scoring, is the game's own rule: a skull scores once until its animation has finished.)
+- (Done, confirmed by Harry 2026-12-10: the sky wedge on the title flyover in 16:9, issue #2. The sunset sheet,
+  texture 65ee154827241727, has a plain blue end that showed past the edge of the cloud cap in views wider than
+  4:3; in widescreen that end now fades out at texture upload, gl_backend.cpp. Harry also confirmed the issue #15
+  smoke fix, the tutorial reload and a few chapters in 16:9.)
+- The AI player.

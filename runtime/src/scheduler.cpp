@@ -289,7 +289,7 @@ void take_sample(uint32_t esp, int64_t host) {
     if (t->samples.size() < 256) t->samples.push_back({{a[0], a[1], a[2]}, host, 1});
 }
 
-std::atomic<uint64_t> g_total_hold_ns{0};
+std::atomic<uint64_t> g_total_hold_ns{0}, g_total_hold_all_ns{0};  // (since the last take_total_hold; never reset)
 void set_thread_tag(uint32_t tag) {
     std::lock_guard lk(g_tstats_m);
     if (!t_stats) { t_stats = new ThreadStats; g_tstats.push_back(t_stats); }
@@ -342,6 +342,7 @@ std::string take_thread_report() {
     return r;
 }
 uint64_t take_total_hold() { return g_total_hold_ns.exchange(0); }
+uint64_t total_hold_all() { return g_total_hold_all_ns.load(); }
 int guest_priority() { return my_priority(); }
 
 void take_max_hold(uint64_t& ns, int& priority) {
@@ -358,6 +359,7 @@ void gil_release() {
         const uint64_t held = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - t_acquired).count());
         g_total_hold_ns.fetch_add(held, std::memory_order_relaxed);
+        g_total_hold_all_ns.fetch_add(held, std::memory_order_relaxed);
         if (t_stats) t_stats->run_ns.fetch_add(held, std::memory_order_relaxed);
         if (held > g_max_hold_ns.load(std::memory_order_relaxed)) {
             g_max_hold_ns.store(held, std::memory_order_relaxed);

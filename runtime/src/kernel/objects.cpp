@@ -224,6 +224,23 @@ static u32 det_wait(const std::vector<u32>& objs, bool wait_all, std::optional<s
     return *w.result;
 }
 
+namespace {
+struct WaitNow { u32 me, obj, caller; std::chrono::steady_clock::time_point t0; bool timed; };
+std::vector<WaitNow> g_waits_now;  // guarded by g_kmutex
+}  // namespace
+std::string waits_in_progress() {
+    std::lock_guard lk(g_kmutex);
+    std::string r;
+    const auto now = std::chrono::steady_clock::now();
+    for (const WaitNow& w : g_waits_now) {
+        char b[160];
+        std::snprintf(b, sizeof b, " | thread %08x on %08x (type %u, signal %d) from %08x for %.1f s%s", w.me, w.obj, w.obj ? unsigned(rd<u8>(w.obj)) : 0u,
+                      w.obj ? rd<s32>(w.obj + kHdrSignal) : 0, w.caller, std::chrono::duration<double>(now - w.t0).count(), w.timed ? " (timed)" : "");
+        r += b;
+    }
+    return r.empty() ? " none" : r;
+}
+
 u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<s64> timeout) {
     using namespace std::chrono;
     if (det::g_on) {
@@ -292,10 +309,14 @@ u32 wait_for_objects(const std::vector<u32>& objs, bool wait_all, std::optional<
     };
 
     const auto wait_t0 = steady_clock::now();
+    // (For waits_in_progress: the stuck-start report.)
+    g_waits_now.push_back({me, objs.empty() ? 0 : objs[0], current_caller(), wait_t0, deadline.has_value()});
+    struct NotWaiting { u32 me; ~NotWaiting() { std::erase_if(g_waits_now, [&](const WaitNow& w) { return w.me == me; }); } };  // (lk held at exit)
     sched::gil_release();
     std::optional<u32> result;
     {
     Unblock unblock{objs};
+    NotWaiting not_waiting{me};
 #ifdef _WIN32
     g_kwaiting.push_back(t_kwake);
     struct Unregister { ~Unregister() { std::erase(g_kwaiting, t_kwake); } } unregister;  // (lk held at exit)

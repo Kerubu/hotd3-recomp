@@ -29,6 +29,7 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #include <unistd.h>
 #endif
 
+#include "gpu/gl_backend.h"
 #include "gpu/nv2a.h"
 #include "gpu/crosshair_image.h"
 #include "pause.h"
@@ -831,7 +832,10 @@ void update_triggers(const bool (&shot)[2]) {
         int owner = -1;
         for (int i = 0; i < 2; ++i)
             if (player_pad(g_p[i]) == g) owner = i;
-        const bool live = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner) && !gpu::crosshair::reload_shown(owner);
+        // (In play only -- the player's shells or RELOAD prompt on screen: normal triggers on the menu screens that are
+        // shot at, the entrance choice, the floor selection and the name entry. Harry.)
+        const bool in_play = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner) && gpu::pgraph::glb::shells_shown(owner);
+        const bool live = in_play && !gpu::crosshair::reload_shown(owner);
         const std::string kind[2] = {trigger_kind(owner, 101), trigger_kind(owner, 100)};
         const bool fire[2] = {kind[0] == "fire", kind[1] == "fire"};
         const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_LEFT_TRIGGER};
@@ -849,7 +853,8 @@ void update_triggers(const bool (&shot)[2]) {
         }
         // (The gun trigger only while live; the pump whenever the player can play -- crosshair up, the X mark too, so
         // it stays on while reloading -- Harry: "always on when you are able to shoot in game".)
-        const bool playing = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner);
+        // (Not during RESCUE! either: no shooting or pumping until it goes, so both triggers are normal. Harry.)
+        const bool playing = in_play && !gpu::pgraph::glb::rescue_shown();
         const bool off[2] = {fire[0] ? !live : !playing, fire[1] ? !live : !playing};
         const bool empty = owner >= 0 && g_shells[owner].load(std::memory_order_relaxed) == 0;
         std::string eff[2] = {off[0] ? "off" : kind[0], off[1] ? "off" : kind[1]};

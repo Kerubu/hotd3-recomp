@@ -13,7 +13,7 @@ namespace hotd3::gpu::vkp {
 bool init(SDL_Window* window);  // vk::init(window) first; false: use OpenGL instead
 bool active();
 // Blocking (vsync) presents or not (newest picture wins).
-void set_vsync(bool block);
+void set_vsync(bool block, bool tear_ok);  // (tear_ok: V-Sync is off)
 // The next present shows device texture `t` (w x h), copied once `ready` (a device Sync)
 // is reached. Returns the Sync marking the end of that copy (the slot may be reused).
 dev::Sync take_texture(dev::Tex t, int w, int h, dev::Sync ready);

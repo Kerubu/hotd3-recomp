@@ -52,6 +52,10 @@ bool crosshair_in_picture(int p, float& ax, float& ay, float& size);
 // instructions), whatever the crosshair setting.
 bool crosshair_wanted(int p);
 
+// How many pictures the game has finished, and the GPU side's state in a line (the stuck report).
+unsigned long long flip_count();
+std::string state_line();
+
 void shutdown();
 
 }  // namespace hotd3::gpu
