@@ -2140,4 +2140,14 @@ void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns) {
     flip_stall_ns = g_flip_stall_ns_frame.exchange(0);
 }
 
+unsigned long long flip_count() { return (unsigned long long)g.flips.load(); }
+std::string state_line() {
+    char b[240];
+    std::lock_guard lk(g.m);
+    std::snprintf(b, sizeof b, "push buffer get %08x put %08x, flips read %u write %u of %u, graphics interrupts %08x, fifo access %u",
+                  unsigned(g.dma_get.load()), unsigned(g.dma_put.load()), unsigned(g.flip_read), unsigned(g.flip_write), unsigned(g.flip_modulo),
+                  unsigned(g.pgraph_intr), unsigned(g.fifo_access));
+    return b;
+}
+
 }  // namespace hotd3::gpu

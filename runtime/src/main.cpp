@@ -35,6 +35,8 @@
 #include "io/ohci.h"
 #include "io/outputs.h"
 #include "kernel/ke.h"
+#include "kernel/objects.h"
+#include "scheduler.h"
 #include "kernel/kernel.h"
 #include "kernel/ps.h"
 #include "install.h"
@@ -526,6 +528,22 @@ int main(int argc, char** argv) {
         pause_menu::frame(win);
         t_menu = SDL_GetTicksNS() - menu_t0;
         if (pause_menu::exit_requested()) running = false;  // "Exit to desktop"
+        // The game has made no new picture for 10 s (it isn't paused): say where it stands, once per stop.
+        // (A start that stayed on a black screen now and then left nothing in the log to go by.)
+        {
+            static unsigned long long seen = ~0ull;
+            static Uint64 since = 0;
+            static bool told = false;
+            const unsigned long long fc = gpu::flip_count();
+            const Uint64 now_ms = SDL_GetTicks();
+            if (fc != seen || pause::active()) seen = fc, since = now_ms, told = false;
+            else if (!told && now_ms - since >= 10000) {
+                told = true;
+                std::fprintf(stderr, "[stuck] %.1f s: no new picture for 10 s after %llu. GPU: %s. Waits:%s\n", log::uptime(), fc,
+                             gpu::state_line().c_str(), kernel::waits_in_progress().c_str());
+                std::fprintf(stderr, "[stuck] threads:%s\n", sched::take_thread_report().c_str());
+            }
+        }
         // "Exit to launcher": tidied up as for Exit to desktop, then the launcher again (the same arguments).
         if (pause_menu::launcher_requested()) {
             SDL_HideWindow(win);
