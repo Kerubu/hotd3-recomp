@@ -78,8 +78,11 @@ const std::vector<Option> kOptions = {
      {{"0", "Original"}, {"1", "Adjusted"}, {"2", "Adjusted - Darker"}, {"3", "Adjusted - Darkest"}}, "0"},
     // Debug page (only with --debug-mode). Launcher-only values: main.cpp turns them into the run's own
     // environment, for that run only (the saved settings stay as they are).
+    {"debug_ending_only", nullptr, "Debug", "Ending only",
+     "On: Stage Selection (Cheats page) skips the chapters and plays only the ending chosen below.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_ending", nullptr, "Debug", "Ending",
-     "Which ending plays when the final chapter is cleared (or with Chapter: Ending only). Ending 3 is the one with "
+     "Which ending plays when the final chapter is cleared (or with Ending only). Ending 3 is the one with "
      "Lisa's car.",
      {{"2", "Ending 1 (Normal)"}, {"3", "Ending 2 (Bad)"}, {"4", "Ending 3 (Zombie)"}, {"5", "Ending 4 (Thornheart)"}}, "2"},
     {"debug_stage_return", nullptr, "Debug", "When the chapter ends",
@@ -379,7 +382,7 @@ bool shown(const Option& o) {
     }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
-        if (!std::strcmp(o.key, "debug_ending") || !std::strcmp(o.key, "debug_stage_return"))
+        if (!std::strcmp(o.key, "debug_ending") || !std::strcmp(o.key, "debug_stage_return") || !std::strcmp(o.key, "debug_ending_only"))
             return get("debug_stage_select") == "on";
     }
     return true;

@@ -1818,8 +1818,8 @@ bool run() {
             const bool forced_on = !std::strcmp(o.key, "test_menu_cursor") && settings::get("show_cursor") == "on";
             const bool locked = settings::overridden(o.key) || forced_on;
             std::string cur = forced_on ? std::string("on") : settings::get(o.key);
-            // (Stage Selection's "Ending only" is a Debug mode choice: without it, the final chapter stands in.)
-            const bool no_ending = !std::strcmp(o.key, "debug_stage") && !game::debug_mode();
+            // (The Chapter box has no "Ending only": that is the Debug page's own option. A saved one shows as the final chapter.)
+            const bool no_ending = !std::strcmp(o.key, "debug_stage");  // (the Debug page has its own "Ending only")
             if (no_ending && cur == "6") cur = "5";
             const char* cur_label = cur.c_str();
             for (const auto& c : o.choices)
