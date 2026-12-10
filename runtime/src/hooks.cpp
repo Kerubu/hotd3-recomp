@@ -73,7 +73,10 @@ bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlay
 // lives haven't run out since. (It used to need the lives within 15 s of start: a player who took longer
 // over the mode and difficulty menus lost their crosshair for the whole game.)
 namespace { std::atomic<bool> g_person[2]{false, false}; }
-bool person_playing(int p) { return g_person[p & 1] && player_in_game(p); }
+bool person_playing(int p) {
+    static const bool test = std::getenv("HOTD3_TEST_PERSON") != nullptr;  // (testing: scripted input counts as a person)
+    return (g_person[p & 1] || test) && player_in_game(p);
+}
 void track_people() {
     static bool was[2] = {false, false};
     static Uint64 out_since[2] = {0, 0}, in_since[2] = {0, 0}, went_out[2] = {0, 0};
@@ -179,7 +182,10 @@ void game_outputs() {
         const bool hit = s.lives > 0 && raw_lives < s.lives;
         s.shells = playing ? shells : -1;
         s.lives = playing ? lives : -1;
-        if (shot) {
+        // (Recoil only in play -- the player's shells or RELOAD prompt on screen: not for the shots that pick an
+        // entrance, a floor or the letters of a name on the menu screens. Harry.)
+        const bool recoil_shot = shot && gpu::pgraph::glb::shells_shown(p);
+        if (recoil_shot) {
             if (s.recoil > 0) s.recoil_again = true, s.recoil = 0;
             else s.recoil = kRecoilVblanks;
         } else if (s.recoil > 0) --s.recoil;
@@ -193,7 +199,7 @@ void game_outputs() {
         o::set(id(o::P1_Life), lives);
         io::input::set_shells(p, playing ? shells : -1);
         if (shot || hit) io::input::feedback(p, shot, hit);  // gamepad vibration
-        if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)\n", p + 1, shells);
+        if (trace && shot) std::fprintf(stderr, "[outputs] P%d shot (%d left)%s\n", p + 1, shells, recoil_shot ? "" : ", no recoil: not in play");
         if (trace && hit) std::fprintf(stderr, "[outputs] P%d hit (%d lives)\n", p + 1, lives);
     }
 }

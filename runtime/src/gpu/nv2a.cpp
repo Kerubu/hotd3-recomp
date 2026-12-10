@@ -2122,7 +2122,10 @@ bool crosshair_wanted(int p) {
     // the game), or a menu right after the player's start button (mode / difficulty before lives).
     const Uint64 st = io::input::last_start_ns(p);
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
-    const bool choice = menus && pgraph::glb::choice_screen();
+    // (Not in the first 3 s after the start press: the title screen counts as a screen with no shells, so the
+    // crosshair showed for a moment between the press and the instructions. Harry.)
+    const bool just_started = st && SDL_GetTicksNS() - st < 3'000'000'000ull;
+    const bool choice = menus && pgraph::glb::choice_screen() && !just_started;
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
     // RESCUE! and the DANGER box after it: the player who is being rescued (the game hid their shells at HOLD
     // YOUR FIRE!) gets no crosshair until play resumes; the other player, shells still up, keeps theirs, shown
