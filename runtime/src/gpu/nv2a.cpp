@@ -45,7 +45,7 @@
 #include "netplay.h"
 #include "det.h"
 
-namespace hotd3 { uint64_t went_out_ns(int p); }  // hooks.cpp
+namespace hotd3 { uint64_t went_out_ns(int p); bool player_in_game(int p); }  // hooks.cpp
 namespace hotd3::gpu {
 bool crosshair_wanted(int p);  // (below)
 void game_aim(int p, float& ax, float& ay);  // (below)
@@ -2124,8 +2124,17 @@ bool crosshair_wanted(int p) {
     const Uint64 st = io::input::last_start_ns(p);
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     // (Not in the first 3 s after the start press: the title screen counts as a screen with no shells, so the
-    // crosshair showed for a moment between the press and the instructions. Harry.)
-    const bool just_started = st && SDL_GetTicksNS() - st < 3'000'000'000ull;
+    // crosshair showed for a moment between the press and the instructions. Harry.) Only a press that starts
+    // (or continues) a game, made while the player has no lives: a press that skips a scene mid-game held the
+    // crosshair back on the menu after it for 3 s too ("appears later than expected ... after skipping a
+    // cutscene" -- Harry).
+    static Uint64 seen_st[2] = {}, join_st[2] = {};
+    if (st != seen_st[p & 1]) {
+        seen_st[p & 1] = st;
+        if (!hotd3::player_in_game(p)) join_st[p & 1] = st;
+    }
+    const Uint64 js = join_st[p & 1];
+    const bool just_started = js && SDL_GetTicksNS() - js < 3'000'000'000ull;
     const bool choice = menus && pgraph::glb::choice_screen() && !just_started;
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
     // RESCUE! and the DANGER box after it: the player who is being rescued (the game hid their shells at HOLD
