@@ -21,7 +21,10 @@
 #include <algorithm>
 #include <chrono>
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
+#include <deque>
+#include <mutex>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -380,6 +383,7 @@ void debug_ending(Cpu& c) {
 }
 }  // namespace
 
+static void model_lists_periodic(unsigned long vb);
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
     track_people();
@@ -387,6 +391,7 @@ void per_vblank() {
     cheats();
     remember_outputs();
     debug_stage_tick(vb);
+    model_lists_periodic(vb);
     staff_credits::per_vblank();
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
@@ -583,7 +588,7 @@ static void check_live_model_free(Cpu& c, uint32_t block) {
             return;
     }
     static std::atomic<int> logged{0};
-    for (uint32_t idx = 0; idx < 32; ++idx) {
+    for (uint32_t idx = 0; idx < 78; ++idx) {
         const uint32_t slot = 0x27AAD0u + idx * 32;
         const uint32_t cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
         if (!arr || cnt == 0 || cnt > 4096 || !in_ram(arr, cnt * 0x18)) continue;
@@ -634,49 +639,230 @@ static bool guarded_heap_free(Cpu& c) {
     return true;
 }
 
-// The Chapter 4 crash: the loader thread's tidy of a model list (0xAF7A0: frees the models it drops,
-// copies the rest to a new entry list, frees the old list, then installs the new one) and the main
-// thread's unload of a chapter's model list (0xB0170) work on the same list (0x27AAD0 slots). The
-// main thread outranks the loader, so it can cut in part way through a tidy (at a loop or the heap's
-// lock) and walk a list the loader has already freed: junk model pointers, a crash or a hang on the
-// way into Chapter 4 (seen after skipping the Chapter 3 boss's ending scene). Each now waits for the
-// other to finish (giving up the guest lock while it waits), so they never overlap.
-static std::atomic<uint32_t> g_tidy_this{0}, g_unload_this{0};
+// The Chapter 4 crash (twice on the way out of Chapter 3, after its boss's ending scene was skipped): when the
+// chapter's model lists were unloaded (0xB0610 -> 0xB0170, with the loader idle), an entry of a list pointed
+// at memory that no longer held a model (once a child node with a mesh pointer of 0x09000000, once a node
+// full of random data), and the texture release pass (0x10B000) followed it. What replaces the model isn't
+// known yet, so:
+//  - every model of a list is checked before the list is unloaded, and a broken one is left out (logged,
+//    its entry cleared: a small leak instead of a crash, a hang, or frees of junk pointers);
+//  - the lists are also checked twice a second while the loader is idle, so the log says when one broke;
+//  - the last few hundred things done to the lists (jobs posted, list resizes, unloads, frees of a block a
+//    list still uses) are kept and written out with the first findings.
+// The lists: 78 slots of 32 bytes from 0x27AAD0 (+0 flags, +0x14 wanted entries, +0x18 entries, +0x1C the
+// entries, 0x18 bytes each: +0 in use, +4 and +8 models, +0xC..+0x14 other data). A model is a tree of nodes
+// (+0x94 mesh count, +0x98 up to 28 mesh pointers, +0x108 first child, +0x10C next sibling); a mesh has a
+// count at +0x24 and its items at +0x28.
+constexpr uint32_t kModelSlots = 0x0027AAD0u, kModelSlotCount = 78;
+static std::mutex g_mlog_mu;
+static std::deque<std::string> g_mlog;
+static void mlog(const char* fmt, ...) {
+    char b[400];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    char line[460];
+    std::snprintf(line, sizeof line, "%.2f s thread %08x: %s", log::uptime(), kernel::ps::current_kthread(), b);
+    static const bool live = std::getenv("HOTD3_MODEL_LIST_LOG") != nullptr;  // (dev: every line as it happens)
+    if (live) std::fprintf(stderr, "[models] %s\n", line);
+    std::lock_guard<std::mutex> lk(g_mlog_mu);
+    g_mlog.emplace_back(line);
+    if (g_mlog.size() > 1200) g_mlog.pop_front();
+}
+static void mlog_dump() {
+    static std::atomic<int> dumps{0};
+    if (dumps++ >= 2) return;
+    std::lock_guard<std::mutex> lk(g_mlog_mu);
+    std::fprintf(stderr, "[models] the last %zu things done to the model lists:\n", g_mlog.size());
+    for (const std::string& l : g_mlog) std::fprintf(stderr, "[models]   %s\n", l.c_str());
+    g_mlog.clear();
+}
+static std::string callers(const Cpu& c, int most) {
+    std::string chain;
+    int n = 0;
+    for (uint32_t sp = c.esp; sp < c.esp + 0x1400 && n < most && in_ram(sp, 4); sp += 4) {
+        const uint32_t v = rd<uint32_t>(sp);
+        if (v < 0x00011000 || v >= 0x00170000) continue;
+        char b[16];
+        std::snprintf(b, sizeof b, " %08x", v);
+        chain += b;
+        ++n;
+    }
+    return chain;
+}
+static std::string words(uint32_t a, int n) {
+    std::string s;
+    for (int i = 0; i < n; ++i) {
+        char b[16];
+        if (in_ram(a + 4 * uint32_t(i), 4)) std::snprintf(b, sizeof b, " %08x", rd<uint32_t>(a + 4 * uint32_t(i)));
+        else std::snprintf(b, sizeof b, " --------");
+        s += b;
+    }
+    return s;
+}
+// Empty if the model at `node` (and its children) looks like one; else what is wrong with it.
+static std::string model_fault(uint32_t node, int depth, int& budget) {
+    char b[200];
+    for (; node; ) {
+        if (--budget < 0 || depth > 64) return {};  // (too big to check: taken as fine)
+        if (!in_ram(node, 0x110) || node < 0x10000) {
+            std::snprintf(b, sizeof b, "node %08x is outside RAM", node);
+            return b;
+        }
+        const uint32_t n = rd<uint32_t>(node + 0x94);
+        if (n > 28) {
+            std::snprintf(b, sizeof b, "node %08x has a mesh count of %u; its start:%s; from +0x90:%s", node, n, words(node, 6).c_str(),
+                          words(node + 0x90, 8).c_str());
+            return b;
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            const uint32_t m = rd<uint32_t>(node + 0x98 + 4 * i);
+            if (!m) continue;
+            bool bad = !in_ram(m, 0x2C) || m < 0x10000;
+            if (!bad) {
+                const uint32_t k = rd<uint32_t>(m + 0x24), items = rd<uint32_t>(m + 0x28);
+                bad = int32_t(k) > 0 && (k > 100000 || !in_ram(items, 0xE8) || items < 0x10000);
+            }
+            if (bad) {
+                std::snprintf(b, sizeof b, "node %08x (depth %d) mesh %u of %u is %08x; the node's start:%s; from +0x90:%s", node, depth, i, n, m,
+                              words(node, 6).c_str(), words(node + 0x90, 10).c_str());
+                return b;
+            }
+        }
+        if (const uint32_t child = rd<uint32_t>(node + 0x108)) {
+            std::string f = model_fault(child, depth + 1, budget);
+            if (!f.empty()) return f;
+        }
+        if (depth == 0) break;  // (the top node's sibling link isn't walked by the game either)
+        node = rd<uint32_t>(node + 0x10C);
+    }
+    return {};
+}
+struct ModelFault { uint32_t slot, entry, off, model; std::string what; };
+static std::vector<ModelFault> slot_faults(uint32_t idx) {
+    std::vector<ModelFault> out;
+    const uint32_t slot = kModelSlots + idx * 32;
+    const uint32_t cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
+    if (!arr || int32_t(cnt) <= 0) return out;
+    if (cnt > 4096 || !in_ram(arr, cnt * 0x18) || arr < 0x10000) {
+        char b[96];
+        std::snprintf(b, sizeof b, "the entry list itself: %u entries at %08x", cnt, arr);
+        out.push_back({idx, 0, 0, arr, b});
+        return out;
+    }
+    for (uint32_t i = 0; i < cnt; ++i)
+        for (const uint32_t off : {4u, 8u}) {
+            const uint32_t m = rd<uint32_t>(arr + i * 0x18 + off);
+            if (!m) continue;
+            int budget = 20000;
+            std::string f = model_fault(m, 0, budget);
+            if (!f.empty()) out.push_back({idx, i, off, m, std::move(f)});
+        }
+    return out;
+}
+static std::string slot_line(uint32_t idx) {
+    const uint32_t slot = kModelSlots + idx * 32;
+    char b[160];
+    std::snprintf(b, sizeof b, "list %u (flags %08x, wants %u, has %u at %08x)", idx, rd<uint32_t>(slot), rd<uint32_t>(slot + 0x14),
+                  rd<uint32_t>(slot + 0x18), rd<uint32_t>(slot + 0x1C));
+    return b;
+}
+static void report_fault(const char* when, const ModelFault& f) {
+    const uint32_t arr = rd<uint32_t>(kModelSlots + f.slot * 32 + 0x1C);
+    std::fprintf(stderr, "[models] %.1f s, %s: %s entry %u+%u, model %08x: %s; the entry:%s; before the model:%s\n", log::uptime(), when,
+                 slot_line(f.slot).c_str(), f.entry, f.off, f.model, f.what.c_str(), words(arr + f.entry * 0x18, 6).c_str(),
+                 words(f.model - 0x10, 4).c_str());
+}
+// Twice a second, with the loader idle (its job count at 0x2CBF48+0xD000): a fault seen on two checks running
+// is reported once (the first could be a list caught half way through a change).
+static void model_lists_periodic(unsigned long vb) {
+    if (vb % 30 != 0) return;
+    static std::vector<uint64_t> last, told;
+    std::vector<uint64_t> now;
+    if (rd<uint32_t>(0x002CBF48u + 0xD000u) == 0) {
+        for (uint32_t idx = 0; idx < kModelSlotCount; ++idx)
+            for (const ModelFault& f : slot_faults(idx)) {
+                const uint64_t key = uint64_t(f.model) << 32 | (f.slot << 20 | f.entry << 4 | f.off);
+                now.push_back(key);
+                if (std::find(last.begin(), last.end(), key) == last.end()) continue;
+                if (std::find(told.begin(), told.end(), key) != told.end() || told.size() >= 12) continue;
+                told.push_back(key);
+                report_fault("found by the regular check", f);
+                mlog("the regular check found list %u entry %u+%u model %08x broken", f.slot, f.entry, f.off, f.model);
+                mlog_dump();
+            }
+    }
+    last.swap(now);
+}
+
 static thread_local bool t_model_list_bypass = false;
-static thread_local bool t_in_model_list = false;  // (this thread is already in one: never wait on itself)
-static bool model_list_exclusive(Cpu& c, uint32_t entry) {
+static bool model_list_call(Cpu& c, uint32_t entry) {
     if (t_model_list_bypass) return false;
-    std::atomic<uint32_t>& mine = entry == 0x000af7a0 ? g_tidy_this : g_unload_this;
-    std::atomic<uint32_t>& other = entry == 0x000af7a0 ? g_unload_this : g_tidy_this;
-    const auto t0 = std::chrono::steady_clock::now();
-    const uint32_t busy = t_in_model_list ? 0 : other.load();
-    while (busy && other.load() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3)) {
-        sched::gil_release();
-        SDL_Delay(1);
-        sched::gil_acquire();
+    const uint32_t self = c.ecx;
+    if (entry == 0x000b0170) {  // unload a list (this, list index)
+        const uint32_t idx = rd<uint32_t>(c.esp + 4);
+        if (idx < kModelSlotCount) {
+            const uint32_t slot = kModelSlots + idx * 32;
+            if (rd<uint32_t>(slot + 0x1C)) mlog("unload of %s from%s", slot_line(idx).c_str(), callers(c, 4).c_str());
+            const std::vector<ModelFault> faults = slot_faults(idx);
+            for (const ModelFault& f : faults) {
+                report_fault("as its list is unloaded (left out of the unload)", f);
+                if (f.what.rfind("the entry list itself", 0) == 0) {
+                    wr<uint32_t>(slot + 0x18, 0);
+                    wr<uint32_t>(slot + 0x1C, 0);
+                } else {
+                    wr<uint32_t>(rd<uint32_t>(slot + 0x1C) + f.entry * 0x18 + f.off, 0);
+                }
+            }
+            if (!faults.empty()) mlog_dump();
+        }
+    } else {  // 0xAF7A0: the loader resizes the list its object points at
+        const uint32_t slot = rd<uint32_t>(self + 0x10);
+        const uint32_t idx = (slot - kModelSlots) / 32;
+        if (idx < kModelSlotCount) mlog("resize of %s", slot_line(idx).c_str());
     }
-    if (busy) {
-        static std::atomic<int> logged{0};
-        if (logged++ < 20)
-            std::fprintf(stderr, "[models] %.1f s: %s (list %08x) waited %.1f ms for the %s (list %08x) to finish%s\n", log::uptime(),
-                         entry == 0x000af7a0 ? "the loader's model list tidy" : "a chapter's model unload", c.ecx,
-                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
-                         entry == 0x000af7a0 ? "unload" : "loader's tidy", busy, other.load() ? " (gave up after 3 s)" : "");
-    }
-    const bool nested = t_in_model_list;
-    mine.store(c.ecx ? c.ecx : 1);
-    t_in_model_list = true;
     t_model_list_bypass = true;
     lookup_function(entry)(c);  // (does its own ret)
     t_model_list_bypass = false;
-    t_in_model_list = nested;
-    if (!nested) mine.store(0);
+    if (entry == 0x000af7a0) {
+        const uint32_t idx = (rd<uint32_t>(self + 0x10) - kModelSlots) / 32;
+        if (idx < kModelSlotCount) mlog("  resized: %s, result %u", slot_line(idx).c_str(), c.eax & 0xFF);
+    }
     return true;
+}
+// (guest_hook) the other things done to the lists, for the record above.
+static void model_list_event(Cpu& c, uint32_t entry) {
+    switch (entry) {
+        case 0x0007a1d0: {  // a loader job is posted (type, what, parameter, flag)
+            const uint32_t type = rd<uint32_t>(c.esp + 4), what = rd<uint32_t>(c.esp + 8), param = rd<uint32_t>(c.esp + 12);
+            mlog("job posted: type %u, %s (%u), parameter %08x, %u waiting; from%s", type, what == 1 ? "load" : what == 2 ? "unload" : "update",
+                 what, param, rd<uint32_t>(c.ecx + 0xD000), callers(c, 5).c_str());
+            return;
+        }
+        case 0x0007a100:
+            mlog("all waiting jobs dropped (%u waiting); from%s", rd<uint32_t>(c.ecx + 0xD000), callers(c, 4).c_str());
+            return;
+        case 0x000af5e0: {  // (list index, wanted entries)
+            const uint32_t idx = rd<uint32_t>(c.esp + 4), want = rd<uint32_t>(c.esp + 8);
+            if (idx < kModelSlotCount && rd<uint32_t>(kModelSlots + idx * 32 + 0x14) != want)
+                mlog("list %u: wanted entries %u -> %u; from%s", idx, rd<uint32_t>(kModelSlots + idx * 32 + 0x14), want, callers(c, 3).c_str());
+            return;
+        }
+        case 0x000b0e80: case 0x000b0c40: case 0x000b02e0: {  // the loader's update / load / unload job for a list, one step
+            if (rd<uint32_t>(c.ecx) != 0) return;  // (a later step of one already started)
+            const uint32_t job = rd<uint32_t>(c.esp + 4);
+            const uint32_t idx = in_ram(job, 8) ? rd<uint32_t>(job + 4) : ~0u;
+            mlog("%s job starts on %s", entry == 0x000b0e80 ? "update" : entry == 0x000b0c40 ? "load" : "unload",
+                 idx < kModelSlotCount ? slot_line(idx).c_str() : "list ?");
+            return;
+        }
+    }
 }
 
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x00119070) return native_inflate(c);
-    if (entry == 0x000af7a0 || entry == 0x000b0170) return model_list_exclusive(c, entry);
+    if (entry == 0x000af7a0 || entry == 0x000b0170) return model_list_call(c, entry);
     if (entry == 0x000bbcd7) return guarded_heap_free(c);
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;
@@ -879,6 +1065,9 @@ void guest_hook(Cpu& c, uint32_t entry) {
             return;
         case 0x00086450: case 0x00109ab0:
             model_trace(c, entry);
+            return;
+        case 0x0007a1d0: case 0x0007a100: case 0x000af5e0: case 0x000b0e80: case 0x000b0c40: case 0x000b02e0:
+            model_list_event(c, entry);
             return;
         case 0x0007a480:  // the loader thread's pass over its jobs: remember which thread it is
             g_loader_thread.store(kernel::ps::current_kthread(), std::memory_order_relaxed);
