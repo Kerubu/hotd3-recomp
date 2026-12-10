@@ -37,6 +37,8 @@ void init();
 void handle_event(const SDL_Event& e);
 // Once per main-loop iteration: gamepad sticks, raw devices -> cabinet state.
 void update();
+// How long the last update()'s controller feedback (rumble, DualSense trigger effects) took, in ns (the log).
+uint64_t last_feedback_ns();
 // The pause menu's key / button (setting "pause"): this event presses it.
 bool is_pause_event(const SDL_Event& e);
 // Forget held keys and buttons (events missed while the pause menu had them).

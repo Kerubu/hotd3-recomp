@@ -669,15 +669,19 @@ int main(int argc, char** argv) {
         const Uint64 w_t0 = SDL_GetTicksNS();
         if (!presented) gpu::wait_for_picture(1, wakes);
         const Uint64 t_wait = SDL_GetTicksNS() - w_t0;  // (idle: not counted as work below)
-        if (trace_loop) {
+        {
             const Uint64 total = SDL_GetTicksNS() - loop_t0;
             // (Also a pass whose work outside the present took over 8 ms: a fresh tick's pass began 13-16 ms late
-            // dozens of times a minute in Harry's test17 log.)
-            if (total > 25'000'000ull || total - t_present - t_wait > 8'000'000ull)
-                std::fprintf(stderr, "[loop] %.1f s: pass took %.1f ms: events %.1f ms (%llu), input+menu %.1f ms, present %.1f ms, "
-                                     "debug overlay %.1f ms, other %.1f ms\n", log::uptime(), total / 1e6, t_events / 1e6,
-                             (unsigned long long)n_events, t_menu / 1e6, t_present / 1e6, t_dbg / 1e6,
-                             (total - t_events - t_menu - t_present - t_dbg) / 1e6);
+            // dozens of times a minute in Harry's test17 log.) Without HOTD3_TRACE_PRESENT: a pass over 30 ms
+            // only (a picture late on screen while the game kept time -- Harry's rare stutters), the first 60.
+            static int untraced = 0;
+            const bool long_pass = total > 30'000'000ull && untraced < 60 && log::uptime() > 30.0;  // (not the start-up)
+            if (long_pass && !trace_loop) ++untraced;
+            if ((trace_loop && (total > 25'000'000ull || total - t_present - t_wait > 8'000'000ull)) || (!trace_loop && long_pass))
+                std::fprintf(stderr, "[loop] %.1f s: pass took %.1f ms: events %.1f ms (%llu), input+menu %.1f ms (controller feedback %.1f ms), "
+                                     "present %.1f ms, debug overlay %.1f ms, waiting for a picture %.1f ms, other %.1f ms\n", log::uptime(),
+                             total / 1e6, t_events / 1e6, (unsigned long long)n_events, t_menu / 1e6, io::input::last_feedback_ns() / 1e6,
+                             t_present / 1e6, t_dbg / 1e6, t_wait / 1e6, (total - t_events - t_menu - t_present - t_dbg - t_wait) / 1e6);
         }
     }
     // Exit without tearing the renderer down: guest threads (the GPU thread included) are
