@@ -327,6 +327,18 @@ KEXPORT(KeDelayExecutionThread) {
     return STATUS_SUCCESS;
 }
 
+int set_current_priority(int priority) {
+    GuestThread* t = t_self;
+    if (!t) return 0;
+    const int old = t->priority.load(std::memory_order_relaxed);
+    if (old == priority) return old;
+    t->priority.store(priority, std::memory_order_relaxed);
+    wr<u8>(t->kthread + 0x32, u8(priority));
+    sched::priority_changed();
+    if (priority < old && !det::g_on && sched::preempted()) sched::yield_preempted();  // (as KeSetBasePriorityThread)
+    return old;
+}
+
 KEXPORT(NtYieldExecution) {
     sched::yield_to_equals();
     return STATUS_SUCCESS;

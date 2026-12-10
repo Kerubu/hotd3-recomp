@@ -577,6 +577,7 @@ static bool in_ram(uint32_t a, uint32_t n) {
 // +0x1C entries of 0x18 bytes, models at +4 and +8) still held a model whose memory had been reused,
 // found when Chapter 3 unloaded. A heap free of a block that a table entry still points into is
 // logged with who freed it (the free itself goes ahead, as the game asked).
+static std::atomic<int> g_list_busy[78];  // (a list inside its own unload or resize: its frees are expected)
 static void check_live_model_free(Cpu& c, uint32_t block) {
     if (!in_ram(block - 0x10, 0x10)) return;
     const uint32_t size = (rd<uint8_t>(block - 0x10 + 5) & 0x08) ? 0x00100000u : uint32_t(rd<uint16_t>(block - 0x10)) * 8u;
@@ -591,7 +592,7 @@ static void check_live_model_free(Cpu& c, uint32_t block) {
     for (uint32_t idx = 0; idx < 78; ++idx) {
         const uint32_t slot = 0x27AAD0u + idx * 32;
         const uint32_t cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
-        if (!arr || cnt == 0 || cnt > 4096 || !in_ram(arr, cnt * 0x18)) continue;
+        if (!arr || cnt == 0 || cnt > 4096 || !in_ram(arr, cnt * 0x18) || g_list_busy[idx].load(std::memory_order_relaxed)) continue;
         const bool arr_freed = arr >= block && arr < block + size;
         for (uint32_t i = 0; i < cnt; ++i)
             for (const uint32_t off : {4u, 8u}) {
@@ -642,8 +643,16 @@ static bool guarded_heap_free(Cpu& c) {
 // The Chapter 4 crash (twice on the way out of Chapter 3, after its boss's ending scene was skipped): when the
 // chapter's model lists were unloaded (0xB0610 -> 0xB0170, with the loader idle), an entry of a list pointed
 // at memory that no longer held a model (once a child node with a mesh pointer of 0x09000000, once a node
-// full of random data), and the texture release pass (0x10B000) followed it. What replaces the model isn't
-// known yet, so:
+// full of random data), and the texture release pass (0x10B000) followed it. 
+// The cause, from the record below (the third log): the loader thread shrank an enemy type's list from 2
+// entries to 1 (0xAF7A0) while the main thread, which outranks it and cuts in whenever it wakes, was removing
+// enemies. The shrink copies the entries in use to a new list, then frees the models of the ones not in use;
+// an enemy that gave its entry back between those two steps had it both kept (in the new list, still marked
+// as its own) and freed. A second later the kept model's memory held something else. On the console the
+// loader gets to such a job long after the scene change that asks for it; here loads are instant, so it lands
+// in the very frames the enemies are removed (sooner still after a skipped scene).
+// The fix: the loader's resize and unload of a list run at the top priority, so the main thread can't cut in
+// (set_current_priority in model_list_call). Kept as well:
 //  - every model of a list is checked before the list is unloaded, and a broken one is left out (logged,
 //    its entry cleared: a small leak instead of a crash, a hang, or frees of junk pointers);
 //  - the lists are also checked twice a second while the loader is idle, so the log says when one broke;
@@ -796,10 +805,23 @@ static void model_lists_periodic(unsigned long vb) {
     last.swap(now);
 }
 
-static thread_local bool t_model_list_bypass = false;
+static thread_local uint32_t t_model_list_bypass = 0;  // (the entry whose own code this thread is being sent on to)
 static bool model_list_call(Cpu& c, uint32_t entry) {
-    if (t_model_list_bypass) return false;
+    if (t_model_list_bypass == entry) {
+        t_model_list_bypass = 0;
+        return false;
+    }
     const uint32_t self = c.ecx;
+    if (entry == 0x000b02e0) {  // the unload job: its "no entry in use" check and the unload it leads to, as one
+        static const bool boost = !(std::getenv("HOTD3_MODEL_LIST_BOOST") && !std::strcmp(std::getenv("HOTD3_MODEL_LIST_BOOST"), "0"));
+        const int was = boost ? kernel::ps::set_current_priority(15) : 0;
+        if (const uint32_t job = rd<uint32_t>(c.esp + 4); in_ram(job, 8) && rd<uint32_t>(job + 4) < kModelSlotCount)
+            mlog("unload job starts on %s", slot_line(rd<uint32_t>(job + 4)).c_str());
+        t_model_list_bypass = entry;
+        lookup_function(entry)(c);
+        if (was) kernel::ps::set_current_priority(was);
+        return true;
+    }
     if (entry == 0x000b0170) {  // unload a list (this, list index)
         const uint32_t idx = rd<uint32_t>(c.esp + 4);
         if (idx < kModelSlotCount) {
@@ -811,8 +833,8 @@ static bool model_list_call(Cpu& c, uint32_t entry) {
                 if (f.what.rfind("the entry list itself", 0) == 0) {
                     wr<uint32_t>(slot + 0x18, 0);
                     wr<uint32_t>(slot + 0x1C, 0);
-                } else {
-                    wr<uint32_t>(rd<uint32_t>(slot + 0x1C) + f.entry * 0x18 + f.off, 0);
+                } else {  // (the whole entry: its other data went the same way as its models)
+                    for (const uint32_t off : {4u, 8u, 0xCu, 0x10u, 0x14u}) wr<uint32_t>(rd<uint32_t>(slot + 0x1C) + f.entry * 0x18 + off, 0);
                 }
             }
             if (!faults.empty()) mlog_dump();
@@ -822,13 +844,34 @@ static bool model_list_call(Cpu& c, uint32_t entry) {
         const uint32_t idx = (slot - kModelSlots) / 32;
         if (idx < kModelSlotCount) mlog("resize of %s", slot_line(idx).c_str());
     }
-    t_model_list_bypass = true;
+    const uint32_t list = entry == 0x000b0170 ? rd<uint32_t>(c.esp + 4) : (rd<uint32_t>(self + 0x10) - kModelSlots) / 32;
+    if (list < kModelSlotCount) ++g_list_busy[list];
+    // Not to be cut into by the main thread (see above): the top priority for the length of the call.
+    static const bool boost = !(std::getenv("HOTD3_MODEL_LIST_BOOST") && !std::strcmp(std::getenv("HOTD3_MODEL_LIST_BOOST"), "0"));
+    const int was = boost ? kernel::ps::set_current_priority(15) : 0;
+    t_model_list_bypass = entry;
     lookup_function(entry)(c);  // (does its own ret)
-    t_model_list_bypass = false;
-    if (entry == 0x000af7a0) {
-        const uint32_t idx = (rd<uint32_t>(self + 0x10) - kModelSlots) / 32;
-        if (idx < kModelSlotCount) mlog("  resized: %s, result %u", slot_line(idx).c_str(), c.eax & 0xFF);
+    if (list < kModelSlotCount) --g_list_busy[list];
+    if (entry == 0x000af7a0 && list < kModelSlotCount) {
+        mlog("  resized: %s, result %u", slot_line(list).c_str(), c.eax & 0xFF);
+        // (the proof the fix holds: nothing kept by a resize is broken or listed twice straight after it)
+        const uint32_t slot = kModelSlots + list * 32, cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
+        bool told = false;
+        for (const ModelFault& f : slot_faults(list)) {
+            report_fault("straight after its list was resized", f);
+            told = true;
+        }
+        if (arr && cnt <= 4096 && in_ram(arr, cnt * 0x18))
+            for (uint32_t i = 0; i < cnt; ++i)
+                for (uint32_t j = i + 1; j < cnt; ++j)
+                    if (const uint32_t m = rd<uint32_t>(arr + i * 0x18 + 4); m && m == rd<uint32_t>(arr + j * 0x18 + 4)) {
+                        std::fprintf(stderr, "[models] %.1f s: after a resize, %s lists model %08x twice (entries %u and %u)\n", log::uptime(),
+                                     slot_line(list).c_str(), m, i, j);
+                        told = true;
+                    }
+        if (told) mlog_dump();
     }
+    if (was) kernel::ps::set_current_priority(was);
     return true;
 }
 // (guest_hook) the other things done to the lists, for the record above.
@@ -862,7 +905,7 @@ static void model_list_event(Cpu& c, uint32_t entry) {
 
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x00119070) return native_inflate(c);
-    if (entry == 0x000af7a0 || entry == 0x000b0170) return model_list_call(c, entry);
+    if (entry == 0x000af7a0 || entry == 0x000b0170 || entry == 0x000b02e0) return model_list_call(c, entry);
     if (entry == 0x000bbcd7) return guarded_heap_free(c);
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;

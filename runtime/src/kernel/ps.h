@@ -19,6 +19,10 @@ uint32_t current_kthread();
 // RtlEnter/LeaveCriticalSection bookkeeping (+1 / -1) for deferred suspension.
 void critical_section_held(int delta);
 uint32_t current_kpcr();
+// The calling guest thread's scheduling priority, and a way to set it for a while (hooks.cpp: the loader's
+// changes to a model list must not be cut into by the main thread). Returns the priority it had; 0 if the
+// caller isn't a guest thread (then nothing is changed).
+int set_current_priority(int priority);
 
 // Start the XBE entry point on a new guest thread (does not wait).
 void start_boot_thread(uint32_t entry, uint32_t stack_size);

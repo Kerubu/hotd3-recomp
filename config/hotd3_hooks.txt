@@ -22,11 +22,11 @@ replace 0x000bbcd7  # heap free (heap, flags, block): a pointer outside RAM is r
 0x00084050  # the Japan region's start-up warning, each frame (this: ecx, its frame count at +8): skipped with HOTD3_JAPAN_WARNING=0
 0x000840b0  # the USA region's age rating screen, each frame (this: ecx, its frame count at +8): skipped with HOTD3_RATING_SCREEN=0
 0x000961f0  # a gun's aim to its player for the shot ([esp+8] the gun's block): widescreen shooting (aim in the side areas)
-replace 0x000af7a0  # (Chapter 4 crash, hooks.cpp model lists) (this: ecx) the loader resizes a model list: recorded
+replace 0x000af7a0  # (Chapter 4 crash, hooks.cpp model lists) (this: ecx) the loader resizes a model list: at the top priority, so the main thread can't cut in
 replace 0x000b0170  # (this: ecx, list) a model list is unloaded: its models are checked first, a broken one is left out
 0x0007a1d0  # (model list record) a loader job is posted (type, what, parameter, flag)
 0x0007a100  # (model list record) all waiting loader jobs are dropped
 0x000af5e0  # (model list record) a list's wanted entry count is set (list, count)
 0x000b0e80  # (model list record) the loader's update job for a list, one step
 0x000b0c40  # (model list record) the loader's load job for a list, one step
-0x000b02e0  # (model list record) the loader's unload job for a list, one step
+replace 0x000b02e0  # (this: ecx, job) the loader's unload job for a list (checks no entry is in use, then unloads): at the top priority
