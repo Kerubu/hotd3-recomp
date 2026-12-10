@@ -54,13 +54,8 @@ can't run with the wrong code.
 - Boss scoring report from a top player (2026-12-09): body shots on bosses give the +10 of a weak point hit. Not
   confirmed as a bug yet; waiting on a video with Show Score on. (The other half, The Sun's middle weak point not
   scoring, is the game's own rule: a skull scores once until its animation has finished.)
-- Sky wedge on the title flyover in 16:9 (issue #2, Harry's F9 captures 20261209-2243xx): found. The blue wedge is
-  the plain blue top of the sunset sheet (texture 65ee154827241727, a blended 256x256 sheet with the sunset, bright
-  clouds and mountains at the left horizon). The cloud cap (texture 292d24f362dae21b, drawn after it) is meant to
-  cover that blue top, but the cap's mesh ends in a jagged edge at the far left, and in a view wider than 4:3 the
-  sheet's corner pokes past it, about 40 pixels into the 4:3 part too. In 4:3 (and with HOTD3_WIDE_CULL=0) the game
-  doesn't draw the sheet at that moment at all. HOTD3_HIDE_TEX=65ee154827241727 removes the wedge but also the
-  sunset, so it isn't a fix. Ideas: make the sheet's blue top see-through in widescreen (a per-texture change), or
-  cut the sheet where the cap ends. Reproduce: attract loop, HOTD3_CAPTURE_AFTER=131 (or HOTD3_WINDOW_SHOT=7400:7450:10
-  with HOTD3_SHOT_BY_FLIP=1); the capture's per-draw pictures 0077 (sheet) and 0081 (cap) show it.
+- (Done, confirmed by Harry 2026-12-10: the sky wedge on the title flyover in 16:9, issue #2. The sunset sheet,
+  texture 65ee154827241727, has a plain blue end that showed past the edge of the cloud cap in views wider than
+  4:3; in widescreen that end now fades out at texture upload, gl_backend.cpp. Harry also confirmed the issue #15
+  smoke fix, the tutorial reload and a few chapters in 16:9.)
 - The AI player.
