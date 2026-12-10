@@ -275,11 +275,18 @@ void draw_background(SDL_Texture* t) {
 
 // ---------------------------------------------------------------- controls page
 // "Set" / "+": the next key, mouse button or gamepad button pressed becomes the binding.
+constexpr Uint64 kCaptureMs = 5000;  // a binding capture waits this long for an input, then gives up
 struct Capture {
     int player = -1, action = -1;
     bool append = false;
     Uint64 since = 0;  // ignore the click that started it
 } g_cap;
+// The capture button's text while it waits: what to press, and the seconds left.
+std::string capture_prompt(const char* what) {
+    const Uint64 waited = SDL_GetTicks() - g_cap.since;
+    const int left = int((kCaptureMs - std::min(waited, kCaptureMs) + 999) / 1000);
+    return std::string(what) + " (" + std::to_string(left) + " s)";
+}
 std::vector<SDL_Gamepad*> g_pads;
 // "Detect": the next trigger pull or button press, on any gun, mouse or gamepad, picks that player's device.
 struct Detect {
@@ -463,7 +470,7 @@ void player_controls(int p, const char* title, float label_w) {
             const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
             const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-            ImGui::Button(cap ? "Press a key, mouse or gamepad button... (Esc cancels)" : pretty_list(settings::get(k.c_str())).c_str(),
+            ImGui::Button(cap ? capture_prompt("Press a key, mouse or gamepad button...").c_str() : pretty_list(settings::get(k.c_str())).c_str(),
                           ImVec2(tw, 0));
             ImGui::PopStyleVar();
             if (!cap && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", pretty_list(settings::get(k.c_str())).c_str());
@@ -579,7 +586,7 @@ void controls_page(float label_w) {
         const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
         const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::Button(cap ? "Press a key, mouse or gamepad button..." : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
+        ImGui::Button(cap ? capture_prompt("Press a key, mouse or gamepad button...").c_str() : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
         ImGui::PopStyleVar();
         ImGui::SameLine();
         if (ImGui::Button("Set", ImVec2(bw, 0))) g_cap = {2, c, false, SDL_GetTicks()};
@@ -588,7 +595,7 @@ void controls_page(float label_w) {
         ImGui::SameLine();
         if (c != 2) {
             if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k, "");
-        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (Esc can't be captured: it cancels)
+        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (back to Esc and the guide button)
             for (const auto& o : settings::options())
                 if (!std::strcmp(o.key, "pause")) settings::set(k, o.def);
         }
@@ -1576,10 +1583,8 @@ bool run() {
                 }
             }
             if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > 250) {  // binding capture
-                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
-                    g_cap.player = -1;
-                    continue;
-                }
+                // (Esc is a key like any other here, so it can be bound: issue #17. Waiting ends by itself after
+                // kCaptureMs with nothing pressed.)
                 const std::string b = captured(e);
                 if (!b.empty()) {
                     const std::string k = g_cap.player == 2 ? std::string(cabinet_key(g_cap.action))
@@ -1599,6 +1604,7 @@ bool run() {
         // Binding a player's button while they aim with a separate gun or mouse: its own clicks, read with
         // Raw Input, count wherever it points. (A gun's off-screen reload jumps the cursor to a screen corner
         // and clicks there, outside this window, where the window never sees the click.)
+        if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > kCaptureMs) g_cap.player = -1;  // nothing pressed: cancelled
         if (g_cap.player == 0 || g_cap.player == 1) {
             const int b = io::input::take_raw_press(settings::get(key_of(g_cap.player, "aim").c_str()));
             if (b >= 0 && b < 5 && SDL_GetTicks() - g_cap.since > 250) {
@@ -1887,7 +1893,7 @@ bool run() {
                 const std::string bind = settings::get("fast_forward");
                 ImGui::SameLine();
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-                const std::string text = cap ? std::string("Press a key or button... (Esc cancels)")
+                const std::string text = cap ? capture_prompt("Press a key or button...")
                                              : "Hold: " + (bind.empty() ? std::string("(none)") : pretty_list(bind));
                 if (ImGui::Button((text + "##ffkey").c_str(), ImVec2(ImGui::GetContentRegionAvail().x - dw - st.ItemSpacing.x, 0)))
                     g_cap = {2, 3, false, SDL_GetTicks()};

@@ -168,7 +168,14 @@ struct OutPlayer {
     bool recoil_again = false;
 };
 OutPlayer g_out[2];
-constexpr int kRecoilVblanks = 3, kDamageVblanks = 15;
+// Pulse lengths in vblanks (60 a second): settings "Recoil output length" / "Damage output length" (issue #18),
+// 50 ms and 250 ms by default.
+int pulse_vblanks(const char* env, int def_ms) {
+    const char* e = std::getenv(env);
+    const int ms = e && *e ? std::atoi(e) : def_ms;
+    return std::clamp((std::clamp(ms, 1, 5000) * 60 + 500) / 1000, 1, 300);
+}
+const int kRecoilVblanks = pulse_vblanks("HOTD3_OUTPUTS_RECOIL_MS", 50), kDamageVblanks = pulse_vblanks("HOTD3_OUTPUTS_DAMAGE_MS", 250);
 
 void game_outputs() {
     namespace o = io::outputs;
