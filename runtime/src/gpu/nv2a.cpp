@@ -45,6 +45,7 @@
 #include "netplay.h"
 #include "det.h"
 
+namespace hotd3 { uint64_t went_out_ns(int p); }  // hooks.cpp
 namespace hotd3::gpu {
 bool crosshair_wanted(int p);  // (below)
 void game_aim(int p, float& ax, float& ay);  // (below)
@@ -2133,7 +2134,10 @@ bool crosshair_wanted(int p) {
     // rescuing". (The popup can count as a cutscene: not hidden for that while their shells are up.)
     const bool rescue_x = pgraph::glb::rescue_shown() && pgraph::glb::shells_shown(p);
     if (pgraph::glb::cutscene_hides_crosshair(p) && !rescue_x) return false;
-    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started;
+    // (Out of lives since that start press -- the CONTINUE? countdown and the game over screen: no crosshair,
+    // nothing is shot at there. Harry.)
+    const bool ended = st && hotd3::went_out_ns(p) > st;
+    return hotd3::person_playing(p) ? pgraph::glb::shells_shown(p) || choice : choice && started && !ended;
 }
 
 // Stutter log: since the last call, the GPU thread's time processing the game's commands (including

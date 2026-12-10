@@ -72,7 +72,10 @@ bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlay
 // button since they were last out of the game (a game or a continue), within the last 2 minutes, and their
 // lives haven't run out since. (It used to need the lives within 15 s of start: a player who took longer
 // over the mode and difficulty menus lost their crosshair for the whole game.)
-namespace { std::atomic<bool> g_person[2]{false, false}; }
+namespace { std::atomic<bool> g_person[2]{false, false}; std::atomic<uint64_t> g_went_out_ns[2]{0, 0}; }
+// When the player last ran out of lives (SDL ticks, ns; 0 never): a start press older than that began the game
+// that has ended -- the CONTINUE? and game over screens, where nothing is shot at.
+uint64_t went_out_ns(int p) { return g_went_out_ns[p & 1].load(std::memory_order_relaxed); }
 bool person_playing(int p) {
     static const bool test = std::getenv("HOTD3_TEST_PERSON") != nullptr;  // (testing: scripted input counts as a person)
     return (g_person[p & 1] || test) && player_in_game(p);
@@ -118,6 +121,7 @@ void track_people() {
         if (!in) {
             if (was[p]) {
                 went_out[p] = now;
+                g_went_out_ns[p].store(now, std::memory_order_relaxed);
                 // A real stay out of the game (continue screen, game over) starts the wait for a new start press.
                 out_since[p] = now;
             }
