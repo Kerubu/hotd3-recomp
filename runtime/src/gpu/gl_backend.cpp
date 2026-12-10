@@ -741,6 +741,24 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
         h = hash_bytes(ram(t.base), bytes);
         if (t.fmt == 0x0B) h ^= hash_bytes(ram(t.palette & ~0x3Fu), 1024) * 31;
     }
+    // The sunset sheet of the facility's sky (title flyover, chapter 1): its far end is plain blue, which the
+    // cloud layer drawn after it is meant to cover. That layer's mesh ends at the side, so in a view wider than
+    // 4:3 the blue corner showed past it as a wedge (issue #2). In widescreen the plain end fades out instead.
+    // (Its own hash, so the texture is decoded again when the aspect setting changes.)
+    const bool sunset_fade = h == 0x65ee154827241727ull && t.w == 256 && t.h == 256 && game_widens();
+    if (sunset_fade) h ^= 1;
+    const auto fade_sunset = [&](const Texture& m, u32* p) {
+        if (!sunset_fade) return;
+        for (u32 y = 0; y < m.h; ++y) {
+            const float v = (float(y) + 0.5f) / float(m.h);  // plain from about 0.8 down
+            const float k = std::clamp((0.82f - v) / 0.14f, 0.0f, 1.0f);
+            if (k >= 1.0f) continue;
+            for (u32 x = 0; x < m.w; ++x) {
+                u32& c4 = p[size_t(y) * m.w + x];
+                c4 = (c4 & 0x00FFFFFFu) | (u32(float(c4 >> 24) * k) << 24);
+            }
+        }
+    };
     c.epoch = g_epoch;
     if (c.tex && c.hash == h) return c.tex;
     if (c.tex) {
@@ -808,9 +826,11 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
             Texture m = mip_level(ft, l, off);
             m.base = ft.base + off;
             decode_texture(m, px.data());
+            fade_sunset(m, px.data());
             g_dev->upload(c.tex, int(l), face, 0, 0, int(m.w), int(m.h), px.data(), size_t(m.w) * m.h * 4);
         }
         decode_texture(ft, px.data());
+        fade_sunset(ft, px.data());
         if (!strip.empty())
             for (u32 y = 0; y < t.h; ++y)
                 std::memcpy(&strip[size_t(y) * t.w * 6 + size_t(face) * t.w], &px[size_t(y) * t.w], t.w * 4);
