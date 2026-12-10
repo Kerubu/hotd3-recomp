@@ -229,13 +229,20 @@ int main(int argc, char** argv) {
                          {"HOTD3_CROSSHAIR", "off"}, {"HOTD3_CONTRAST", "0"}, {"HOTD3_SUBTITLES", "1"}, {"HOTD3_HIDE_BOARD_ID", "off"}})
                     platform::set_env(kv.first, kv.second);
             }
+        }
+        // Stage Selection (the Cheats page; its ending, return and start-as choices are on the Debug page).
+        {
             platform::unset_env("HOTD3_DEBUG_STAGE");
             if (netplay::game_role() == netplay::Role::None && settings::get("debug_stage_select") == "on") {
-                platform::set_env("HOTD3_DEBUG_STAGE", settings::get("debug_stage").c_str());
+                // (Outside Debug mode: no "Ending only" chapter and no chosen ending -- the game picks its own.)
+                const std::string stage = settings::get("debug_stage");
+                platform::set_env("HOTD3_DEBUG_STAGE", !game::debug_mode() && stage == "6" ? "5" : stage.c_str());
                 platform::set_env("HOTD3_DEBUG_START_AS", settings::get("debug_start_as").c_str());
-                platform::set_env("HOTD3_DEBUG_ENDING", settings::get("debug_ending").c_str());
+                if (game::debug_mode()) platform::set_env("HOTD3_DEBUG_ENDING", settings::get("debug_ending").c_str());
+                else platform::unset_env("HOTD3_DEBUG_ENDING");
                 platform::set_env("HOTD3_DEBUG_REVERSED", settings::get("debug_reversed").c_str());
-                platform::set_env("HOTD3_DEBUG_STAGE_RETURN", settings::get("debug_stage_return").c_str());
+                // (Keeps playing after the chapter unless the Debug page says back to the launcher. Harry.)
+                platform::set_env("HOTD3_DEBUG_STAGE_RETURN", game::debug_mode() ? settings::get("debug_stage_return").c_str() : "off");
                 platform::set_env("HOTD3_FREE_PLAY", "on");
                 platform::set_env("HOTD3_COIN_CHUTE", "common");
                 // On a copy of the saves (free play would otherwise be kept in the board's settings).

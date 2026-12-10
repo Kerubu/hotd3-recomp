@@ -78,21 +78,6 @@ const std::vector<Option> kOptions = {
      {{"0", "Original"}, {"1", "Adjusted"}, {"2", "Adjusted - Darker"}, {"3", "Adjusted - Darkest"}}, "0"},
     // Debug page (only with --debug-mode). Launcher-only values: main.cpp turns them into the run's own
     // environment, for that run only (the saved settings stay as they are).
-    {"debug_stage_select", nullptr, "Debug", "Stage Selection",
-     "On: PLAY starts the game straight at the chapter below, with free play and a common coin chute for this run "
-     "only (your coin settings are not changed). The START buttons are pressed for you, and the game ends and comes "
-     "back here as soon as that chapter is cleared.",
-     {{"off", "Off"}, {"on", "On"}}, "off"},
-    {"debug_stage", nullptr, "Debug", "Chapter",
-     "The chapter the game starts at. Chapters 1 to 4 each start on one fixed route (the route choice is skipped); "
-     "Chapter 5 is the final chapter.",
-     {{"0", "Prologue (Chapter 0)"}, {"1", "Chapter 1"}, {"2", "Chapter 2"}, {"3", "Chapter 3"}, {"4", "Chapter 4"},
-      {"5", "Chapter 5 (final chapter)"}, {"6", "Ending only"}},
-     "5"},
-    {"debug_reversed", nullptr, "Debug", "Reversed Stage",
-     "Chapters 2 to 4 only. Plays the chapter's stage in reverse, as the game does depending on the route you "
-     "took before it.",
-     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_ending", nullptr, "Debug", "Ending",
      "Which ending plays when the final chapter is cleared (or with Chapter: Ending only). Ending 3 is the one with "
      "Lisa's car.",
@@ -100,7 +85,7 @@ const std::vector<Option> kOptions = {
     {"debug_stage_return", nullptr, "Debug", "When the chapter ends",
      "Back to launcher: the run ends at the chapter's results. Keep playing: the game carries on (on to the "
      "ending after the final chapter) until you quit.",
-     {{"on", "Back to launcher"}, {"off", "Keep playing"}}, "on"},
+     {{"on", "Back to launcher"}, {"off", "Keep playing"}}, "off"},
     {"debug_start_as", nullptr, "Debug", "Start as",
      "Whose START button is pressed: Player 1, Player 2, or both.",
      {{"1", "P1"}, {"2", "P2"}, {"3", "P1 & P2"}}, "1"},
@@ -278,6 +263,23 @@ const std::vector<Option> kOptions = {
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
      "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending,
+    // what happens when the chapter ends, who starts -- stay on the Debug page; without it they keep their values.
+    {"debug_stage_select", nullptr, "Cheats", "Stage Selection",
+     "On: PLAY starts the game straight at the chapter below, with free play and a common coin chute for this run "
+     "only (your coin settings are not changed). The START buttons are pressed for you, and the game carries on "
+     "into the next chapters after that one.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_stage", nullptr, "Cheats", "Chapter",
+     "The chapter the game starts at. Chapters 1 to 4 each start on one fixed route (the route choice is skipped); "
+     "Chapter 5 is the final chapter.",
+     {{"0", "Prologue (Chapter 0)"}, {"1", "Chapter 1"}, {"2", "Chapter 2"}, {"3", "Chapter 3"}, {"4", "Chapter 4"},
+      {"5", "Chapter 5 (final chapter)"}, {"6", "Ending only"}},
+     "5"},
+    {"debug_reversed", nullptr, "Cheats", "Reversed Stage",
+     "Chapters 2 to 4 only. Plays the chapter's stage in reverse, as the game does depending on the route you "
+     "took before it.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     // Controls (the launcher's Controls page; see io/input.h for the formats).
     {"input_api", nullptr, "Controls", "Controller API",
      "Windows: which system API reads controllers (Auto lets SDL choose per device). Linux always uses evdev.",
@@ -370,15 +372,15 @@ bool shown(const Option& o) {
         static const std::string sys = io::baseboard::system_region();
         return r == "japan" || r == "auto" || (r == "system" && sys == "japan");
     }
+    if (!std::strcmp(o.key, "debug_stage")) return get("debug_stage_select") == "on";  // (Cheats page)
+    if (!std::strcmp(o.key, "debug_reversed")) {
+        const std::string st = get("debug_stage");
+        return get("debug_stage_select") == "on" && (st == "2" || st == "3" || st == "4");
+    }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
-        if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as") || !std::strcmp(o.key, "debug_ending") ||
-            !std::strcmp(o.key, "debug_stage_return"))
+        if (!std::strcmp(o.key, "debug_start_as") || !std::strcmp(o.key, "debug_ending") || !std::strcmp(o.key, "debug_stage_return"))
             return get("debug_stage_select") == "on";
-        if (!std::strcmp(o.key, "debug_reversed")) {
-            const std::string st = get("debug_stage");
-            return get("debug_stage_select") == "on" && (st == "2" || st == "3" || st == "4");
-        }
     }
     return true;
 }

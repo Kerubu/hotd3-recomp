@@ -1817,7 +1817,10 @@ bool run() {
             // (The Test Menu cursor is always shown while the Mouse cursor setting shows it: locked on.)
             const bool forced_on = !std::strcmp(o.key, "test_menu_cursor") && settings::get("show_cursor") == "on";
             const bool locked = settings::overridden(o.key) || forced_on;
-            const std::string cur = forced_on ? std::string("on") : settings::get(o.key);
+            std::string cur = forced_on ? std::string("on") : settings::get(o.key);
+            // (Stage Selection's "Ending only" is a Debug mode choice: without it, the final chapter stands in.)
+            const bool no_ending = !std::strcmp(o.key, "debug_stage") && !game::debug_mode();
+            if (no_ending && cur == "6") cur = "5";
             const char* cur_label = cur.c_str();
             for (const auto& c : o.choices)
                 if (cur == c.value) cur_label = c.label;
@@ -1846,6 +1849,7 @@ bool run() {
             if (ImGui::BeginCombo((std::string("##") + o.key).c_str(), cur_label)) {
                 for (const auto& c : o.choices) {
                     if (!std::strcmp(o.key, "renderer") && !std::strcmp(c.value, "vulkan") && !vulkan_built()) continue;
+                    if (no_ending && !std::strcmp(c.value, "6")) continue;
                     const bool sel = cur == c.value;
                     if (ImGui::Selectable(c.label, sel)) settings::set(o.key, c.value);
                     if (sel) ImGui::SetItemDefaultFocus();
