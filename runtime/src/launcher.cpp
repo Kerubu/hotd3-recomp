@@ -965,7 +965,22 @@ void update_window() {
     ImGui::TextDisabled("What's new:");
     const float buttons = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing();
     ImGui::BeginChild("changelog", ImVec2(0, -buttons), ImGuiChildFlags_Borders);
-    ImGui::TextWrapped("%s", updater::changelog().c_str());
+    // (The release notes are Markdown: shown without its marks -- "### " before headings, "**" and "`".)
+    static std::string shown_src, shown;
+    if (const std::string cl = updater::changelog(); cl != shown_src) {
+        shown_src = cl;
+        shown.clear();
+        for (size_t i = 0; i < cl.size(); ++i) {
+            const bool line_start = i == 0 || cl[i - 1] == '\n';
+            if (line_start && cl[i] == '#') {
+                while (i < cl.size() && cl[i] == '#') ++i;
+                if (i < cl.size() && cl[i] == ' ') ++i;
+            }
+            if (i + 1 < cl.size() && cl[i] == '*' && cl[i + 1] == '*') { ++i; continue; }
+            if (i < cl.size() && cl[i] != '`') shown += cl[i];
+        }
+    }
+    ImGui::TextWrapped("%s", shown.c_str());
     ImGui::EndChild();
     const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     auto later = [&] {
@@ -1642,8 +1657,11 @@ bool run() {
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const float rule_y = p.y + top + h * g_art.logo_body + 2 * ui, rw = ImGui::GetContentRegionAvail().x;
                 dl->AddRectFilled(ImVec2(p.x, rule_y), ImVec2(p.x + rw, rule_y + 2 * ui), ImGui::GetColorU32(kBloodDim));
-                ImGui::GetForegroundDrawList()->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top),
-                                                         ImVec2(p.x + 6 * ui + w, p.y + top + h));
+                // (Over everything, for the drip -- but not while a popup is up: the logo showed on top of the
+                // "Update available" box. Then it is part of the window, behind the popup. Harry.)
+                const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+                (popup ? dl : ImGui::GetForegroundDrawList())
+                    ->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
                 ImGui::SetCursorScreenPos(ImVec2(p.x, rule_y + 2 * ui));
                 ImGui::Dummy(ImVec2(rw, 6 * ui));
             } else {
