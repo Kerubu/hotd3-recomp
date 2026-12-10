@@ -568,8 +568,52 @@ static bool in_ram(uint32_t a, uint32_t n) {
 // The heap free (heap, flags, block): a block (or heap) pointer outside RAM is refused, as the
 // real heap would fail it, instead of the read of its header taking the game down. Seen once on
 // the way into Chapter 4 (block a9680000); logged with the guest return addresses for a trace.
+// Chapter 4 crash hunt: the chapter's model table (32-byte slots from 0x27AAD0: +0x18 entry count,
+// +0x1C entries of 0x18 bytes, models at +4 and +8) still held a model whose memory had been reused,
+// found when Chapter 3 unloaded. A heap free of a block that a table entry still points into is
+// logged with who freed it (the free itself goes ahead, as the game asked).
+static void check_live_model_free(Cpu& c, uint32_t block) {
+    if (!in_ram(block - 0x10, 0x10)) return;
+    const uint32_t size = (rd<uint8_t>(block - 0x10 + 5) & 0x08) ? 0x00100000u : uint32_t(rd<uint16_t>(block - 0x10)) * 8u;
+    // (the chapter unload's own frees, 0xB0170: from 0xB01CE/0xB01E7 and the entry list at 0xB0241)
+    for (uint32_t sp = c.esp; sp < c.esp + 0x100 && in_ram(sp, 4); sp += 4) {
+        const uint32_t v = rd<uint32_t>(sp);
+        if (v == 0x000b01d3 || v == 0x000b01ec || v == 0x000b0246 ||  // (and the loader's tidy, 0xAF7A0)
+            v == 0x000af8dd || v == 0x000af8f6 || v == 0x000af956 || v == 0x000af8b8 || v == 0x000afa1f)
+            return;
+    }
+    static std::atomic<int> logged{0};
+    for (uint32_t idx = 0; idx < 32; ++idx) {
+        const uint32_t slot = 0x27AAD0u + idx * 32;
+        const uint32_t cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
+        if (!arr || cnt == 0 || cnt > 4096 || !in_ram(arr, cnt * 0x18)) continue;
+        const bool arr_freed = arr >= block && arr < block + size;
+        for (uint32_t i = 0; i < cnt; ++i)
+            for (const uint32_t off : {4u, 8u}) {
+                const uint32_t m = rd<uint32_t>(arr + i * 0x18 + off);
+                if (!(arr_freed || (m && m >= block && m < block + size))) continue;
+                if (logged.fetch_add(1, std::memory_order_relaxed) >= 24) return;
+                std::string chain;
+                int n = 0;
+                for (uint32_t sp = c.esp; sp < c.esp + 0x800 && n < 14 && in_ram(sp, 4); sp += 4) {
+                    const uint32_t v = rd<uint32_t>(sp);
+                    if (v < 0x00011000 || v >= 0x00170000) continue;
+                    char b[16];
+                    std::snprintf(b, sizeof b, " %08x", v);
+                    chain += b;
+                    ++n;
+                }
+                std::fprintf(stderr, "[heap] %.1f s: free of block %08x (%u bytes) while model slot %u entry %u+%u still uses it (%08x%s); thread %08x; stack:%s\n",
+                             log::uptime(), block, size, idx, i, off, m, arr_freed ? ", the entry list itself" : "",
+                             kernel::ps::current_kthread(), chain.c_str());
+                if (arr_freed) return;
+            }
+    }
+}
+
 static bool guarded_heap_free(Cpu& c) {
     const uint32_t heap = rd<uint32_t>(c.esp + 4), block = rd<uint32_t>(c.esp + 12);
+    if (block) check_live_model_free(c, block);
     if (block == 0 || (in_ram(block - 0x10, 0x10) && in_ram(heap, 0x600))) return false;
     static std::atomic<int> logged{0};
     if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
@@ -590,8 +634,49 @@ static bool guarded_heap_free(Cpu& c) {
     return true;
 }
 
+// The Chapter 4 crash: the loader thread's tidy of a model list (0xAF7A0: frees the models it drops,
+// copies the rest to a new entry list, frees the old list, then installs the new one) and the main
+// thread's unload of a chapter's model list (0xB0170) work on the same list (0x27AAD0 slots). The
+// main thread outranks the loader, so it can cut in part way through a tidy (at a loop or the heap's
+// lock) and walk a list the loader has already freed: junk model pointers, a crash or a hang on the
+// way into Chapter 4 (seen after skipping the Chapter 3 boss's ending scene). Each now waits for the
+// other to finish (giving up the guest lock while it waits), so they never overlap.
+static std::atomic<uint32_t> g_tidy_this{0}, g_unload_this{0};
+static thread_local bool t_model_list_bypass = false;
+static thread_local bool t_in_model_list = false;  // (this thread is already in one: never wait on itself)
+static bool model_list_exclusive(Cpu& c, uint32_t entry) {
+    if (t_model_list_bypass) return false;
+    std::atomic<uint32_t>& mine = entry == 0x000af7a0 ? g_tidy_this : g_unload_this;
+    std::atomic<uint32_t>& other = entry == 0x000af7a0 ? g_unload_this : g_tidy_this;
+    const auto t0 = std::chrono::steady_clock::now();
+    const uint32_t busy = t_in_model_list ? 0 : other.load();
+    while (busy && other.load() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3)) {
+        sched::gil_release();
+        SDL_Delay(1);
+        sched::gil_acquire();
+    }
+    if (busy) {
+        static std::atomic<int> logged{0};
+        if (logged++ < 20)
+            std::fprintf(stderr, "[models] %.1f s: %s (list %08x) waited %.1f ms for the %s (list %08x) to finish%s\n", log::uptime(),
+                         entry == 0x000af7a0 ? "the loader's model list tidy" : "a chapter's model unload", c.ecx,
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                         entry == 0x000af7a0 ? "unload" : "loader's tidy", busy, other.load() ? " (gave up after 3 s)" : "");
+    }
+    const bool nested = t_in_model_list;
+    mine.store(c.ecx ? c.ecx : 1);
+    t_in_model_list = true;
+    t_model_list_bypass = true;
+    lookup_function(entry)(c);  // (does its own ret)
+    t_model_list_bypass = false;
+    t_in_model_list = nested;
+    if (!nested) mine.store(0);
+    return true;
+}
+
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x00119070) return native_inflate(c);
+    if (entry == 0x000af7a0 || entry == 0x000b0170) return model_list_exclusive(c, entry);
     if (entry == 0x000bbcd7) return guarded_heap_free(c);
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;
