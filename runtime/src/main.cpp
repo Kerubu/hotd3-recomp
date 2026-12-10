@@ -234,10 +234,9 @@ int main(int argc, char** argv) {
         {
             platform::unset_env("HOTD3_DEBUG_STAGE");
             if (netplay::game_role() == netplay::Role::None && settings::get("debug_stage_select") == "on") {
-                // (Ending only is the Debug page's option; outside Debug mode there is no chosen ending either -- the game picks.)
+                // (Outside Debug mode: no "Ending only" chapter and no chosen ending -- the game picks its own.)
                 const std::string stage = settings::get("debug_stage");
-                const bool ending_only = game::debug_mode() && settings::get("debug_ending_only") == "on";
-                platform::set_env("HOTD3_DEBUG_STAGE", ending_only ? "6" : stage == "6" ? "5" : stage.c_str());
+                platform::set_env("HOTD3_DEBUG_STAGE", !game::debug_mode() && stage == "6" ? "5" : stage.c_str());
                 platform::set_env("HOTD3_DEBUG_START_AS", settings::get("debug_start_as").c_str());
                 if (game::debug_mode()) platform::set_env("HOTD3_DEBUG_ENDING", settings::get("debug_ending").c_str());
                 else platform::unset_env("HOTD3_DEBUG_ENDING");
