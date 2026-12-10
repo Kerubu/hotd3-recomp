@@ -75,10 +75,21 @@ bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlay
 // button since they were last out of the game (a game or a continue), within the last 2 minutes, and their
 // lives haven't run out since. (It used to need the lives within 15 s of start: a player who took longer
 // over the mode and difficulty menus lost their crosshair for the whole game.)
-namespace { std::atomic<bool> g_person[2]{false, false}; std::atomic<uint64_t> g_went_out_ns[2]{0, 0}; }
+namespace { std::atomic<bool> g_person[2]{false, false}; std::atomic<uint64_t> g_went_out_ns[2]{0, 0}, g_played_ns[2]{0, 0}; }
 // When the player last ran out of lives (SDL ticks, ns; 0 never): a start press older than that began the game
 // that has ended -- the CONTINUE? and game over screens, where nothing is shot at.
 uint64_t went_out_ns(int p) { return g_went_out_ns[p & 1].load(std::memory_order_relaxed); }
+// The screens after a game, by the game's state (0x2764A4; its handlers' table is at 0x18C7C0): 11-12 the PLAYER
+// RANKING (each player's ranks, score and title), 13-14 the NAME ENTRY. (From a run of the ending with the state
+// logged beside pictures of the window.)
+bool player_ranking_screen() { const uint32_t gs = rd<uint32_t>(0x002764A4); return gs == 11 || gs == 12; }
+bool name_entry_screen() { const uint32_t gs = rd<uint32_t>(0x002764A4); return gs == 13 || gs == 14; }
+// A person played as this player in the last three minutes -- the name entry, where the game is over (and the
+// rankings' banner has already ended it for person_playing), is still theirs to shoot at.
+bool played_lately(int p) {
+    const uint64_t at = g_played_ns[p & 1].load(std::memory_order_relaxed);
+    return at && SDL_GetTicksNS() - at < 180'000'000'000ull;
+}
 bool person_playing(int p) {
     static const bool test = std::getenv("HOTD3_TEST_PERSON") != nullptr;  // (testing: scripted input counts as a person)
     return (g_person[p & 1] || test) && player_in_game(p);
@@ -100,6 +111,7 @@ void track_people() {
             went_out[p] = 0;
         }
         const bool in = player_in_game(p);
+        if (person_playing(p)) g_played_ns[p].store(now, std::memory_order_relaxed);
         if (in && !was[p]) {
             const Uint64 st = io::input::last_start_ns(p);
             // Out of the game only for a moment (the game clears the lives while it sets up the next

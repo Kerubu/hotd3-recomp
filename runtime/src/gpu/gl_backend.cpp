@@ -195,6 +195,10 @@ std::atomic<u64> g_instructions_ns{0};          // when it came up (SDL ticks)
 // filling the game's own screen, so it was stretched across the width): when their banner was last drawn.
 std::atomic<u64> g_four3_epoch{~0ull};
 bool four3_screen() { const u64 at = g_four3_epoch.load(std::memory_order_relaxed); return at != ~0ull && g_epoch <= at + 2; }
+// The RANKINGS table (after a game, and in the attract loop after the demo): its banner's frame drawn lately. The
+// screen stays widescreen -- its backdrop is a 3D scene -- but nothing on it is a HUD piece.
+std::atomic<u64> g_rankings_epoch{~0ull};
+bool rankings_table() { const u64 at = g_rankings_epoch.load(std::memory_order_relaxed); return at != ~0ull && g_epoch <= at + 2; }
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 int g_cutscene_line = 0;  // F9 capture: the source line that last set it
@@ -1778,6 +1782,9 @@ bool hud_enabled(const DrawState& d) {
 bool hud_enabled_impl(const DrawState& d) {
     g_hud_reason = 0;
     if (four3_screen()) HUD_NO;  // (the whole screen stays at 4:3, its labels with it)
+    // (The RANKINGS table's rows stay put; the prompts along the bottom -- PRESS START BUTTON / FREE PLAY under each
+    // player's side, with separate coin chutes -- keep their places at the sides.)
+    if (rankings_table() && d.by0 < 380.0f) HUD_NO;
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
         static std::map<u64, int> seen;
@@ -2451,6 +2458,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         g_instructions_epoch = g_epoch;
     }
     if (g_draw_tex0_hash == 0xd3564b460c8e43b8ull) g_four3_epoch = g_epoch;  // NAME ENTRY / rankings banner
+    // The RANKINGS table's banner: its frame's left tiles, which have no words on them (game data, from a 2D trace:
+    // 256 wide at x 120-376, y 32-64 and 64-80). Its rows rise from the bottom, a line of small 2D pieces each, and
+    // right after the attract demo -- shells up a moment before -- a row's score and clear time passing the height
+    // where shot ratings show went out to the right edge as one, and kept the rule alive for the rows after it
+    // (Harry's screenshots: "the text showing the score numbers glitches to the widescreen area").
+    if ((g_draw_tex0_hash == 0x70386f2c60464dc2ull || g_draw_tex0_hash == 0x9fa58be0f88541d4ull) && d.flat2d && d.by1 <= 100.0f &&
+        d.bx1 - d.bx0 >= 200.0f)
+        g_rankings_epoch = g_epoch;
     // (And the name entry's background picture, its top left tile, which has no words on it: the banner is each
     // language's own word -- in German, NAMENSEINTRAG, the screen was stretched to 16:9 and the letters were off
     // the board behind them, issue #2 and Harry's F9 capture.)
@@ -4201,8 +4216,10 @@ bool instructions_shown(u64 start_ns) {
 }
 u64 board_id_draws() { return g_board_id_draws.load(std::memory_order_relaxed); }
 bool ranking_screen() {
-    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_four3_epoch.load(std::memory_order_relaxed);
-    return at != ~0ull && now <= at + 8;
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed);
+    for (const u64 at : {g_four3_epoch.load(std::memory_order_relaxed), g_rankings_epoch.load(std::memory_order_relaxed)})
+        if (at != ~0ull && now <= at + 8) return true;
+    return false;
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
