@@ -86,9 +86,6 @@ const std::vector<Option> kOptions = {
      "Back to launcher: the run ends at the chapter's results. Keep playing: the game carries on (on to the "
      "ending after the final chapter) until you quit.",
      {{"on", "Back to launcher"}, {"off", "Keep playing"}}, "off"},
-    {"debug_start_as", nullptr, "Debug", "Start as",
-     "Whose START button is pressed: Player 1, Player 2, or both.",
-     {{"1", "P1"}, {"2", "P2"}, {"3", "P1 & P2"}}, "1"},
     {"debug_native", nullptr, "Debug", "Use Native Graphics",
      "On: this run shows the game as the arcade did: 640x480, 4:3, no widescreen HUD, aim or cutscene changes, no "
      "anti-aliasing, no anisotropic filtering, no added crosshair, original contrast. Your saved graphics settings "
@@ -263,8 +260,8 @@ const std::vector<Option> kOptions = {
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
      "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
-    // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending,
-    // what happens when the chapter ends, who starts -- stay on the Debug page; without it they keep their values.
+    // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending and
+    // what happens when the chapter ends -- stay on the Debug page; without it they keep their values.
     {"debug_stage_select", nullptr, "Cheats", "Stage Selection",
      "On: PLAY starts the game straight at the chapter below, with free play and a common coin chute for this run "
      "only (your coin settings are not changed). The START buttons are pressed for you, and the game carries on "
@@ -280,6 +277,9 @@ const std::vector<Option> kOptions = {
      "Chapters 2 to 4 only. Plays the chapter's stage in reverse, as the game does depending on the route you "
      "took before it.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_start_as", nullptr, "Cheats", "Start as",
+     "Whose START button is pressed: Player 1, Player 2, or both.",
+     {{"1", "P1"}, {"2", "P2"}, {"3", "P1 & P2"}}, "1"},
     // Controls (the launcher's Controls page; see io/input.h for the formats).
     {"input_api", nullptr, "Controls", "Controller API",
      "Windows: which system API reads controllers (Auto lets SDL choose per device). Linux always uses evdev.",
@@ -372,14 +372,14 @@ bool shown(const Option& o) {
         static const std::string sys = io::baseboard::system_region();
         return r == "japan" || r == "auto" || (r == "system" && sys == "japan");
     }
-    if (!std::strcmp(o.key, "debug_stage")) return get("debug_stage_select") == "on";  // (Cheats page)
+    if (!std::strcmp(o.key, "debug_stage") || !std::strcmp(o.key, "debug_start_as")) return get("debug_stage_select") == "on";  // (Cheats page)
     if (!std::strcmp(o.key, "debug_reversed")) {
         const std::string st = get("debug_stage");
         return get("debug_stage_select") == "on" && (st == "2" || st == "3" || st == "4");
     }
     if (!std::strcmp(o.section, "Debug")) {
         if (!game::debug_mode()) return false;
-        if (!std::strcmp(o.key, "debug_start_as") || !std::strcmp(o.key, "debug_ending") || !std::strcmp(o.key, "debug_stage_return"))
+        if (!std::strcmp(o.key, "debug_ending") || !std::strcmp(o.key, "debug_stage_return"))
             return get("debug_stage_select") == "on";
     }
     return true;
