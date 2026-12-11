@@ -371,7 +371,13 @@ KEXPORT(KeSetBasePriorityThread) {
         // holder resumed at priority 15 waited until every thread above it blocked: CRI's thread at
         // 0xBE7B0 never ran again, and starting a game stuck on the black HOLD YOUR FIRE screen.)
         sched::det_check_preempt();
-    } else if (t == t_self && sched::preempted()) {
+    } else if (sched::preempted()) {
+        // (Also when another thread was raised above us and is ready: on the Xbox it runs at once. CRI's movie
+        // and sound shutdown (fn 0xBE740) raises its server thread (0xBE860) to 15 and spins, resuming it, until
+        // that thread has done a pass and dropped itself back to 7. Here the raise only took effect at the
+        // spinner's next back-edge: it could come after the server thread's pass, raising it again with nothing
+        // left to drop it back -- the server thread then spun at 15 for good and the game froze, a black or
+        // still screen as a movie ended (the attract loop's opening movie, the Chapter 1 cutscene).)
         sched::yield_preempted();
     }
     return u32(old);
