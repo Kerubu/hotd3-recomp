@@ -36,6 +36,7 @@
 
 namespace hotd3::gpu { extern std::atomic<bool> g_fast_hold; void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
 namespace hotd3::kernel::ke { void take_irq_latency(uint64_t& max_ns, uint32_t& isr); }
+namespace hotd3 { bool player_ranking_screen(); }  // hooks.cpp
 namespace hotd3::gpu::pgraph::glb {
 
 using namespace detail;
@@ -1785,6 +1786,9 @@ bool hud_enabled_impl(const DrawState& d) {
     // (The RANKINGS table's rows stay put; the prompts along the bottom -- PRESS START BUTTON / FREE PLAY under each
     // player's side, with separate coin chutes -- keep their places at the sides.)
     if (rankings_table() && d.by0 < 380.0f) HUD_NO;
+    // (The PLAYER RANKING too. Right after play -- Time Attack's time up leads straight to it -- the rules for the
+    // game's own HUD still applied, and some of its chapter rows moved out of their panel to the left.)
+    if (hotd3::player_ranking_screen() && d.by0 < 380.0f) HUD_NO;
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
         static std::map<u64, int> seen;

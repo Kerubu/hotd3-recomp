@@ -69,7 +69,10 @@ int env_int(const char* name) {
 }
 }  // namespace
 
-bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
+// (Time Attack takes no lives: when its time is up they stay set, through the screens after the game and into the
+// attract loop. Out of the game from then until the next new game -- game_mode_start.)
+namespace { std::atomic<bool> g_time_up{false}; }
+bool player_in_game(int p) { return !g_time_up.load(std::memory_order_relaxed) && rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
 
 // A person playing, not the attract demo (whose players have lives too): the player pressed their start
 // button since they were last out of the game (a game or a continue), within the last 2 minutes, and their
@@ -155,6 +158,13 @@ void cheats() {
     static const bool ammo = env_int("HOTD3_CHEAT_AMMO") != 0, lives = env_int("HOTD3_CHEAT_LIVES") != 0;
     // Show score: the flag the attract-screen code (one credit, then P1 P1 P2 P2 P1 P2 P1 triggers at
     // "PRESS START") sets; the score is drawn in the top corner during play.
+    // Time Attack ends with its game: the attract loop is the arcade's. (The game clears the mode itself only at
+    // the instructions; the logos, opening movie and title before them -- scenes 3-5 at 0x27A410 -- kept it, and
+    // the demo picker reads it.)
+    if (rd<uint32_t>(0x0027A3E0) == 1) {
+        const uint32_t scene = rd<uint32_t>(0x0027A410);
+        if (scene >= 3 && scene <= 5) wr<uint32_t>(0x0027A3E0, 0);
+    }
     static const bool score = env_int("HOTD3_CHEAT_SHOW_SCORE") != 0;
     if (score && rd<uint8_t>(kShowScore) != 1) wr<uint8_t>(kShowScore, 1);
     if (!ammo && !lives) return;
@@ -262,9 +272,59 @@ int debug_stage() {
     }();
     return s;
 }
+// Game mode (launcher: Game > Game mode, HOTD3_GAME_MODE). The home versions' Time Attack is in the arcade program,
+// unused: the mode at 0x27A3E0 (0 arcade, 1 Time Attack) is only ever cleared -- at start-up and each time the
+// attract loop begins (0x84FD2, 0xAEA2A) -- and with it at 1 the play state (fn 0x78960) counts the clock at
+// 0x276C40 down each frame of play and draws it (fn 0x77D70: the ring and digits of the "time" sprite set, which
+// the arcade's name entry also uses), a hit takes time instead of a life, and the items and rescues give BONUS
+// TIME (fn 0xA45D0 types 1 and 5; fn 0x92760 adds the frames). A new game (fn 0x792B0) sets the clock to 30 s
+// whatever the mode and reads the mode as it sets up (fn 0x77BC0, called from 0x7930B), so the mode is set as that
+// call begins. (Not at fn 0x792B0's own entry: the state table's jump goes into its body, past an entry hook.)
+// (Found from the "time" set's unused BONUS TIME / TIME'S UP! pictures and the rescue event's "dispBonusTime".)
+void game_mode_start(Cpu& c) {
+    static const bool time_attack = [] {
+        const char* e = std::getenv("HOTD3_GAME_MODE");
+        return e && !std::strcmp(e, "time_attack");
+    }();
+    if (rd<uint32_t>(c.esp) != 0x00079310u) return;
+    g_time_up.store(false, std::memory_order_relaxed);
+    if (!time_attack) return;
+    wr<uint32_t>(0x0027A3E0, 1);
+    std::fprintf(stderr, "[game] a new game begins in Time Attack mode (vblank %lu)\n", (unsigned long)g_vblanks.load());
+}
+// Time Attack's own end. The arcade game still has the home versions' "time is up" states (game states 5 and 6, fns
+// 0x78DA0 and 0x78DE0: the play stops, a picture is shown, and then the PLAYER RANKING follows), but nothing leads
+// to them any more: with the clock at zero the players are out, and the play state (fn 0x78960) goes to the arcade's
+// CONTINUE? countdown (state 3) -- whose pictures Time Attack does not load. fn 0x78810 is called by each of these
+// states every frame; by its return address:
+//   0x789F7, the play state, right after it chose state 3: state 5 instead.
+//   0x78DE5, state 6: how long its picture stays (0x2762F4, frames) is 1 in the arcade game; three seconds here.
+void time_attack_frame(Cpu& c) {
+    if (rd<uint32_t>(0x0027A3E0) != 1) return;
+    const uint32_t ret = rd<uint32_t>(c.esp);
+    if (ret == 0x000789F7u) {
+        if (rd<uint32_t>(0x002764A4) != 3) return;
+        wr<uint32_t>(0x002764A4, 5);
+        g_time_up.store(true, std::memory_order_relaxed);
+        std::fprintf(stderr, "[game] Time Attack: the time is up (vblank %lu)\n", (unsigned long)g_vblanks.load());
+    } else if (ret == 0x00078DE5u) {
+        if (rd<uint32_t>(0x002762F4) == 1) wr<uint32_t>(0x002762F4, 180);
+    }
+}
 std::atomic<int> g_dbg_started{0};          // games started at the chosen chapter
 std::atomic<int> g_dbg_in{0};               // players in the game (bits)
 std::atomic<bool> g_dbg_pressing{false}, g_dbg_pressing_seen{false}, g_dbg_return{false}, g_dbg_chapter_seen{false};
+// The chapters that were not played get a route for the map shown after the game (game over, or after the NAME
+// ENTRY): the path segments passed in each stage are listed at 0x2CB7B0 (16 bytes a stage, ended by 0xFF; a new
+// game empties them), and the map draws them stage by stage. With none listed for a stage it read its tables at
+// index -1 and never finished drawing: the map stayed until a start press. As the game's own start at a later
+// stage does (fn 0xA78C0, at 0xA7968): segment 0 alone for each stage before it.
+void debug_skipped_routes(int stages) {
+    for (int i = 0; i < stages; ++i) {
+        wr<uint8_t>(0x002CB7B0 + uint32_t(i) * 16, 0);
+        wr<uint8_t>(0x002CB7B1 + uint32_t(i) * 16, 0xFF);
+    }
+}
 void debug_stage_start(Cpu& c) {
     const int s = debug_stage();
     // A new game (game state 0, fn 0x792B0: chapter and stage 0) sets up its stage with fn 0x791E0 (return address
@@ -279,6 +339,7 @@ void debug_stage_start(Cpu& c) {
         wr<uint16_t>(0x0027A118, 5);
         wr<uint16_t>(0x002CB5AC, 5);
         for (int i = 0; i < 6; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+        debug_skipped_routes(6);
         wr<uint32_t>(0x002764A4, 8);  // (+1 when this returns: state 9)
         g_dbg_started.fetch_add(1);
         std::fprintf(stderr, "[debug] stage selection: new game sent straight to the ending\n");
@@ -287,6 +348,7 @@ void debug_stage_start(Cpu& c) {
     wr<uint16_t>(0x0027A118, uint16_t(s - 1));
     wr<uint16_t>(0x002CB5AC, uint16_t(s - 1));
     for (int i = 0; i < s; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+    debug_skipped_routes(s);
     // Chapters 2-4: the stage's direction. The route choice after a chapter (fn 0x68AA0, table 0x1E1A58: {stage,
     // first path segment} per choice, two sets of three) sets the next stage, its first segment (0x279EA0, made the
     // segment 0x277134 when the chapter before ends) and its flag 0x279E90[stage] (segment 0, or for stage 3 not 0).
@@ -1111,6 +1173,12 @@ void guest_hook(Cpu& c, uint32_t entry) {
             return;
         case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
             debug_stage_start(c);
+            return;
+        case 0x00077bc0:  // a new game's set-up (called as fn 0x792B0 begins): the Game mode setting
+            game_mode_start(c);
+            return;
+        case 0x00078810:  // each frame of the game's states: Time Attack's own end
+            time_attack_frame(c);
             return;
         case 0x00069080:  // the staff roll: wider in widescreen, and the recompilation team's entry
             staff_credits::roll_hook(c);

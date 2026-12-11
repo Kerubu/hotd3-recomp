@@ -15,6 +15,8 @@ replace 0x00119070  # inflate (dst, dst size, src, src size): the loader's decom
 replace 0x000bbcd7  # heap free (heap, flags, block): a pointer outside RAM is refused and logged, not a crash
 0x00086450  # (model trace) an event object asks for a model by index (HOTD3_MODEL_TRACE)
 0x00109ab0  # (model trace) copy a loaded model for an object (HOTD3_MODEL_TRACE)
+0x00077bc0  # a new game's set-up, called as it begins (from fn 0x792B0, return 0x79310): the Game mode setting (Time Attack, hooks.cpp game_mode_start)
+0x00078810  # called every frame by each state of a game: Time Attack's own end (hooks.cpp time_attack_frame)
 0x000791e0  # (debug stage selection) a stage is set up and loaded (from a new game: the starting chapter, HOTD3_DEBUG_STAGE)
 0x000aa500  # (debug stage selection) called as an ending starts, right after it is picked (0x276400): the Ending choice
 0x000f9cd0  # the system font's print (format, ...): the Board ID lines' custom text (hooks.cpp board_id_text)

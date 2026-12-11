@@ -207,6 +207,11 @@ const std::vector<Option> kOptions = {
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
      "saves stay as they are).",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"game_mode", "HOTD3_GAME_MODE", "Game", "Game mode",
+     "Arcade is the original game. Time Attack is the home versions' mode, found unused in the arcade game's own "
+     "files: a clock replaces the lives. It runs down as you play, each hit takes time off, and the game ends "
+     "when it reaches zero. Netplay always plays Arcade.",
+     {{"arcade", "Arcade"}, {"time_attack", "Time Attack"}}, "arcade"},
     {"pause_key_action", "HOTD3_PAUSE_KEY_ACTION", "Game", "Pause key (Esc)",
      "What the pause key does during play: open the pause menu, or quit the game straight away.",
      {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
