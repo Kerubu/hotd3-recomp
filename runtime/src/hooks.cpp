@@ -300,8 +300,27 @@ void game_mode_start(Cpu& c) {
 // states every frame; by its return address:
 //   0x789F7, the play state, right after it chose state 3: state 5 instead.
 //   0x78DE5, state 6: how long its picture stays (0x2762F4, frames) is 1 in the arcade game; three seconds here.
+// The PLAYER RANKING (game states 11-12, fn 0x98520 sets it up) in Time Attack is the home versions' one-player
+// screen: Player 1's panel on the left, the TIME LEFT / bonus panel and then Dr. Curien's analysis on the right,
+// where Player 2's panel goes -- with two players, Player 2's results were never shown (Harry). The time bonus is
+// added to every player in the set-up; from then on, with both players in the game (a player's state, 0x276708,
+// isn't 9), the screen runs as the Arcade one (mode 0: a panel for each player) and Time Attack is back for the
+// NAME ENTRY after it.
+std::atomic<bool> g_ta_two_results{false};
 void time_attack_frame(Cpu& c) {
+    const uint32_t gs = rd<uint32_t>(0x002764A4);
+    if (g_ta_two_results.load(std::memory_order_relaxed) && gs != 11 && gs != 12) {
+        g_ta_two_results.store(false, std::memory_order_relaxed);
+        wr<uint32_t>(0x0027A3E0, 1);
+    }
     if (rd<uint32_t>(0x0027A3E0) != 1) return;
+    if (gs == 12 && rd<uint32_t>(0x00276708) != 9 && rd<uint32_t>(0x00276708 + kPlayerStride) != 9) {
+        g_ta_two_results.store(true, std::memory_order_relaxed);
+        wr<uint32_t>(0x0027A3E0, 0);
+        std::fprintf(stderr, "[game] Time Attack: two players, so the PLAYER RANKING shows both (vblank %lu)\n",
+                     (unsigned long)g_vblanks.load());
+        return;
+    }
     const uint32_t ret = rd<uint32_t>(c.esp);
     if (ret == 0x000789F7u) {
         if (rd<uint32_t>(0x002764A4) != 3) return;
