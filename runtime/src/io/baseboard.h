@@ -5,6 +5,7 @@
 // Behind the JVS bridge sits a Sega 837-13551 JVS I/O board.
 // Protocol details follow MAME's chihiro driver (src/mame/sega/chihiro.cpp).
 #pragma once
+#include <string>
 
 namespace hotd3::io::baseboard {
 
@@ -16,5 +17,9 @@ bool reset_gun_adjustment();
 const char* system_region();
 // Netplay: the board as if work/bios had no EEPROM dumps, the same on both PCs.
 void forget_dumps();
+// Launcher, Game page: the Arcade or the Time Attack rankings back to the game's own first table (TFF 80000 ...),
+// in the save (work/hdd). Issue #22 asked for an editor; Harry: high scores have to be earned, so a reset only.
+// False with why: no save yet, or it couldn't be written.
+bool reset_rankings(bool time_attack, std::string& why);
 
 }  // namespace hotd3::io::baseboard

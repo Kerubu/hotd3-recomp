@@ -907,4 +907,34 @@ void forget_dumps() {
     std::fprintf(stderr, "[baseboard] netplay: base board EEPROM dumps not used (the same on both PCs)\n");
 }
 
+
+bool reset_rankings(bool time_attack, std::string& why) {
+    std::vector<uint8_t> v(kSramSize, 0);
+    size_t n = 0;
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        n = std::fread(v.data(), 1, v.size(), f);
+        std::fclose(f);
+    }
+    if (n != v.size() || std::memcmp(v.data() + 0x8400, "HOD3BKUP", 8)) {
+        why = "No rankings saved yet.";
+        return false;
+    }
+    const std::vector<uint8_t> d = default_rankings();
+    if (time_attack) {
+        std::memcpy(v.data() + kTimeAt, kTimeTag, 8);
+        std::copy(d.begin(), d.end(), v.begin() + kTimeAt + 8);
+    } else {
+        std::copy(d.begin(), d.end(), v.begin() + kRankAt);
+    }
+    save_file(kSramFile, v);
+    std::vector<uint8_t> back(kSramSize, 0);
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        back.resize(std::fread(back.data(), 1, back.size(), f));
+        std::fclose(f);
+    }
+    if (back != v) { why = "Couldn't save (is the game folder writable?)."; return false; }
+    std::fprintf(stderr, "[baseboard] %s rankings reset to the game's first table (launcher)\n", time_attack ? "Time Attack" : "Arcade");
+    return true;
+}
+
 }  // namespace hotd3::io::baseboard

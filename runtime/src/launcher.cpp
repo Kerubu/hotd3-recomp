@@ -1060,6 +1060,39 @@ void debug_page_extras(float label_w) {
     ImGui::PopTextWrapPos();
 }
 
+// Game page: reset either rankings table to the game's first one, after asking (issue #22; no editing: "high scores
+// have to be earnt" -- Harry).
+void game_page_extras() {
+    ImGui::Spacing();
+    ImGui::SeparatorText("Rankings");
+    static int which = -1;     // the table the open question is about (0 Arcade, 1 Time Attack)
+    static std::string msg;
+    for (int t = 0; t < 2; ++t) {
+        if (t) ImGui::SameLine();
+        if (ImGui::Button(t ? "Reset Time Attack Rankings" : "Reset Arcade Rankings")) {
+            which = t;
+            ImGui::OpenPopup("Reset rankings?");
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip("Clears every score from the %s RANKINGS and puts back the game's original table.", t ? "Time Attack" : "Arcade");
+    }
+    if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());
+    if (ImGui::BeginPopupModal("Reset rankings?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text("Clear every score from the %s rankings? This can't be undone.", which ? "Time Attack" : "Arcade");
+        ImGui::Spacing();
+        if (ImGui::Button("Yes", ImVec2(120, 0))) {
+            std::string why;
+            msg = io::baseboard::reset_rankings(which == 1, why)
+                      ? std::string(which ? "Time Attack" : "Arcade") + " rankings reset."
+                      : why;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
 void netplay_page(float label_w) {
     namespace np = netplay;
     const np::Status st = np::status();
@@ -1936,6 +1969,7 @@ bool run() {
             }
         }
         if (!std::strcmp(pages[size_t(page)], "Debug")) debug_page_extras(label_w);
+        if (!std::strcmp(pages[size_t(page)], "Game")) game_page_extras();
         }
         {
             const float content = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y, room = ImGui::GetWindowHeight();
