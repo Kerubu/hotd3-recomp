@@ -210,7 +210,7 @@ const std::vector<Option> kOptions = {
     {"game_mode", "HOTD3_GAME_MODE", "Game", "Game mode",
      "Arcade is the original game. Time Attack is the home versions' mode, found unused in the arcade game's own "
      "files: a clock replaces the lives. It runs down as you play, each hit takes time off, and the game ends "
-     "when it reaches zero. Netplay always plays Arcade.",
+     "when it reaches zero. In netplay the host picks the mode in the lobby.",
      {{"arcade", "Arcade"}, {"time_attack", "Time Attack"}}, "arcade"},
     {"pause_key_action", "HOTD3_PAUSE_KEY_ACTION", "Game", "Pause key (Esc)",
      "What the pause key does during play: open the pause menu, or quit the game straight away.",

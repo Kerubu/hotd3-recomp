@@ -1306,6 +1306,23 @@ void lobby_screen(float ui) {
     }
     ImGui::EndDisabled();
 
+    ImGui::SeparatorText(host_only ? "Game mode (set by the host)" : "Game mode");
+    ImGui::BeginDisabled(host_only);
+    {
+        static const char* const kModes[2] = {"Arcade", "Time Attack"};
+        int m = std::min<int>(l.game_mode, 1);
+        ImGui::SetNextItemWidth(220 * ui);
+        if (ImGui::Combo("##game_mode", &m, kModes, 2) && m != l.game_mode) {
+            np::Lobby w2 = l;
+            w2.game_mode = uint8_t(m);
+            np::change_settings(w2);
+        }
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%s", m ? "One clock for both players: it runs down as you play, and hits take time off."
+                                           : "The original game, with lives.");
+    }
+    ImGui::EndDisabled();
+
     ImGui::SeparatorText(host_only ? "Game assignments (set by the host)" : "Game assignments");
     ImGui::BeginDisabled(host_only);
     {
