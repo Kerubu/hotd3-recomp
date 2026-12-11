@@ -302,6 +302,73 @@ void apply_language() {
     said = true;
 }
 
+// ---- Time Attack's own rankings (the Game mode setting; hooks.cpp). The arcade game has one rankings table, and
+// Time Attack's scores -- the time left is added at a thousand points a second -- are several times an Arcade
+// game's (Harry cleared it: 1,086,236 at the top of a table whose best was 209,280. "we need a seperate save file
+// for the timed scores"). The game keeps its backup at 0x8400 of the SRAM: "HOD3BKUP", then two copies each of
+// the bookkeeping, the settings and the rankings, every copy ending in its own 16-bit check (fn 0x48510). The
+// rankings: 0xFE bytes at 0x84CC and again at 0x85CC -- ten entries of 24 bytes (three letters, A = 0; the rank,
+// 0 SS .. 6 E; the score; the clear time as text "MM", "SS", "CC").
+// A run in Time Attack: the game is shown Time Attack's table in their place; the Arcade table is held aside and
+// written back unchanged at every save. Time Attack's table is kept in the same file ("you saying we dont need
+// another save file? that would be awesome"), in the SRAM's unused end: "HOD3TIME" at 0x1F000, then the two copies
+// as the game writes them. The game never reads there, and a build from before this keeps it as it found it. All
+// the rest of the backup (settings, bookkeeping) stays one.
+constexpr size_t kRankAt = 0x84CC, kRankCopy = 0x100, kTimeAt = 0x1F000;
+constexpr char kTimeTag[] = "HOD3TIME";
+bool g_time_rankings = false;            // this run: Time Attack on its own table
+std::vector<uint8_t> g_arcade_rankings;  // the Arcade table as its file has it (both copies)
+uint16_t backup_check(const uint8_t* p, size_t n) {
+    uint32_t v = 0xDEBDEB00u;
+    auto turn = [&v] {
+        for (int i = 0; i < 8; ++i) {
+            if (v & 0x80000000u) v ^= 0x08108000u;
+            v <<= 1;
+        }
+    };
+    for (size_t i = 0; i < n; ++i) { v |= p[i]; turn(); }
+    turn();
+    return uint16_t(v >> 16);
+}
+bool rankings_valid(const uint8_t* copy) {
+    const uint16_t c = backup_check(copy, kRankCopy - 2);
+    return copy[kRankCopy - 2] == uint8_t(c) && copy[kRankCopy - 1] == uint8_t(c >> 8);
+}
+// The game's own first table (as it writes it to a blank SRAM), both copies.
+std::vector<uint8_t> default_rankings() {
+    struct Row { const char* name; uint8_t rank; uint32_t score; const char* minutes; };
+    static const Row kRows[10] = {{"TFF", 1, 80000, "25"}, {"JIN", 2, 75000, "26"}, {"SNB", 2, 70000, "27"}, {"HOR", 3, 65000, "28"},
+                                  {"OMO", 3, 60000, "29"}, {"KZW", 4, 55000, "30"}, {"TUJ", 4, 50000, "31"}, {"IJC", 5, 45000, "32"},
+                                  {"IWA", 5, 40000, "33"}, {"FUJ", 6, 35000, "34"}};
+    std::vector<uint8_t> v(2 * kRankCopy, 0);
+    for (int i = 0; i < 10; ++i) {
+        uint8_t* e = v.data() + i * 24;
+        for (int k = 0; k < 3; ++k) e[k] = uint8_t(kRows[i].name[k] - 'A');
+        e[4] = kRows[i].rank;
+        for (int k = 0; k < 4; ++k) e[8 + k] = uint8_t(kRows[i].score >> (8 * k));
+        std::memcpy(e + 12, kRows[i].minutes, 2);
+        std::memcpy(e + 15, "00", 2);
+        std::memcpy(e + 18, "00", 2);
+    }
+    const uint16_t c = backup_check(v.data(), kRankCopy - 2);
+    v[kRankCopy - 2] = uint8_t(c); v[kRankCopy - 1] = uint8_t(c >> 8);
+    std::copy(v.begin(), v.begin() + kRankCopy, v.begin() + kRankCopy);
+    return v;
+}
+void save_file(const std::string& path, const std::vector<uint8_t>& data);
+void save_sram() {
+    if (!g_time_rankings) { save_file(kSramFile, g_sram); return; }
+    // (g_sram keeps the file's Time Attack block in step too, for whatever reads it next.)
+    const uint8_t* t = g_sram.data() + kRankAt;
+    if (rankings_valid(t) || rankings_valid(t + kRankCopy)) {
+        std::memcpy(g_sram.data() + kTimeAt, kTimeTag, 8);
+        std::memcpy(g_sram.data() + kTimeAt + 8, t, 2 * kRankCopy);
+    }
+    std::vector<uint8_t> file = g_sram;
+    std::copy(g_arcade_rankings.begin(), g_arcade_rankings.end(), file.begin() + kRankAt);
+    save_file(kSramFile, file);
+}
+
 void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
@@ -310,6 +377,20 @@ void ensure_backup() {
     if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
         if (std::fread(g_sram.data(), 1, g_sram.size(), f)) {}
         std::fclose(f);
+    }
+    if (const char* gm = std::getenv("HOTD3_GAME_MODE"); gm && !std::strcmp(gm, "time_attack")) {
+        g_time_rankings = true;
+        // (A blank or damaged Arcade table: the game's first one, as it would write it itself.)
+        const bool blank = std::memcmp(g_sram.data() + 0x8400, "HOD3BKUP", 8) != 0;
+        g_arcade_rankings.assign(g_sram.begin() + kRankAt, g_sram.begin() + kRankAt + 2 * kRankCopy);
+        if (!rankings_valid(g_arcade_rankings.data()) && !rankings_valid(g_arcade_rankings.data() + kRankCopy))
+            g_arcade_rankings = default_rankings();
+        std::vector<uint8_t> t(g_sram.begin() + kTimeAt + 8, g_sram.begin() + kTimeAt + 8 + 2 * kRankCopy);
+        const bool have = !std::memcmp(g_sram.data() + kTimeAt, kTimeTag, 8) && (rankings_valid(t.data()) || rankings_valid(t.data() + kRankCopy));
+        if (!have) t = default_rankings();
+        // (A blank SRAM stays blank: the game sets its whole backup up itself, the rankings with it.)
+        if (!blank) std::copy(t.begin(), t.end(), g_sram.begin() + kRankAt);
+        std::fprintf(stderr, "[baseboard] Time Attack: its own rankings (%s)\n", have ? "from the save" : "a new table");
     }
     if (std::FILE* f = std::fopen(kEepromFile.c_str(), "rb")) {
         std::vector<uint8_t> v(g_region.size());
@@ -631,7 +712,7 @@ private:
         if (trace()) std::fprintf(stderr, "[an2131qc] write %zu bytes at %#zx (EP%d)\n", w.data.size(), w.addr, ep);
         if (ep == 3) {
             for (size_t i = 0; i < w.data.size() && w.addr + i < kSramSize; ++i) g_sram[w.addr + i] = w.data[i];
-            save_file(kSramFile, g_sram);
+            save_sram();
         } else {
             if (ep == 1) {
                 for (size_t i = 0; i < w.data.size() && w.addr + i < 0x2000; ++i) g_region[w.addr + i] = w.data[i];
