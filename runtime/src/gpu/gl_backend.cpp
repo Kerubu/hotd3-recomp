@@ -195,6 +195,21 @@ std::atomic<u64> g_instructions_ns{0};          // when it came up (SDL ticks)
 // Screens shown whole at 4:3 in widescreen (the name entry and rankings: their picture is drawn on 3D layers
 // filling the game's own screen, so it was stretched across the width): when their banner was last drawn.
 std::atomic<u64> g_four3_epoch{~0ull};
+// Time Attack's clock (the home versions' mode, hooks.cpp): the grey ring behind its green one and the coloured
+// wedge that shows the time left are sprites the game places in screen coordinates like the rest of the HUD, but
+// at depths of their own behind the HUD layer -- w = the HUD layer's + n x 55.998 (x the layer scale; seen: n 1-7
+// for the wedge's slices, 50 for the ring). Not on a known 2D layer, they were taken for 3D pieces the game's
+// widened projection had narrowed already: in widescreen they were drawn at full width, wider than the ring
+// and off to its right (Harry: "the ui for the time is stretched"; an F9 capture). Flat 2D while Time Attack is
+// played -- only then: a 3D sprite that faces the camera has one w too, and could land on one of these by chance.
+std::atomic<bool> g_time_attack{false};
+bool sprite_depth_layer_w(float w, float first) {
+    if (std::fabs(w - first) > 1e-4f * std::max(1.0f, first)) return false;
+    w = w / g_layer_scale - 560.541f;
+    if (w < 50.0f || w > 3400.0f) return false;
+    const float n = std::round(w / 55.998f);
+    return std::fabs(w - n * 55.998f) < 0.06f;
+}
 bool four3_screen() { const u64 at = g_four3_epoch.load(std::memory_order_relaxed); return at != ~0ull && g_epoch <= at + 2; }
 // The RANKINGS table (after a game, and in the attract loop after the demo): its banner's frame drawn lately. The
 // screen stays widescreen -- its backdrop is a 3D scene -- but nothing on it is a HUD piece.
@@ -3001,8 +3016,9 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
         d.bw1 = d.bz1 = -1e30f;
+        const bool clock_layers = g_time_attack.load(std::memory_order_relaxed);
         for (const Vertex& v : tris) {
-            flat = flat && screen_layer_w(v.w, tris.front().w);
+            flat = flat && (screen_layer_w(v.w, tris.front().w) || (clock_layers && sprite_depth_layer_w(v.w, tris.front().w)));
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
             y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
             d.bw0 = std::min(d.bw0, v.w); d.bw1 = std::max(d.bw1, v.w);
@@ -4186,6 +4202,7 @@ void note_scanout(u32 phys) {
 }  // namespace hotd3::gpu::pgraph::glb
 
 namespace hotd3::gpu::pgraph::glb {
+void set_time_attack(bool on) { g_time_attack.store(on, std::memory_order_relaxed); }
 bool shells_shown(int p) {
     // (Or its RELOAD prompt: the shells are gone while the shotgun is empty, and the crosshair went with them.)
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

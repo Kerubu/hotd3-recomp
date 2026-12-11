@@ -165,6 +165,7 @@ void cheats() {
         const uint32_t scene = rd<uint32_t>(0x0027A410);
         if (scene >= 3 && scene <= 5) wr<uint32_t>(0x0027A3E0, 0);
     }
+    gpu::pgraph::glb::set_time_attack(rd<uint32_t>(0x0027A3E0) == 1);  // (its clock's pieces: gl_backend.cpp)
     static const bool score = env_int("HOTD3_CHEAT_SHOW_SCORE") != 0;
     if (score && rd<uint8_t>(kShowScore) != 1) wr<uint8_t>(kShowScore, 1);
     if (!ammo && !lives) return;
