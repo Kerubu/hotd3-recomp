@@ -680,13 +680,13 @@ Uint64 g_last_tick = 0;
 Uint64 g_feedback_ns = 0;     // the last update()'s controller feedback (rumble, DualSense triggers): its time
 Uint64 g_loop_gap_max_ns = 0;  // longest time between update() calls since the last report
 
-bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
+bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_motion" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
 // The system mouse drives the players aiming with it; when none does, it also moves (and its
 // buttons fire for) the first player aiming with a gamepad, so mouse and stick both work.
 bool takes_system_mouse(int i) {
     if (g_p[i].aim == "mouse") return true;
     // (Not a stick that aims absolutely: it sets the place every update, so the mouse couldn't move it.)
-    const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; };
+    const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_motion"; };
     if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !rel(g_p[i])) return false;
     // (Not while the other player aims with a separate mouse or gun: on Windows it moves the system cursor too, so
     // its aim and clicks went to this player as well -- issue #7.)
@@ -1192,7 +1192,7 @@ void update() {
                 p.x = std::clamp(320.0f + std::clamp(sx, -1.0f, 1.0f) * (320.0f + ext), -ext, 640.0f + ext);
                 p.y = std::clamp(240.0f + std::clamp(sy, -1.0f, 1.0f) * 240.0f, 0.0f, 480.0f);
             }
-        } else if (p.aim == "pad" || p.aim == "pad_left") {
+        } else if (p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_motion") {  // (pad_motion: the gyroscope, and the right stick)
             if (SDL_Gamepad* g = player_pad(p)) {
                 const bool left = p.aim == "pad_left";
                 auto axis = [&](SDL_GamepadAxis a) {
@@ -1211,8 +1211,9 @@ void update() {
                 // crosshair too, as far as the gamepad turns -- turning left or right moves it sideways, tilting up or
                 // down moves it up or down. 100%: the screen's width for about 40 degrees. (SDL: radians a second,
                 // x the pitch, positive tilting up; y the yaw, positive turning left.)
-                static const bool gyro_on = settings::get("pad_gyro") == "on";
-                if (gyro_on) {
+                // (For a player whose Aim is "Gamepad (motion)", or for every stick-aiming player with the setting on.)
+                static const bool gyro_all = settings::get("pad_gyro") == "on";
+                if (gyro_all || p.aim == "pad_motion") {
                     static const auto pct = [](const char* k) {
                         const float v = float(std::atof(settings::get(k).c_str()));
                         return v > 0.05f ? v : 1.0f;
@@ -1416,7 +1417,7 @@ bool crosshair(int p, float& x, float& y) {
 
 std::vector<Device> aim_devices() {
     std::vector<Device> d = {{"mouse", "System mouse"}, {"pad", "Gamepad (right stick)"},
-                             {"pad_left", "Gamepad (left stick)"}, {"pad_abs", "Gamepad (right stick, absolute)"},
+                             {"pad_left", "Gamepad (left stick)"}, {"pad_motion", "Gamepad (motion)"}, {"pad_abs", "Gamepad (right stick, absolute)"},
                              {"pad_left_abs", "Gamepad (left stick, absolute)"}, {"none", "None"}};
     for (const std::string& n : raw_device_names()) d.push_back({"raw:" + n, n + " (raw)"});
 #ifdef __linux__
