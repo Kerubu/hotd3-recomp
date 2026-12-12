@@ -55,7 +55,7 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 8;
+constexpr uint8_t kProto = 9;  // (9: the lobby's Game mode)
 // (Read once: the network thread must not call getenv while the main thread sets variables -- setenv
 // can move the environment under it: a crash seen in testing.)
 bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") != nullptr; return on; }
@@ -94,7 +94,7 @@ bool same_settings(const Lobby& a, const Lobby& b) {
            a.delay_frames == b.delay_frames && a.cheats == b.cheats && a.quality == b.quality &&
            a.synced_pause == b.synced_pause && a.difficulty == b.difficulty && a.initial_life == b.initial_life &&
            a.max_life == b.max_life && a.violence == b.violence && a.blood == b.blood &&
-           a.advertise == b.advertise;
+           a.advertise == b.advertise && a.game_mode == b.game_mode;
 }
 void copy_settings(Lobby& to, const Lobby& from) {
     to.host_slot = from.host_slot; to.buffer = from.buffer; to.delay_auto = from.delay_auto;
@@ -102,6 +102,7 @@ void copy_settings(Lobby& to, const Lobby& from) {
     to.synced_pause = from.synced_pause;
     to.difficulty = from.difficulty; to.initial_life = from.initial_life; to.max_life = from.max_life;
     to.violence = from.violence; to.blood = from.blood; to.advertise = from.advertise;
+    to.game_mode = from.game_mode;
 }
 
 struct Buf {
@@ -139,7 +140,7 @@ void put_lobby(Buf& b, const Lobby& l) {
     b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
     b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute); b.u8(l.synced_pause);
     b.u8(l.difficulty); b.u8(l.initial_life); b.u8(l.max_life); b.u8(l.violence); b.u8(l.blood); b.u8(l.advertise);
-    b.u8(l.language);
+    b.u8(l.language); b.u8(l.game_mode);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
@@ -157,6 +158,7 @@ Lobby get_lobby(Reader& r) {
     l.blood = std::min<uint8_t>(r.u8(), 7);
     l.advertise = std::min<uint8_t>(r.u8(), 1);
     l.language = std::min<uint8_t>(r.u8(), 5);
+    l.game_mode = std::min<uint8_t>(r.u8(), 1);
     return l;
 }
 
@@ -735,23 +737,25 @@ static void load_game_assignments(Lobby& l) {
     l.violence = uint8_t(std::min(v[3], 2u));
     l.blood = uint8_t(std::min(v[4], 1u));  // (the game has red and green only)
     l.advertise = uint8_t(std::min(v[5], 1u));
-    // The host's other lobby settings from last time: side, input buffer, delay, cheats, synced pause.
-    unsigned o[6] = {0, 0, 1, 2, 0, 1};
+    // The host's other lobby settings from last time: side, input buffer, delay, cheats, synced pause, game mode.
+    unsigned o[7] = {0, 0, 1, 2, 0, 1, 0};
     const std::string t = settings::get("netplay_lobby");
-    if (!t.empty()) std::sscanf(t.c_str(), "%u,%u,%u,%u,%u,%u", &o[0], &o[1], &o[2], &o[3], &o[4], &o[5]);
+    if (!t.empty()) std::sscanf(t.c_str(), "%u,%u,%u,%u,%u,%u,%u", &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6]);
     l.host_slot = uint8_t(std::min(o[0], 1u));
     l.buffer = o[1] ? Buffer::HostInputAuthority : Buffer::FairInputDelay;
     l.delay_auto = uint8_t(std::min(o[2], 1u));
     l.delay_frames = uint8_t(std::min(o[3], 10u));
     l.cheats = uint8_t(o[4] & 0x0F);
     l.synced_pause = uint8_t(std::min(o[5], 1u));
+    l.game_mode = uint8_t(std::min(o[6], 1u));
 }
 
 static void save_game_assignments(const Lobby& l) {
     char s[48];
     std::snprintf(s, sizeof s, "%u,%u,%u,%u,%u,%u", l.difficulty, l.initial_life, l.max_life, l.violence, l.blood, l.advertise);
     char t[48];
-    std::snprintf(t, sizeof t, "%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats, l.synced_pause);
+    std::snprintf(t, sizeof t, "%u,%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats,
+                  l.synced_pause, l.game_mode);
     if (settings::get("netplay_game_assign") == s && settings::get("netplay_lobby") == t) return;
     settings::set("netplay_game_assign", s);
     settings::set("netplay_lobby", t);
@@ -1323,6 +1327,7 @@ void force_game_settings() {
     platform::set_env("HOTD3_WIDESCREEN", ws[l.widescreen & 3]);
     platform::set_env("HOTD3_WIDE_AIM", l.wide_aim ? "1" : "0");
     platform::set_env("HOTD3_UNCENSORED", "1");
+    platform::set_env("HOTD3_GAME_MODE", l.game_mode == 1 ? "time_attack" : "arcade");  // (the lobby's, the host's to set)
     platform::set_env("HOTD3_RECOMP_CREDITS", "1");
     platform::unset_env("HOTD3_BOARD_ID_LINE1");  // (custom Board ID text: written in RAM, so the board's own for both)
     platform::unset_env("HOTD3_BOARD_ID_LINE2");  // (the staff roll's list in RAM: the same for both players)  // (cutscene timing differs: the same for both players)
@@ -1584,7 +1589,7 @@ void clear_game_env() {
     settings::forget_applied_env();
     for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
                           "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO",
-                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_RATING_SCREEN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_GAME_MODE", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_RATING_SCREEN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
         platform::unset_env(e);
 }
 

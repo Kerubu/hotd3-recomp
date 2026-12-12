@@ -1,3 +1,4 @@
+#include "log.h"
 #include "io/input.h"
 
 #include <algorithm>
@@ -674,6 +675,7 @@ std::vector<SDL_Scancode> g_keys_down;  // by place on the keyboard (AZERTY etc.
 std::vector<Input> g_test_bind, g_service_bind, g_service2_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
 std::vector<Input> g_pause_bind;                 // the pause menu (keys; any gamepad)
 Uint64 g_last_tick = 0;
+Uint64 g_feedback_ns = 0;     // the last update()'s controller feedback (rumble, DualSense triggers): its time
 Uint64 g_loop_gap_max_ns = 0;  // longest time between update() calls since the last report
 
 bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
@@ -1073,12 +1075,13 @@ void handle_event(const SDL_Event& e) {
                 break;  // already open (connected before startup)
             if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) {
                 g_pads.push_back(g);
-                std::fprintf(stderr, "[input] gamepad connected: %s (slot %zu)\n", SDL_GetGamepadName(g), g_pads.size());
+                std::fprintf(stderr, "[input] %.1f s: gamepad connected: %s (slot %zu)\n", log::uptime(), SDL_GetGamepadName(g), g_pads.size());
             }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             for (size_t i = 0; i < g_pads.size(); ++i)
                 if (SDL_GetGamepadID(g_pads[i]) == e.gdevice.which) {
+                    std::fprintf(stderr, "[input] %.1f s: gamepad disconnected: %s (slot %zu)\n", log::uptime(), SDL_GetGamepadName(g_pads[i]), i + 1);
                     SDL_CloseGamepad(g_pads[i]);
                     g_pads.erase(g_pads.begin() + long(i));
                     break;
@@ -1122,6 +1125,8 @@ void delay_local(Uint64 now, float& x, float& y, bool st[6], int pr[6]) {
     for (int a = 0; a < 6; ++a) st[a] = out_st[a];
 }
 
+Uint64 last_feedback_ns() { return g_feedback_ns; }
+
 void update() {
     if (io::scripted()) return;  // scripted test input drives the cabinet
     const Uint64 now = SDL_GetTicksNS();
@@ -1139,7 +1144,10 @@ void update() {
         }
 #endif
     // Controller feedback (asked for from the game's thread, done here on the window's).
+    const Uint64 fb_t0 = SDL_GetTicksNS();
+    struct FbTime { Uint64 t0; ~FbTime() { g_feedback_ns = SDL_GetTicksNS() - t0; } };
     {
+    FbTime fb_time{fb_t0};
         static const bool rumble = settings::get("pad_rumble") != "off";
         static Uint64 hit_until[2] = {};
         const Uint64 ms = SDL_GetTicks();

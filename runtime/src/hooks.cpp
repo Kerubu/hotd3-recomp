@@ -21,7 +21,10 @@
 #include <algorithm>
 #include <chrono>
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
+#include <deque>
+#include <mutex>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -66,16 +69,30 @@ int env_int(const char* name) {
 }
 }  // namespace
 
-bool player_in_game(int p) { return rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
+// (Time Attack takes no lives: when its time is up they stay set, through the screens after the game and into the
+// attract loop. Out of the game from then until the next new game -- game_mode_start.)
+namespace { std::atomic<bool> g_time_up{false}; }
+bool player_in_game(int p) { return !g_time_up.load(std::memory_order_relaxed) && rd<uint8_t>(kLives + uint32_t(p & 1) * kPlayerStride) > 0; }
 
 // A person playing, not the attract demo (whose players have lives too): the player pressed their start
 // button since they were last out of the game (a game or a continue), within the last 2 minutes, and their
 // lives haven't run out since. (It used to need the lives within 15 s of start: a player who took longer
 // over the mode and difficulty menus lost their crosshair for the whole game.)
-namespace { std::atomic<bool> g_person[2]{false, false}; std::atomic<uint64_t> g_went_out_ns[2]{0, 0}; }
+namespace { std::atomic<bool> g_person[2]{false, false}; std::atomic<uint64_t> g_went_out_ns[2]{0, 0}, g_played_ns[2]{0, 0}; }
 // When the player last ran out of lives (SDL ticks, ns; 0 never): a start press older than that began the game
 // that has ended -- the CONTINUE? and game over screens, where nothing is shot at.
 uint64_t went_out_ns(int p) { return g_went_out_ns[p & 1].load(std::memory_order_relaxed); }
+// The screens after a game, by the game's state (0x2764A4; its handlers' table is at 0x18C7C0): 11-12 the PLAYER
+// RANKING (each player's ranks, score and title), 13-14 the NAME ENTRY. (From a run of the ending with the state
+// logged beside pictures of the window.)
+bool player_ranking_screen() { const uint32_t gs = rd<uint32_t>(0x002764A4); return gs == 11 || gs == 12; }
+bool name_entry_screen() { const uint32_t gs = rd<uint32_t>(0x002764A4); return gs == 13 || gs == 14; }
+// A person played as this player in the last three minutes -- the name entry, where the game is over (and the
+// rankings' banner has already ended it for person_playing), is still theirs to shoot at.
+bool played_lately(int p) {
+    const uint64_t at = g_played_ns[p & 1].load(std::memory_order_relaxed);
+    return at && SDL_GetTicksNS() - at < 180'000'000'000ull;
+}
 bool person_playing(int p) {
     static const bool test = std::getenv("HOTD3_TEST_PERSON") != nullptr;  // (testing: scripted input counts as a person)
     return (g_person[p & 1] || test) && player_in_game(p);
@@ -97,6 +114,7 @@ void track_people() {
             went_out[p] = 0;
         }
         const bool in = player_in_game(p);
+        if (person_playing(p)) g_played_ns[p].store(now, std::memory_order_relaxed);
         if (in && !was[p]) {
             const Uint64 st = io::input::last_start_ns(p);
             // Out of the game only for a moment (the game clears the lives while it sets up the next
@@ -140,6 +158,14 @@ void cheats() {
     static const bool ammo = env_int("HOTD3_CHEAT_AMMO") != 0, lives = env_int("HOTD3_CHEAT_LIVES") != 0;
     // Show score: the flag the attract-screen code (one credit, then P1 P1 P2 P2 P1 P2 P1 triggers at
     // "PRESS START") sets; the score is drawn in the top corner during play.
+    // Time Attack ends with its game: the attract loop is the arcade's. (The game clears the mode itself only at
+    // the instructions; the logos, opening movie and title before them -- scenes 3-5 at 0x27A410 -- kept it, and
+    // the demo picker reads it.)
+    if (rd<uint32_t>(0x0027A3E0) == 1) {
+        const uint32_t scene = rd<uint32_t>(0x0027A410);
+        if (scene >= 3 && scene <= 5) wr<uint32_t>(0x0027A3E0, 0);
+    }
+    gpu::pgraph::glb::set_time_attack(rd<uint32_t>(0x0027A3E0) == 1);  // (its clock's pieces: gl_backend.cpp)
     static const bool score = env_int("HOTD3_CHEAT_SHOW_SCORE") != 0;
     if (score && rd<uint8_t>(kShowScore) != 1) wr<uint8_t>(kShowScore, 1);
     if (!ammo && !lives) return;
@@ -168,7 +194,14 @@ struct OutPlayer {
     bool recoil_again = false;
 };
 OutPlayer g_out[2];
-constexpr int kRecoilVblanks = 3, kDamageVblanks = 15;
+// Pulse lengths in vblanks (60 a second): settings "Recoil output length" / "Damage output length" (issue #18),
+// 50 ms and 250 ms by default.
+int pulse_vblanks(const char* env, int def_ms) {
+    const char* e = std::getenv(env);
+    const int ms = e && *e ? std::atoi(e) : def_ms;
+    return std::clamp((std::clamp(ms, 1, 5000) * 60 + 500) / 1000, 1, 300);
+}
+const int kRecoilVblanks = pulse_vblanks("HOTD3_OUTPUTS_RECOIL_MS", 50), kDamageVblanks = pulse_vblanks("HOTD3_OUTPUTS_DAMAGE_MS", 250);
 
 void game_outputs() {
     namespace o = io::outputs;
@@ -240,9 +273,78 @@ int debug_stage() {
     }();
     return s;
 }
+// Game mode (launcher: Game > Game mode, HOTD3_GAME_MODE). The home versions' Time Attack is in the arcade program,
+// unused: the mode at 0x27A3E0 (0 arcade, 1 Time Attack) is only ever cleared -- at start-up and each time the
+// attract loop begins (0x84FD2, 0xAEA2A) -- and with it at 1 the play state (fn 0x78960) counts the clock at
+// 0x276C40 down each frame of play and draws it (fn 0x77D70: the ring and digits of the "time" sprite set, which
+// the arcade's name entry also uses), a hit takes time instead of a life, and the items and rescues give BONUS
+// TIME (fn 0xA45D0 types 1 and 5; fn 0x92760 adds the frames). A new game (fn 0x792B0) sets the clock to 30 s
+// whatever the mode and reads the mode as it sets up (fn 0x77BC0, called from 0x7930B), so the mode is set as that
+// call begins. (Not at fn 0x792B0's own entry: the state table's jump goes into its body, past an entry hook.)
+// (Found from the "time" set's unused BONUS TIME / TIME'S UP! pictures and the rescue event's "dispBonusTime".)
+void game_mode_start(Cpu& c) {
+    static const bool time_attack = [] {
+        const char* e = std::getenv("HOTD3_GAME_MODE");
+        return e && !std::strcmp(e, "time_attack");
+    }();
+    if (rd<uint32_t>(c.esp) != 0x00079310u) return;
+    g_time_up.store(false, std::memory_order_relaxed);
+    if (!time_attack) return;
+    wr<uint32_t>(0x0027A3E0, 1);
+    std::fprintf(stderr, "[game] a new game begins in Time Attack mode (vblank %lu)\n", (unsigned long)g_vblanks.load());
+}
+// Time Attack's own end. The arcade game still has the home versions' "time is up" states (game states 5 and 6, fns
+// 0x78DA0 and 0x78DE0: the play stops, a picture is shown, and then the PLAYER RANKING follows), but nothing leads
+// to them any more: with the clock at zero the players are out, and the play state (fn 0x78960) goes to the arcade's
+// CONTINUE? countdown (state 3) -- whose pictures Time Attack does not load. fn 0x78810 is called by each of these
+// states every frame; by its return address:
+//   0x789F7, the play state, right after it chose state 3: state 5 instead.
+//   0x78DE5, state 6: how long its picture stays (0x2762F4, frames) is 1 in the arcade game; three seconds here.
+// The PLAYER RANKING (game states 11-12, fn 0x98520 sets it up) in Time Attack is the home versions' one-player
+// screen: Player 1's panel on the left, the TIME LEFT / bonus panel and then Dr. Curien's analysis on the right,
+// where Player 2's panel goes -- with two players, Player 2's results were never shown (Harry). The time bonus is
+// added to every player in the set-up; from then on, with both players in the game (a player's state, 0x276708,
+// isn't 9), the screen runs as the Arcade one (mode 0: a panel for each player) and Time Attack is back for the
+// NAME ENTRY after it.
+std::atomic<bool> g_ta_two_results{false};
+void time_attack_frame(Cpu& c) {
+    const uint32_t gs = rd<uint32_t>(0x002764A4);
+    if (g_ta_two_results.load(std::memory_order_relaxed) && gs != 11 && gs != 12) {
+        g_ta_two_results.store(false, std::memory_order_relaxed);
+        wr<uint32_t>(0x0027A3E0, 1);
+    }
+    if (rd<uint32_t>(0x0027A3E0) != 1) return;
+    if (gs == 12 && rd<uint32_t>(0x00276708) != 9 && rd<uint32_t>(0x00276708 + kPlayerStride) != 9) {
+        g_ta_two_results.store(true, std::memory_order_relaxed);
+        wr<uint32_t>(0x0027A3E0, 0);
+        std::fprintf(stderr, "[game] Time Attack: two players, so the PLAYER RANKING shows both (vblank %lu)\n",
+                     (unsigned long)g_vblanks.load());
+        return;
+    }
+    const uint32_t ret = rd<uint32_t>(c.esp);
+    if (ret == 0x000789F7u) {
+        if (rd<uint32_t>(0x002764A4) != 3) return;
+        wr<uint32_t>(0x002764A4, 5);
+        g_time_up.store(true, std::memory_order_relaxed);
+        std::fprintf(stderr, "[game] Time Attack: the time is up (vblank %lu)\n", (unsigned long)g_vblanks.load());
+    } else if (ret == 0x00078DE5u) {
+        if (rd<uint32_t>(0x002762F4) == 1) wr<uint32_t>(0x002762F4, 180);
+    }
+}
 std::atomic<int> g_dbg_started{0};          // games started at the chosen chapter
 std::atomic<int> g_dbg_in{0};               // players in the game (bits)
 std::atomic<bool> g_dbg_pressing{false}, g_dbg_pressing_seen{false}, g_dbg_return{false}, g_dbg_chapter_seen{false};
+// The chapters that were not played get a route for the map shown after the game (game over, or after the NAME
+// ENTRY): the path segments passed in each stage are listed at 0x2CB7B0 (16 bytes a stage, ended by 0xFF; a new
+// game empties them), and the map draws them stage by stage. With none listed for a stage it read its tables at
+// index -1 and never finished drawing: the map stayed until a start press. As the game's own start at a later
+// stage does (fn 0xA78C0, at 0xA7968): segment 0 alone for each stage before it.
+void debug_skipped_routes(int stages) {
+    for (int i = 0; i < stages; ++i) {
+        wr<uint8_t>(0x002CB7B0 + uint32_t(i) * 16, 0);
+        wr<uint8_t>(0x002CB7B1 + uint32_t(i) * 16, 0xFF);
+    }
+}
 void debug_stage_start(Cpu& c) {
     const int s = debug_stage();
     // A new game (game state 0, fn 0x792B0: chapter and stage 0) sets up its stage with fn 0x791E0 (return address
@@ -257,6 +359,7 @@ void debug_stage_start(Cpu& c) {
         wr<uint16_t>(0x0027A118, 5);
         wr<uint16_t>(0x002CB5AC, 5);
         for (int i = 0; i < 6; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+        debug_skipped_routes(6);
         wr<uint32_t>(0x002764A4, 8);  // (+1 when this returns: state 9)
         g_dbg_started.fetch_add(1);
         std::fprintf(stderr, "[debug] stage selection: new game sent straight to the ending\n");
@@ -265,6 +368,7 @@ void debug_stage_start(Cpu& c) {
     wr<uint16_t>(0x0027A118, uint16_t(s - 1));
     wr<uint16_t>(0x002CB5AC, uint16_t(s - 1));
     for (int i = 0; i < s; ++i) wr<uint8_t>(0x00276B58 + uint32_t(i), uint8_t(i));
+    debug_skipped_routes(s);
     // Chapters 2-4: the stage's direction. The route choice after a chapter (fn 0x68AA0, table 0x1E1A58: {stage,
     // first path segment} per choice, two sets of three) sets the next stage, its first segment (0x279EA0, made the
     // segment 0x277134 when the chapter before ends) and its flag 0x279E90[stage] (segment 0, or for stage 3 not 0).
@@ -373,6 +477,7 @@ void debug_ending(Cpu& c) {
 }
 }  // namespace
 
+static void model_lists_periodic(unsigned long vb);
 void per_vblank() {
     const unsigned long vb = g_vblanks.fetch_add(1, std::memory_order_relaxed) + 1;
     track_people();
@@ -380,6 +485,7 @@ void per_vblank() {
     cheats();
     remember_outputs();
     debug_stage_tick(vb);
+    model_lists_periodic(vb);
     staff_credits::per_vblank();
     if (static const bool ta = std::getenv("HOTD3_TRACE_AMMO") != nullptr; ta) {
         static int last[2] = {-1, -1};
@@ -561,8 +667,53 @@ static bool in_ram(uint32_t a, uint32_t n) {
 // The heap free (heap, flags, block): a block (or heap) pointer outside RAM is refused, as the
 // real heap would fail it, instead of the read of its header taking the game down. Seen once on
 // the way into Chapter 4 (block a9680000); logged with the guest return addresses for a trace.
+// Chapter 4 crash hunt: the chapter's model table (32-byte slots from 0x27AAD0: +0x18 entry count,
+// +0x1C entries of 0x18 bytes, models at +4 and +8) still held a model whose memory had been reused,
+// found when Chapter 3 unloaded. A heap free of a block that a table entry still points into is
+// logged with who freed it (the free itself goes ahead, as the game asked).
+static std::atomic<int> g_list_busy[78];  // (a list inside its own unload or resize: its frees are expected)
+static void check_live_model_free(Cpu& c, uint32_t block) {
+    if (!in_ram(block - 0x10, 0x10)) return;
+    const uint32_t size = (rd<uint8_t>(block - 0x10 + 5) & 0x08) ? 0x00100000u : uint32_t(rd<uint16_t>(block - 0x10)) * 8u;
+    // (the chapter unload's own frees, 0xB0170: from 0xB01CE/0xB01E7 and the entry list at 0xB0241)
+    for (uint32_t sp = c.esp; sp < c.esp + 0x100 && in_ram(sp, 4); sp += 4) {
+        const uint32_t v = rd<uint32_t>(sp);
+        if (v == 0x000b01d3 || v == 0x000b01ec || v == 0x000b0246 ||  // (and the loader's tidy, 0xAF7A0)
+            v == 0x000af8dd || v == 0x000af8f6 || v == 0x000af956 || v == 0x000af8b8 || v == 0x000afa1f)
+            return;
+    }
+    static std::atomic<int> logged{0};
+    for (uint32_t idx = 0; idx < 78; ++idx) {
+        const uint32_t slot = 0x27AAD0u + idx * 32;
+        const uint32_t cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
+        if (!arr || cnt == 0 || cnt > 4096 || !in_ram(arr, cnt * 0x18) || g_list_busy[idx].load(std::memory_order_relaxed)) continue;
+        const bool arr_freed = arr >= block && arr < block + size;
+        for (uint32_t i = 0; i < cnt; ++i)
+            for (const uint32_t off : {4u, 8u}) {
+                const uint32_t m = rd<uint32_t>(arr + i * 0x18 + off);
+                if (!(arr_freed || (m && m >= block && m < block + size))) continue;
+                if (logged.fetch_add(1, std::memory_order_relaxed) >= 24) return;
+                std::string chain;
+                int n = 0;
+                for (uint32_t sp = c.esp; sp < c.esp + 0x800 && n < 14 && in_ram(sp, 4); sp += 4) {
+                    const uint32_t v = rd<uint32_t>(sp);
+                    if (v < 0x00011000 || v >= 0x00170000) continue;
+                    char b[16];
+                    std::snprintf(b, sizeof b, " %08x", v);
+                    chain += b;
+                    ++n;
+                }
+                std::fprintf(stderr, "[heap] %.1f s: free of block %08x (%u bytes) while model slot %u entry %u+%u still uses it (%08x%s); thread %08x; stack:%s\n",
+                             log::uptime(), block, size, idx, i, off, m, arr_freed ? ", the entry list itself" : "",
+                             kernel::ps::current_kthread(), chain.c_str());
+                if (arr_freed) return;
+            }
+    }
+}
+
 static bool guarded_heap_free(Cpu& c) {
     const uint32_t heap = rd<uint32_t>(c.esp + 4), block = rd<uint32_t>(c.esp + 12);
+    if (block) check_live_model_free(c, block);
     if (block == 0 || (in_ram(block - 0x10, 0x10) && in_ram(heap, 0x600))) return false;
     static std::atomic<int> logged{0};
     if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
@@ -583,8 +734,272 @@ static bool guarded_heap_free(Cpu& c) {
     return true;
 }
 
+// The Chapter 4 crash (twice on the way out of Chapter 3, after its boss's ending scene was skipped): when the
+// chapter's model lists were unloaded (0xB0610 -> 0xB0170, with the loader idle), an entry of a list pointed
+// at memory that no longer held a model (once a child node with a mesh pointer of 0x09000000, once a node
+// full of random data), and the texture release pass (0x10B000) followed it. 
+// The cause, from the record below (the third log): the loader thread shrank an enemy type's list from 2
+// entries to 1 (0xAF7A0) while the main thread, which outranks it and cuts in whenever it wakes, was removing
+// enemies. The shrink copies the entries in use to a new list, then frees the models of the ones not in use;
+// an enemy that gave its entry back between those two steps had it both kept (in the new list, still marked
+// as its own) and freed. A second later the kept model's memory held something else. On the console the
+// loader gets to such a job long after the scene change that asks for it; here loads are instant, so it lands
+// in the very frames the enemies are removed (sooner still after a skipped scene).
+// The fix: the loader's resize and unload of a list run at the top priority, so the main thread can't cut in
+// (set_current_priority in model_list_call). Kept as well:
+//  - every model of a list is checked before the list is unloaded, and a broken one is left out (logged,
+//    its entry cleared: a small leak instead of a crash, a hang, or frees of junk pointers);
+//  - the lists are also checked twice a second while the loader is idle, so the log says when one broke;
+//  - the last few hundred things done to the lists (jobs posted, list resizes, unloads, frees of a block a
+//    list still uses) are kept and written out with the first findings.
+// The lists: 78 slots of 32 bytes from 0x27AAD0 (+0 flags, +0x14 wanted entries, +0x18 entries, +0x1C the
+// entries, 0x18 bytes each: +0 in use, +4 and +8 models, +0xC..+0x14 other data). A model is a tree of nodes
+// (+0x94 mesh count, +0x98 up to 28 mesh pointers, +0x108 first child, +0x10C next sibling); a mesh has a
+// count at +0x24 and its items at +0x28.
+constexpr uint32_t kModelSlots = 0x0027AAD0u, kModelSlotCount = 78;
+static std::mutex g_mlog_mu;
+static std::deque<std::string> g_mlog;
+static void mlog(const char* fmt, ...) {
+    char b[400];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    char line[460];
+    std::snprintf(line, sizeof line, "%.2f s thread %08x: %s", log::uptime(), kernel::ps::current_kthread(), b);
+    static const bool live = std::getenv("HOTD3_MODEL_LIST_LOG") != nullptr;  // (dev: every line as it happens)
+    if (live) std::fprintf(stderr, "[models] %s\n", line);
+    std::lock_guard<std::mutex> lk(g_mlog_mu);
+    g_mlog.emplace_back(line);
+    if (g_mlog.size() > 1200) g_mlog.pop_front();
+}
+static void mlog_dump() {
+    static std::atomic<int> dumps{0};
+    if (dumps++ >= 2) return;
+    std::lock_guard<std::mutex> lk(g_mlog_mu);
+    std::fprintf(stderr, "[models] the last %zu things done to the model lists:\n", g_mlog.size());
+    for (const std::string& l : g_mlog) std::fprintf(stderr, "[models]   %s\n", l.c_str());
+    g_mlog.clear();
+}
+static std::string callers(const Cpu& c, int most) {
+    std::string chain;
+    int n = 0;
+    for (uint32_t sp = c.esp; sp < c.esp + 0x1400 && n < most && in_ram(sp, 4); sp += 4) {
+        const uint32_t v = rd<uint32_t>(sp);
+        if (v < 0x00011000 || v >= 0x00170000) continue;
+        char b[16];
+        std::snprintf(b, sizeof b, " %08x", v);
+        chain += b;
+        ++n;
+    }
+    return chain;
+}
+static std::string words(uint32_t a, int n) {
+    std::string s;
+    for (int i = 0; i < n; ++i) {
+        char b[16];
+        if (in_ram(a + 4 * uint32_t(i), 4)) std::snprintf(b, sizeof b, " %08x", rd<uint32_t>(a + 4 * uint32_t(i)));
+        else std::snprintf(b, sizeof b, " --------");
+        s += b;
+    }
+    return s;
+}
+// Empty if the model at `node` (and its children) looks like one; else what is wrong with it.
+static std::string model_fault(uint32_t node, int depth, int& budget) {
+    char b[200];
+    for (; node; ) {
+        if (--budget < 0 || depth > 64) return {};  // (too big to check: taken as fine)
+        if (!in_ram(node, 0x110) || node < 0x10000) {
+            std::snprintf(b, sizeof b, "node %08x is outside RAM", node);
+            return b;
+        }
+        const uint32_t n = rd<uint32_t>(node + 0x94);
+        if (n > 28) {
+            std::snprintf(b, sizeof b, "node %08x has a mesh count of %u; its start:%s; from +0x90:%s", node, n, words(node, 6).c_str(),
+                          words(node + 0x90, 8).c_str());
+            return b;
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            const uint32_t m = rd<uint32_t>(node + 0x98 + 4 * i);
+            if (!m) continue;
+            bool bad = !in_ram(m, 0x2C) || m < 0x10000;
+            if (!bad) {
+                const uint32_t k = rd<uint32_t>(m + 0x24), items = rd<uint32_t>(m + 0x28);
+                bad = int32_t(k) > 0 && (k > 100000 || !in_ram(items, 0xE8) || items < 0x10000);
+            }
+            if (bad) {
+                std::snprintf(b, sizeof b, "node %08x (depth %d) mesh %u of %u is %08x; the node's start:%s; from +0x90:%s", node, depth, i, n, m,
+                              words(node, 6).c_str(), words(node + 0x90, 10).c_str());
+                return b;
+            }
+        }
+        if (const uint32_t child = rd<uint32_t>(node + 0x108)) {
+            std::string f = model_fault(child, depth + 1, budget);
+            if (!f.empty()) return f;
+        }
+        if (depth == 0) break;  // (the top node's sibling link isn't walked by the game either)
+        node = rd<uint32_t>(node + 0x10C);
+    }
+    return {};
+}
+struct ModelFault { uint32_t slot, entry, off, model; std::string what; };
+static std::vector<ModelFault> slot_faults(uint32_t idx) {
+    std::vector<ModelFault> out;
+    const uint32_t slot = kModelSlots + idx * 32;
+    const uint32_t cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
+    if (!arr || int32_t(cnt) <= 0) return out;
+    if (cnt > 4096 || !in_ram(arr, cnt * 0x18) || arr < 0x10000) {
+        char b[96];
+        std::snprintf(b, sizeof b, "the entry list itself: %u entries at %08x", cnt, arr);
+        out.push_back({idx, 0, 0, arr, b});
+        return out;
+    }
+    for (uint32_t i = 0; i < cnt; ++i)
+        for (const uint32_t off : {4u, 8u}) {
+            const uint32_t m = rd<uint32_t>(arr + i * 0x18 + off);
+            if (!m) continue;
+            int budget = 20000;
+            std::string f = model_fault(m, 0, budget);
+            if (!f.empty()) out.push_back({idx, i, off, m, std::move(f)});
+        }
+    return out;
+}
+static std::string slot_line(uint32_t idx) {
+    const uint32_t slot = kModelSlots + idx * 32;
+    char b[160];
+    std::snprintf(b, sizeof b, "list %u (flags %08x, wants %u, has %u at %08x)", idx, rd<uint32_t>(slot), rd<uint32_t>(slot + 0x14),
+                  rd<uint32_t>(slot + 0x18), rd<uint32_t>(slot + 0x1C));
+    return b;
+}
+static void report_fault(const char* when, const ModelFault& f) {
+    const uint32_t arr = rd<uint32_t>(kModelSlots + f.slot * 32 + 0x1C);
+    std::fprintf(stderr, "[models] %.1f s, %s: %s entry %u+%u, model %08x: %s; the entry:%s; before the model:%s\n", log::uptime(), when,
+                 slot_line(f.slot).c_str(), f.entry, f.off, f.model, f.what.c_str(), words(arr + f.entry * 0x18, 6).c_str(),
+                 words(f.model - 0x10, 4).c_str());
+}
+// Twice a second, with the loader idle (its job count at 0x2CBF48+0xD000): a fault seen on two checks running
+// is reported once (the first could be a list caught half way through a change).
+static void model_lists_periodic(unsigned long vb) {
+    if (vb % 30 != 0) return;
+    static std::vector<uint64_t> last, told;
+    std::vector<uint64_t> now;
+    if (rd<uint32_t>(0x002CBF48u + 0xD000u) == 0) {
+        for (uint32_t idx = 0; idx < kModelSlotCount; ++idx)
+            for (const ModelFault& f : slot_faults(idx)) {
+                const uint64_t key = uint64_t(f.model) << 32 | (f.slot << 20 | f.entry << 4 | f.off);
+                now.push_back(key);
+                if (std::find(last.begin(), last.end(), key) == last.end()) continue;
+                if (std::find(told.begin(), told.end(), key) != told.end() || told.size() >= 12) continue;
+                told.push_back(key);
+                report_fault("found by the regular check", f);
+                mlog("the regular check found list %u entry %u+%u model %08x broken", f.slot, f.entry, f.off, f.model);
+                mlog_dump();
+            }
+    }
+    last.swap(now);
+}
+
+static thread_local uint32_t t_model_list_bypass = 0;  // (the entry whose own code this thread is being sent on to)
+static bool model_list_call(Cpu& c, uint32_t entry) {
+    if (t_model_list_bypass == entry) {
+        t_model_list_bypass = 0;
+        return false;
+    }
+    const uint32_t self = c.ecx;
+    if (entry == 0x000b02e0) {  // the unload job: its "no entry in use" check and the unload it leads to, as one
+        static const bool boost = !(std::getenv("HOTD3_MODEL_LIST_BOOST") && !std::strcmp(std::getenv("HOTD3_MODEL_LIST_BOOST"), "0"));
+        const int was = boost ? kernel::ps::set_current_priority(15) : 0;
+        if (const uint32_t job = rd<uint32_t>(c.esp + 4); in_ram(job, 8) && rd<uint32_t>(job + 4) < kModelSlotCount)
+            mlog("unload job starts on %s", slot_line(rd<uint32_t>(job + 4)).c_str());
+        t_model_list_bypass = entry;
+        lookup_function(entry)(c);
+        if (was) kernel::ps::set_current_priority(was);
+        return true;
+    }
+    if (entry == 0x000b0170) {  // unload a list (this, list index)
+        const uint32_t idx = rd<uint32_t>(c.esp + 4);
+        if (idx < kModelSlotCount) {
+            const uint32_t slot = kModelSlots + idx * 32;
+            if (rd<uint32_t>(slot + 0x1C)) mlog("unload of %s from%s", slot_line(idx).c_str(), callers(c, 4).c_str());
+            const std::vector<ModelFault> faults = slot_faults(idx);
+            for (const ModelFault& f : faults) {
+                report_fault("as its list is unloaded (left out of the unload)", f);
+                if (f.what.rfind("the entry list itself", 0) == 0) {
+                    wr<uint32_t>(slot + 0x18, 0);
+                    wr<uint32_t>(slot + 0x1C, 0);
+                } else {  // (the whole entry: its other data went the same way as its models)
+                    for (const uint32_t off : {4u, 8u, 0xCu, 0x10u, 0x14u}) wr<uint32_t>(rd<uint32_t>(slot + 0x1C) + f.entry * 0x18 + off, 0);
+                }
+            }
+            if (!faults.empty()) mlog_dump();
+        }
+    } else {  // 0xAF7A0: the loader resizes the list its object points at
+        const uint32_t slot = rd<uint32_t>(self + 0x10);
+        const uint32_t idx = (slot - kModelSlots) / 32;
+        if (idx < kModelSlotCount) mlog("resize of %s", slot_line(idx).c_str());
+    }
+    const uint32_t list = entry == 0x000b0170 ? rd<uint32_t>(c.esp + 4) : (rd<uint32_t>(self + 0x10) - kModelSlots) / 32;
+    if (list < kModelSlotCount) ++g_list_busy[list];
+    // Not to be cut into by the main thread (see above): the top priority for the length of the call.
+    static const bool boost = !(std::getenv("HOTD3_MODEL_LIST_BOOST") && !std::strcmp(std::getenv("HOTD3_MODEL_LIST_BOOST"), "0"));
+    const int was = boost ? kernel::ps::set_current_priority(15) : 0;
+    t_model_list_bypass = entry;
+    lookup_function(entry)(c);  // (does its own ret)
+    if (list < kModelSlotCount) --g_list_busy[list];
+    if (entry == 0x000af7a0 && list < kModelSlotCount) {
+        mlog("  resized: %s, result %u", slot_line(list).c_str(), c.eax & 0xFF);
+        // (the proof the fix holds: nothing kept by a resize is broken or listed twice straight after it)
+        const uint32_t slot = kModelSlots + list * 32, cnt = rd<uint32_t>(slot + 0x18), arr = rd<uint32_t>(slot + 0x1C);
+        bool told = false;
+        for (const ModelFault& f : slot_faults(list)) {
+            report_fault("straight after its list was resized", f);
+            told = true;
+        }
+        if (arr && cnt <= 4096 && in_ram(arr, cnt * 0x18))
+            for (uint32_t i = 0; i < cnt; ++i)
+                for (uint32_t j = i + 1; j < cnt; ++j)
+                    if (const uint32_t m = rd<uint32_t>(arr + i * 0x18 + 4); m && m == rd<uint32_t>(arr + j * 0x18 + 4)) {
+                        std::fprintf(stderr, "[models] %.1f s: after a resize, %s lists model %08x twice (entries %u and %u)\n", log::uptime(),
+                                     slot_line(list).c_str(), m, i, j);
+                        told = true;
+                    }
+        if (told) mlog_dump();
+    }
+    if (was) kernel::ps::set_current_priority(was);
+    return true;
+}
+// (guest_hook) the other things done to the lists, for the record above.
+static void model_list_event(Cpu& c, uint32_t entry) {
+    switch (entry) {
+        case 0x0007a1d0: {  // a loader job is posted (type, what, parameter, flag)
+            const uint32_t type = rd<uint32_t>(c.esp + 4), what = rd<uint32_t>(c.esp + 8), param = rd<uint32_t>(c.esp + 12);
+            mlog("job posted: type %u, %s (%u), parameter %08x, %u waiting; from%s", type, what == 1 ? "load" : what == 2 ? "unload" : "update",
+                 what, param, rd<uint32_t>(c.ecx + 0xD000), callers(c, 5).c_str());
+            return;
+        }
+        case 0x0007a100:
+            mlog("all waiting jobs dropped (%u waiting); from%s", rd<uint32_t>(c.ecx + 0xD000), callers(c, 4).c_str());
+            return;
+        case 0x000af5e0: {  // (list index, wanted entries)
+            const uint32_t idx = rd<uint32_t>(c.esp + 4), want = rd<uint32_t>(c.esp + 8);
+            if (idx < kModelSlotCount && rd<uint32_t>(kModelSlots + idx * 32 + 0x14) != want)
+                mlog("list %u: wanted entries %u -> %u; from%s", idx, rd<uint32_t>(kModelSlots + idx * 32 + 0x14), want, callers(c, 3).c_str());
+            return;
+        }
+        case 0x000b0e80: case 0x000b0c40: case 0x000b02e0: {  // the loader's update / load / unload job for a list, one step
+            if (rd<uint32_t>(c.ecx) != 0) return;  // (a later step of one already started)
+            const uint32_t job = rd<uint32_t>(c.esp + 4);
+            const uint32_t idx = in_ram(job, 8) ? rd<uint32_t>(job + 4) : ~0u;
+            mlog("%s job starts on %s", entry == 0x000b0e80 ? "update" : entry == 0x000b0c40 ? "load" : "unload",
+                 idx < kModelSlotCount ? slot_line(idx).c_str() : "list ?");
+            return;
+        }
+    }
+}
+
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x00119070) return native_inflate(c);
+    if (entry == 0x000af7a0 || entry == 0x000b0170 || entry == 0x000b02e0) return model_list_call(c, entry);
     if (entry == 0x000bbcd7) return guarded_heap_free(c);
     static const bool on = !(std::getenv("HOTD3_NATIVE_COPY") && !std::strcmp(std::getenv("HOTD3_NATIVE_COPY"), "0"));
     if (!on) return false;
@@ -779,6 +1194,12 @@ void guest_hook(Cpu& c, uint32_t entry) {
         case 0x000791e0:  // a stage is set up and loaded (debug mode: Stage Selection)
             debug_stage_start(c);
             return;
+        case 0x00077bc0:  // a new game's set-up (called as fn 0x792B0 begins): the Game mode setting
+            game_mode_start(c);
+            return;
+        case 0x00078810:  // each frame of the game's states: Time Attack's own end
+            time_attack_frame(c);
+            return;
         case 0x00069080:  // the staff roll: wider in widescreen, and the recompilation team's entry
             staff_credits::roll_hook(c);
             return;
@@ -787,6 +1208,9 @@ void guest_hook(Cpu& c, uint32_t entry) {
             return;
         case 0x00086450: case 0x00109ab0:
             model_trace(c, entry);
+            return;
+        case 0x0007a1d0: case 0x0007a100: case 0x000af5e0: case 0x000b0e80: case 0x000b0c40: case 0x000b02e0:
+            model_list_event(c, entry);
             return;
         case 0x0007a480:  // the loader thread's pass over its jobs: remember which thread it is
             g_loader_thread.store(kernel::ps::current_kthread(), std::memory_order_relaxed);

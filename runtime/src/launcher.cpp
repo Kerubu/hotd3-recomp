@@ -275,11 +275,18 @@ void draw_background(SDL_Texture* t) {
 
 // ---------------------------------------------------------------- controls page
 // "Set" / "+": the next key, mouse button or gamepad button pressed becomes the binding.
+constexpr Uint64 kCaptureMs = 5000;  // a binding capture waits this long for an input, then gives up
 struct Capture {
     int player = -1, action = -1;
     bool append = false;
     Uint64 since = 0;  // ignore the click that started it
 } g_cap;
+// The capture button's text while it waits: what to press, and the seconds left.
+std::string capture_prompt(const char* what) {
+    const Uint64 waited = SDL_GetTicks() - g_cap.since;
+    const int left = int((kCaptureMs - std::min(waited, kCaptureMs) + 999) / 1000);
+    return std::string(what) + " (" + std::to_string(left) + " s)";
+}
 std::vector<SDL_Gamepad*> g_pads;
 // "Detect": the next trigger pull or button press, on any gun, mouse or gamepad, picks that player's device.
 struct Detect {
@@ -463,7 +470,7 @@ void player_controls(int p, const char* title, float label_w) {
             const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
             const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-            ImGui::Button(cap ? "Press a key, mouse or gamepad button... (Esc cancels)" : pretty_list(settings::get(k.c_str())).c_str(),
+            ImGui::Button(cap ? capture_prompt("Press a key, mouse or gamepad button...").c_str() : pretty_list(settings::get(k.c_str())).c_str(),
                           ImVec2(tw, 0));
             ImGui::PopStyleVar();
             if (!cap && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", pretty_list(settings::get(k.c_str())).c_str());
@@ -579,7 +586,7 @@ void controls_page(float label_w) {
         const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
         const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::Button(cap ? "Press a key, mouse or gamepad button..." : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
+        ImGui::Button(cap ? capture_prompt("Press a key, mouse or gamepad button...").c_str() : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
         ImGui::PopStyleVar();
         ImGui::SameLine();
         if (ImGui::Button("Set", ImVec2(bw, 0))) g_cap = {2, c, false, SDL_GetTicks()};
@@ -588,7 +595,7 @@ void controls_page(float label_w) {
         ImGui::SameLine();
         if (c != 2) {
             if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k, "");
-        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (Esc can't be captured: it cancels)
+        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (back to Esc and the guide button)
             for (const auto& o : settings::options())
                 if (!std::strcmp(o.key, "pause")) settings::set(k, o.def);
         }
@@ -965,7 +972,22 @@ void update_window() {
     ImGui::TextDisabled("What's new:");
     const float buttons = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing();
     ImGui::BeginChild("changelog", ImVec2(0, -buttons), ImGuiChildFlags_Borders);
-    ImGui::TextWrapped("%s", updater::changelog().c_str());
+    // (The release notes are Markdown: shown without its marks -- "### " before headings, "**" and "`".)
+    static std::string shown_src, shown;
+    if (const std::string cl = updater::changelog(); cl != shown_src) {
+        shown_src = cl;
+        shown.clear();
+        for (size_t i = 0; i < cl.size(); ++i) {
+            const bool line_start = i == 0 || cl[i - 1] == '\n';
+            if (line_start && cl[i] == '#') {
+                while (i < cl.size() && cl[i] == '#') ++i;
+                if (i < cl.size() && cl[i] == ' ') ++i;
+            }
+            if (i + 1 < cl.size() && cl[i] == '*' && cl[i + 1] == '*') { ++i; continue; }
+            if (i < cl.size() && cl[i] != '`') shown += cl[i];
+        }
+    }
+    ImGui::TextWrapped("%s", shown.c_str());
     ImGui::EndChild();
     const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     auto later = [&] {
@@ -1036,6 +1058,39 @@ void debug_page_extras(float label_w) {
     ImGui::TextColored(kMuted, "In the game window: F6 depth test, F7 alpha test, F8 face culling (each on/off, shown in the "
                                "window title), F9 capture (work/captures). These keys only work in debug mode.");
     ImGui::PopTextWrapPos();
+}
+
+// Game page: reset either rankings table to the game's first one, after asking (issue #22; no editing: "high scores
+// have to be earnt" -- Harry).
+void game_page_extras() {
+    ImGui::Spacing();
+    ImGui::SeparatorText("Rankings");
+    static int which = -1;     // the table the open question is about (0 Arcade, 1 Time Attack)
+    static std::string msg;
+    for (int t = 0; t < 2; ++t) {
+        if (t) ImGui::SameLine();
+        if (ImGui::Button(t ? "Reset Time Attack Rankings" : "Reset Arcade Rankings")) {
+            which = t;
+            ImGui::OpenPopup("Reset rankings?");
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip("Clears every score from the %s RANKINGS and puts back the game's original table.", t ? "Time Attack" : "Arcade");
+    }
+    if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());
+    if (ImGui::BeginPopupModal("Reset rankings?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text("Clear every score from the %s rankings? This can't be undone.", which ? "Time Attack" : "Arcade");
+        ImGui::Spacing();
+        if (ImGui::Button("Yes", ImVec2(120, 0))) {
+            std::string why;
+            msg = io::baseboard::reset_rankings(which == 1, why)
+                      ? std::string(which ? "Time Attack" : "Arcade") + " rankings reset."
+                      : why;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
 }
 
 void netplay_page(float label_w) {
@@ -1281,6 +1336,23 @@ void lobby_screen(float ui) {
         ImGui::SameLine();
         ImGui::TextColored(kMuted, "%s", sp ? "Either player's pause menu freezes both games until they resume."
                                             : "The pause menu opens over the game, which goes on for both players.");
+    }
+    ImGui::EndDisabled();
+
+    ImGui::SeparatorText(host_only ? "Game mode (set by the host)" : "Game mode");
+    ImGui::BeginDisabled(host_only);
+    {
+        static const char* const kModes[2] = {"Arcade", "Time Attack"};
+        int m = std::min<int>(l.game_mode, 1);
+        ImGui::SetNextItemWidth(220 * ui);
+        if (ImGui::Combo("##game_mode", &m, kModes, 2) && m != l.game_mode) {
+            np::Lobby w2 = l;
+            w2.game_mode = uint8_t(m);
+            np::change_settings(w2);
+        }
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%s", m ? "One clock for both players: it runs down as you play, and hits take time off."
+                                           : "The original game, with lives.");
     }
     ImGui::EndDisabled();
 
@@ -1561,10 +1633,8 @@ bool run() {
                 }
             }
             if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > 250) {  // binding capture
-                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
-                    g_cap.player = -1;
-                    continue;
-                }
+                // (Esc is a key like any other here, so it can be bound: issue #17. Waiting ends by itself after
+                // kCaptureMs with nothing pressed.)
                 const std::string b = captured(e);
                 if (!b.empty()) {
                     const std::string k = g_cap.player == 2 ? std::string(cabinet_key(g_cap.action))
@@ -1584,6 +1654,7 @@ bool run() {
         // Binding a player's button while they aim with a separate gun or mouse: its own clicks, read with
         // Raw Input, count wherever it points. (A gun's off-screen reload jumps the cursor to a screen corner
         // and clicks there, outside this window, where the window never sees the click.)
+        if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > kCaptureMs) g_cap.player = -1;  // nothing pressed: cancelled
         if (g_cap.player == 0 || g_cap.player == 1) {
             const int b = io::input::take_raw_press(settings::get(key_of(g_cap.player, "aim").c_str()));
             if (b >= 0 && b < 5 && SDL_GetTicks() - g_cap.since > 250) {
@@ -1642,8 +1713,11 @@ bool run() {
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const float rule_y = p.y + top + h * g_art.logo_body + 2 * ui, rw = ImGui::GetContentRegionAvail().x;
                 dl->AddRectFilled(ImVec2(p.x, rule_y), ImVec2(p.x + rw, rule_y + 2 * ui), ImGui::GetColorU32(kBloodDim));
-                ImGui::GetForegroundDrawList()->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top),
-                                                         ImVec2(p.x + 6 * ui + w, p.y + top + h));
+                // (Over everything, for the drip -- but not while a popup is up: the logo showed on top of the
+                // "Update available" box. Then it is part of the window, behind the popup. Harry.)
+                const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+                (popup ? dl : ImGui::GetForegroundDrawList())
+                    ->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
                 ImGui::SetCursorScreenPos(ImVec2(p.x, rule_y + 2 * ui));
                 ImGui::Dummy(ImVec2(rw, 6 * ui));
             } else {
@@ -1869,7 +1943,7 @@ bool run() {
                 const std::string bind = settings::get("fast_forward");
                 ImGui::SameLine();
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-                const std::string text = cap ? std::string("Press a key or button... (Esc cancels)")
+                const std::string text = cap ? capture_prompt("Press a key or button...")
                                              : "Hold: " + (bind.empty() ? std::string("(none)") : pretty_list(bind));
                 if (ImGui::Button((text + "##ffkey").c_str(), ImVec2(ImGui::GetContentRegionAvail().x - dw - st.ItemSpacing.x, 0)))
                     g_cap = {2, 3, false, SDL_GetTicks()};
@@ -1895,6 +1969,7 @@ bool run() {
             }
         }
         if (!std::strcmp(pages[size_t(page)], "Debug")) debug_page_extras(label_w);
+        if (!std::strcmp(pages[size_t(page)], "Game")) game_page_extras();
         }
         {
             const float content = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y, room = ImGui::GetWindowHeight();

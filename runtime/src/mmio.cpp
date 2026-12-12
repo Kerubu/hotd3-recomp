@@ -168,7 +168,32 @@ void set_flags_from(HostCtx& uc, uint64_t a, uint64_t b, uint64_t r, unsigned bi
 // Emulates the host instruction at the faulting RIP against the MMIO range and moves past it.
 void emulate(HostCtx& uc, uint32_t guest) {
     const Range* r = find(guest);
-    if (!r) fatal("access to unmapped guest memory", guest, uc);
+    if (!r) {
+        // A stale or garbage guest pointer (seen once while Chapter 3 unloaded after a skipped cutscene: a
+        // model's mesh list held 0x09000000). Real hardware reads junk there and carries on, so reads give 0
+        // and writes are dropped, with a note in the log, instead of ending the game.
+        static int s_told = 0;
+        if (s_told < 20) {
+            ++s_told;
+            const hotd3::Cpu* gc = hotd3::t_guest_cpu;
+            std::fprintf(stderr, "[mmio] unmapped guest address %08x read as 0 (guest esp %08x)\n", guest, gc ? gc->esp : 0u);
+            if (gc) {
+                std::string calls;
+                for (uint32_t a = gc->esp & ~3u, n = 0; a >= 0x1000 && a < 0x07FFFF00u && n < 64; a += 4, ++n) {
+                    const uint32_t v = *reinterpret_cast<const uint32_t*>(hotd3::host_ptr(a));
+                    if (v >= 0x00011000u && v < 0x00140000u) {
+                        char b[16];
+                        std::snprintf(b, sizeof b, " %08x", v);
+                        calls += b;
+                    }
+                }
+                std::fprintf(stderr, "[mmio] guest stack (code addresses):%s\n", calls.c_str());
+            }
+        }
+        static const Range s_void{0, 0, "unmapped", [](void*, uint32_t, unsigned) -> uint32_t { return 0; },
+                                  [](void*, uint32_t, uint32_t, unsigned) {}, nullptr};
+        r = &s_void;
+    }
     const auto rip = reinterpret_cast<const uint8_t*>(uc.rip());
     ZydisDecodedInstruction in;
     ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];

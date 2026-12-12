@@ -207,6 +207,11 @@ const std::vector<Option> kOptions = {
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
      "saves stay as they are).",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"game_mode", "HOTD3_GAME_MODE", "Game", "Game mode",
+     "Arcade is the original game. Time Attack is the home versions' mode, found unused in the arcade game's own "
+     "files: a clock replaces the lives. It runs down as you play, each hit takes time off, and the game ends "
+     "when it reaches zero. In netplay the host picks the mode in the lobby.",
+     {{"arcade", "Arcade"}, {"time_attack", "Time Attack"}}, "arcade"},
     {"pause_key_action", "HOTD3_PAUSE_KEY_ACTION", "Game", "Pause key (Esc)",
      "What the pause key does during play: open the pause menu, or quit the game straight away.",
      {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
@@ -300,6 +305,19 @@ const std::vector<Option> kOptions = {
      "_LmpStart, under the game name \"hotd3\". Windows: MAME's window messages; all systems: TCP "
      "port 8000, reachable from this PC only.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    // How long the recoil and damage outputs stay on (issue #18: solenoids want different pulses, rumble motors
+    // longer ones). Counted in screen refreshes of the game (60 a second), so rounded to 1/60 s.
+    {"outputs_recoil_ms", "HOTD3_OUTPUTS_RECOIL_MS", "Controls", "Recoil output length",
+     "How long P1/P2_CtmRecoil stays on for each shot. Longer for rumble motors, shorter or longer to suit your "
+     "solenoid. (Shots closer together than this still give one pulse each.)",
+     {{"17", "17 ms"}, {"33", "33 ms"}, {"50", "50 ms (default)"}, {"67", "67 ms"}, {"83", "83 ms"}, {"100", "100 ms"},
+      {"150", "150 ms"}, {"200", "200 ms"}},
+     "50"},
+    {"outputs_damage_ms", "HOTD3_OUTPUTS_DAMAGE_MS", "Controls", "Damage output length",
+     "How long P1/P2_Damaged stays on when the player is hit.",
+     {{"100", "100 ms"}, {"250", "250 ms (default)"}, {"500", "500 ms"}, {"750", "750 ms"}, {"1000", "1 s"},
+      {"1500", "1.5 s"}, {"2000", "2 s"}},
+     "250"},
     {"p1_aim", nullptr, "Controls", "", "", {}, "mouse"},
     {"p1_pad", nullptr, "Controls", "", "", {}, "1"},
     {"p1_trigger", nullptr, "Controls", "", "", {}, "mouse:left"},

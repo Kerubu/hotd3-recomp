@@ -123,6 +123,8 @@ std::string take_load_report();  // HOTD3_TRACE_HITCH: renderer time by activity
 void shader_warmup_progress(int& done, int& total);
 // Player p's shotgun shells were drawn in the last few frames: the player can shoot (any thread).
 bool shells_shown(int p);
+// Time Attack is being played (hooks.cpp, every vblank): its clock's pieces are flat 2D (below).
+void set_time_attack(bool on);
 // A screen where the players shoot to choose (route, floor, name entry): play without the shells, no
 // cutscene letterbox, no movie, for a moment (any thread).
 bool choice_screen();
