@@ -665,6 +665,7 @@ struct Player {
     RawState* raw = nullptr;
     SDL_Joystick* joy = nullptr;  // the aim device's own joystick buttons (a lightgun's side buttons), paired by USB ids
     std::vector<Input> bind[6];
+    std::vector<Input> recenter;  // Aim with "Gamepad (motion)": held, the crosshair goes back to the middle
     float x = 320, y = 240;  // aim (game pixels)
     unsigned mouse_buttons = 0;  // system mouse (players aiming with it)
     int presses[6] = {};         // per action: presses since the last update()
@@ -966,6 +967,7 @@ void init() {
         pl.aim = setting(p, "aim");
         pl.pad = std::atoi(setting(p, "pad").c_str());
         for (int a = 0; a < 6; ++a) pl.bind[a] = parse(setting(p, kActions[a]));
+        pl.recenter = parse(setting(p, "recenter"));
         if (pl.aim.rfind("raw:", 0) == 0) pl.raw = open_raw(pl.aim.substr(4));
         std::fprintf(stderr, "[input] player %d: aim %s, gamepad %d\n", p + 1, pl.aim.c_str(), pl.pad);
     }
@@ -1255,6 +1257,10 @@ void update() {
                         if (!hotd3::player_in_game(i) && st - seen_start[i] > 500'000'000ull) hold = true;  // (a new press, not one held)
                         seen_start[i] = st;
                     }
+                    // Recenter (Controls, with "Gamepad (motion)"): a gyroscope drifts and has no middle of its own,
+                    // so a button puts the crosshair back there (Harry).
+                    if (p.aim == "pad_motion")
+                        for (const Input& in : p.recenter) hold = hold || held(p, in);
                     if (hold) p.x = cx, p.y = 240.0f;
                 }
             }
@@ -1366,6 +1372,7 @@ void swap_players() {
     std::swap(a.raw, b.raw);
     std::swap(a.joy, b.joy);
     for (int i = 0; i < 6; ++i) std::swap(a.bind[i], b.bind[i]);
+    std::swap(a.recenter, b.recenter);
     for (Player& p : g_p) {
         p.mouse_buttons = 0;
         for (int i = 0; i < 6; ++i) p.presses[i] = 0;

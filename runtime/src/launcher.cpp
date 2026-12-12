@@ -325,6 +325,10 @@ std::string pretty_list(const std::string& s) {
     return out.empty() ? "(none)" : out;
 }
 std::string key_of(int p, const char* what) { return "p" + std::to_string(p + 1) + "_" + what; }
+// A player's buttons on the Controls page: the game's six (io::input::kActions), then 6, Recenter -- the crosshair
+// back to the middle, for Aim with "Gamepad (motion)" (Harry), a control of this program's own.
+const char* action_key(int a) { return a == 6 ? "recenter" : io::input::kActions[a]; }
+const char* action_label(int a) { return a == 6 ? "Recenter crosshair" : io::input::kActionLabels[a]; }
 
 // An input event while capturing -> the binding text (empty: not a bindable input).
 std::string captured(const SDL_Event& e) {
@@ -460,13 +464,14 @@ void player_controls(int p, const char* title, float label_w) {
             ImGui::TextDisabled("%s (with this gun: bind its buttons below)", joy.c_str());
         }
         // Buttons
-        for (int a = 0; a < 6; ++a) {
+        for (int a = 0; a < 7; ++a) {
             if (a == 2 || a == 3) continue;  // pedal, change weapon: Virtua Cop 3 only (HOTD3's gun has neither)
+            if (a == 6 && aim != "pad_motion") continue;  // Recenter: only with motion aiming
             ImGui::PushID(a);
-            const std::string k = key_of(p, io::input::kActions[a]);
+            const std::string k = key_of(p, action_key(a));
             const bool cap = g_cap.player == p && g_cap.action == a;
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(io::input::kActionLabels[a]);
+            ImGui::TextUnformatted(action_label(a));
             ImGui::SameLine(label_w);
             const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
             const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
@@ -485,6 +490,7 @@ void player_controls(int p, const char* title, float label_w) {
         }
         if (ImGui::Button("Reset to defaults")) {
             for (int a = 0; a < 6; ++a) settings::set(key_of(p, io::input::kActions[a]).c_str(), io::input::default_binding(p, io::input::kActions[a]));
+            settings::set(key_of(p, "recenter").c_str(), "pad:rightstick");
             settings::set(key_of(p, "aim").c_str(), p == 0 ? "mouse" : "pad");
             settings::set(key_of(p, "pad").c_str(), p == 0 ? "1" : "2");
         }
@@ -1654,7 +1660,7 @@ bool run() {
                 const std::string b = captured(e);
                 if (!b.empty()) {
                     const std::string k = g_cap.player == 2 ? std::string(cabinet_key(g_cap.action))
-                                                            : key_of(g_cap.player, io::input::kActions[g_cap.action]);
+                                                            : key_of(g_cap.player, action_key(g_cap.action));
                     std::string cur = settings::get(k.c_str());
                     settings::set(k.c_str(), g_cap.append && !cur.empty() ? cur + "," + b : b);
                     g_cap.player = -1;
@@ -1679,7 +1685,7 @@ bool run() {
             const int b = io::input::take_raw_press(settings::get(key_of(g_cap.player, "aim").c_str()));
             if (b >= 0 && b < 5 && SDL_GetTicks() - g_cap.since > 250) {
                 static const char* const kNames[5] = {"left", "right", "middle", "x1", "x2"};
-                const std::string k = key_of(g_cap.player, io::input::kActions[g_cap.action]), tok = std::string("mouse:") + kNames[b];
+                const std::string k = key_of(g_cap.player, action_key(g_cap.action)), tok = std::string("mouse:") + kNames[b];
                 const std::string cur = settings::get(k.c_str());
                 settings::set(k.c_str(), g_cap.append && !cur.empty() ? cur + "," + tok : tok);
                 g_cap.player = -1;

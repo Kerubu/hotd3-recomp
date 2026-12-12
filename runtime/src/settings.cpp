@@ -332,6 +332,7 @@ const std::vector<Option> kOptions = {
     {"p1_change", nullptr, "Controls", "", "", {}, "mouse:middle,key:E,pad:x"},
     {"p1_start", nullptr, "Controls", "", "", {}, "key:1"},
     {"p1_coin", nullptr, "Controls", "", "", {}, "key:5"},
+    {"p1_recenter", nullptr, "Controls", "", "", {}, "pad:rightstick"},  // (Aim with "Gamepad (motion)": the crosshair back to the middle)
     {"p2_aim", nullptr, "Controls", "", "", {}, "pad"},
     {"p2_pad", nullptr, "Controls", "", "", {}, "2"},
     {"p2_trigger", nullptr, "Controls", "", "", {}, "pad:righttrigger,pad:rightshoulder"},
@@ -340,6 +341,7 @@ const std::vector<Option> kOptions = {
     {"p2_change", nullptr, "Controls", "", "", {}, "mouse:middle,pad:x"},
     {"p2_start", nullptr, "Controls", "", "", {}, "pad:start"},
     {"p2_coin", nullptr, "Controls", "", "", {}, "pad:back"},
+    {"p2_recenter", nullptr, "Controls", "", "", {}, "pad:rightstick"},
     {"test", nullptr, "Controls", "", "", {}, "key:F2"},
     {"service", nullptr, "Controls", "", "", {}, "key:F1"},
     {"service2", nullptr, "Controls", "", "", {}, "key:F3"},  // player 2's SERVICE (individual coin chutes)
