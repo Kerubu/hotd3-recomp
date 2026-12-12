@@ -581,12 +581,12 @@ void controls_page(float label_w) {
     // Cabinet buttons
     ImGui::Spacing();
     ImGui::SeparatorText("Cabinet");
-    for (const int c : {0, 1, 4, 2}) {  // (4: player 2's SERVICE, added after fast-forward took 3)
+    for (const int c : {0, 1, 2}) {  // (player 2's SERVICE, 4, is gone: Harry, "its non functional")
         const char* k = cabinet_key(c);
         ImGui::PushID(k);
         const bool cap = g_cap.player == 2 && g_cap.action == c;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service (P1)" : c == 4 ? "Service (P2)" : "Pause menu");
+        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service" : "Pause menu");
         if (c == 4 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             tooltip("Player 2's SERVICE button: a credit on player 2's side with Individual coin chutes.");
         ImGui::SameLine(label_w);
@@ -610,7 +610,7 @@ void controls_page(float label_w) {
     }
     ImGui::Spacing();
     ImGui::TextWrapped("Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen "
-                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1 / F3: test / service P1 / service P2. Pause menu: "
+                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1: test / service. Pause menu: "
                        "Esc or the gamepad's guide button by default (any gamepad).");
 #ifdef _WIN32
     ImGui::TextWrapped("Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each "

@@ -980,7 +980,7 @@ void init() {
     pair_joysticks();
     g_test_bind = parse(settings::get("test"));
     g_service_bind = parse(settings::get("service"));
-    g_service2_bind = parse(settings::get("service2"));
+    g_service2_bind.clear();  // player 2's SERVICE has no button any more (it did nothing useful)
     g_ff_bind = parse(settings::get("fast_forward"));
     g_pause_bind = parse(settings::get("pause"));
     for (SDL_Gamepad* g : g_pads) std::fprintf(stderr, "[input] gamepad: %s\n", SDL_GetGamepadName(g));
