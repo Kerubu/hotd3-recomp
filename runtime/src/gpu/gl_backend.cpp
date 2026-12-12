@@ -1800,7 +1800,10 @@ bool hud_enabled(const DrawState& d) {
                 g_hud_reason = __LINE__;
                 // (It stays, so the next tile along stays with it: BONUS LIFE CHANCE is three tiles a row -- x 152-408,
                 // 408-472, 472-488 in Harry's F9 capture -- and the last touches only the second.)
-                if (kept_now.size() < 512) kept_now.push_back({d.bx0, d.by0, d.bx1, d.by1});
+                // (Only when held by a piece of this same frame. Held by last frame's, it must not hold in turn: a
+                // piece then held itself in place for good, by its own place a frame before -- a SCORE +100 popup
+                // that missed one frame as the camera turned stayed in the 4:3 place, Harry's F9 capture.)
+                if (v == &kept_now && kept_now.size() < 512) kept_now.push_back({d.bx0, d.by0, d.bx1, d.by1});
                 return false;
             }
         }
