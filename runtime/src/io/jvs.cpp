@@ -140,7 +140,8 @@ CabinetState state() {
         if (hotd3::debug_start_pressed(p)) st.gun[p].start = true;  // (debug mode: Stage Selection)
     if (turbo_on())
         for (int p = 0; p < 2; ++p)
-            if (st.gun[p].trigger && g_single_shot[p] && g_turbo_polls[p] > 0) st.gun[p].trigger = (g_turbo_polls[p] - 1) % 4 < 2;
+            if (st.gun[p].trigger && g_turbo_polls[p] > 0)  // (the shotgun fires once a pull)
+                st.gun[p].trigger = (g_turbo_polls[p] - 1) % 4 < 2;
     return st;
 }
 

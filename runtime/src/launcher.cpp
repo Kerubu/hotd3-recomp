@@ -1075,7 +1075,7 @@ void game_page_extras() {
     ImGui::SeparatorText("Rankings");
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(kMuted, "%s", "Arcade and Time Attack each keep their own rankings. A game played with any cheat on "
-                                     "(the Heavy Cheats: Infinite ammo, Infinite lives, Off Screen Reload or Stage Selection) goes into separate "
+                                     "(the Heavy Cheats: Infinite ammo, Infinite lives, Rapid Fire or Stage Selection) goes into separate "
                                      "cheat rankings instead, so the real ones only hold scores earned without them.");
     ImGui::PopTextWrapPos();
     static int which = -1;  // the button the open question is about: 0 Arcade, 1 Time Attack, 2 both cheat tables
@@ -2019,7 +2019,7 @@ bool run() {
         // Cheats page: "Light Cheats" (they change nothing about the score) and "Heavy Cheats" (a game with any of
         // them on goes into the cheat rankings), and a notice at the top while a heavy one is on (Harry).
         const bool cheats_page = !std::strcmp(pages[size_t(page)], "Cheats");
-        if (cheats_page && (settings::get("cheat_ammo") != "0" || settings::get("cheat_offscreen_reload") != "0" ||
+        if (cheats_page && (settings::get("cheat_ammo") != "0" || settings::get("cheat_turbo") != "0" ||
                             settings::get("cheat_lives") != "0" || settings::get("debug_stage_select") == "on")) {
             ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.15f, 1.0f), "%s", "Heavy Cheats Enabled - Using Cheated Rankings Table");
             ImGui::Spacing();

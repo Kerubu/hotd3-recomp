@@ -265,13 +265,16 @@ const std::vector<Option> kOptions = {
      {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "8"},
     {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
      "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
-    {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
-     "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_offscreen_reload", "HOTD3_CHEAT_OFFSCREEN_RELOAD", "Cheats", "Off Screen Reload",
      "Aiming at the edge of the screen reloads the shotgun, as shooting off screen does in other gun games. "
      "The crosshair hides while you aim there.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
+     "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_turbo", "HOTD3_CHEAT_TURBO", "Cheats", "Rapid Fire",
+     "Hold the trigger and the shotgun keeps firing, about 15 shots a second, until it is empty. With Infinite ammo "
+     "it never stops.", {{"0", "Off"}, {"1", "On"}}, "0"},
     // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending and
     // what happens when the chapter ends -- stay on the Debug page; without it they keep their values.
     {"debug_stage_select", nullptr, "Cheats", "Stage Selection",
