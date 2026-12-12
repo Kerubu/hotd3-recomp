@@ -1777,10 +1777,6 @@ bool hud_enabled(const DrawState& d) {
     }
     g_hud_prompt = false;
     const bool moved = hud_enabled_impl(d);
-    // (Not a player's own RELOAD / "Pump the Shotgun!": with RESCUE! up in the middle of the screen, on the same
-    // line, the RELOAD tiles that reach under it counted as part of that word and stayed, the rest went out to the
-    // edge -- Harry: "parts of the reload text will get cut off and put back in its 4:3 area".)
-    if (moved && g_hud_prompt) return true;
     const bool mid = d.flat2d && !d.full_screen_2d && d.by0 >= 100.0f && d.by1 <= 380.0f && d.bx1 > d.bx0 && d.by1 > d.by0 &&
                      d.bx1 - d.bx0 <= 480.0f && d.by1 - d.by0 <= 96.0f;
     if (!mid) return moved;
@@ -1792,6 +1788,13 @@ bool hud_enabled(const DrawState& d) {
     for (const auto* v : {&kept_now, &kept_last})
         for (const Kept& k : *v) {
             const float kh = k.y1 - k.y0;
+            // (A player's own RELOAD / "Pump the Shotgun!" stays only as the next tile of that piece, end to end -- the
+            // BONUS LIFE CHANCE word's tiles in RELOAD's place. Lying over it is no part of it: with RESCUE! up in the
+            // middle of the screen on the same line, the RELOAD tiles reaching under that word stayed and the rest
+            // went out to the edge -- Harry: "parts of the reload text will get cut off and put back in its 4:3
+            // area". Letting every RELOAD piece go cut BONUS LIFE CHANCE in two again.)
+            const bool end_to_end = std::fabs(d.bx0 - k.x1) <= 1.0f || std::fabs(d.bx1 - k.x0) <= 1.0f;
+            if (g_hud_prompt && !end_to_end) continue;
             if (d.bx0 <= k.x1 + 1.0f && k.x0 <= d.bx1 + 1.0f && d.by0 < k.y1 && k.y0 < d.by1 &&
                 std::fabs(d.by0 - k.y0) <= 2.0f && std::max(h, kh) <= 2.0f * std::max(1.0f, std::min(h, kh))) {
                 g_hud_reason = __LINE__;
