@@ -3810,7 +3810,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 "layout(location = 0) in vec2 vTex;\nlayout(location = 1) in vec4 vGlow;\n"
                 "layout(location = 0) out vec4 oColor;\n"
                 "vec4 px(vec2 t) { return all(greaterThanEqual(t, vec2(0.0))) && all(lessThanEqual(t, vec2(1.0))) ? texture(img, t) : vec4(0.0); }\n"
-                // Glow (vGlow.x, 0 none; .yzw the image's own colour): the image brighter in its own colours, and
+                // Glow (vGlow.x, 0 none; .yzw the image's own colour): the image lifted towards white by that much, and
                 // a soft halo of its colour around it, added to the picture (premultiplied: alpha stays the image's).
                 "void main() {\n"
                 "    vec4 c = px(vTex);\n"
@@ -3822,7 +3822,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 "            halo += px(vTex + d * 0.035).a + px(vTex + d * 0.075).a * 0.7 + px(vTex + d * 0.12).a * 0.4;\n"
                 "        }\n"
                 "        halo = min(halo / 12.0, 1.0);\n"
-                "        c.rgb = min(c.rgb * (1.0 + vGlow.x), vec3(c.a)) + vGlow.yzw * halo * vGlow.x * 1.6 * (1.0 - c.a * 0.5);\n"
+                "        c.rgb = mix(c.rgb, vec3(c.a), vGlow.x) + vGlow.yzw * halo * vGlow.x * 1.6 * (1.0 - c.a * 0.5);\n"
                 "    }\n"
                 "    oColor = c;\n"
                 "}\n");
@@ -3873,10 +3873,10 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         float* r = reinterpret_cast<float*>(g_dev->stream(32, g_dev->ubo_align(), ubo));
         if (!r) return;
         // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 10 frames up to a
-        // glow of the image's own colour, 10 frames back down, over and over (Harry's choices: half strength, 10 frames).
+        // glow of the image's own colour, 10 frames back down, over and over (Harry's choices: 5% of the halo and 5% towards white, 10 frames).
         static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
         const int gt = int(g_epoch % 20);
-        r[4] = glow ? float(gt < 10 ? gt : 20 - gt) / 10.0f * 0.5f : 0.0f;
+        r[4] = glow ? float(gt < 10 ? gt : 20 - gt) / 10.0f * 0.05f : 0.0f;
         for (int c = 0; c < 3; ++c) r[5 + c] = tint[p][c];
         r[0] = (cx - qw) / float(w) * 2.0f - 1.0f;  // (twice the image's size: room for the glow)
         r[1] = (cy - qh) / float(h) * 2.0f - 1.0f;
