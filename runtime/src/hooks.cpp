@@ -998,7 +998,28 @@ static void model_list_event(Cpu& c, uint32_t entry) {
     }
 }
 
+// "Show the gun" (issue #24: the shotgun on screen during play, as the home versions show it with a gamepad).
+// fn 0x118B0 (player) tells the game what kind of controller a player has: in the arcade game it only returns 2,
+// a light gun. The gun view's update (the object with vtable 0x191908, one per player; it calls from 0x956C7,
+// return 0x956CC) keeps the gun up -- +2 "raised", its height +0x10 eased up to -1.7 -- only for kind 0 or through
+// the reload's pump; for any other kind it clears "raised" once the pump is over, and the gun sinks to -3.7 and is
+// hidden. The Xbox version has the same code and a real answer here: the gun shows with a gamepad, not with a light
+// gun. With the setting on, that one caller is told 0; every other caller still gets 2.
+static bool gun_kind(Cpu& c) {
+    static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
+    const bool view = show && rd<uint32_t>(c.esp) == 0x000956CCu;
+    if (view) {
+        static bool said = false;
+        if (!said) std::fprintf(stderr, "[game] show the gun: the gun view is told the player uses a gamepad\n");
+        said = true;
+    }
+    c.eax = view ? 0u : 2u;
+    c.esp += 4;
+    return true;
+}
+
 bool guest_replace(Cpu& c, uint32_t entry) {
+    if (entry == 0x000118b0) return gun_kind(c);
     if (entry == 0x00119070) return native_inflate(c);
     if (entry == 0x000af7a0 || entry == 0x000b0170 || entry == 0x000b02e0) return model_list_call(c, entry);
     if (entry == 0x000bbcd7) return guarded_heap_free(c);

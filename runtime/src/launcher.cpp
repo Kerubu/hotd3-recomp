@@ -1075,7 +1075,7 @@ void game_page_extras() {
     ImGui::SeparatorText("Rankings");
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(kMuted, "%s", "Arcade and Time Attack each keep their own rankings. A game played with any cheat on "
-                                     "(Infinite ammo, Infinite lives, Off Screen Reload or Stage Selection) goes into separate "
+                                     "(the Heavy Cheats: Infinite ammo, Infinite lives, Off Screen Reload or Stage Selection) goes into separate "
                                      "cheat rankings instead, so the real ones only hold scores earned without them.");
     ImGui::PopTextWrapPos();
     static int which = -1;  // the button the open question is about: 0 Arcade, 1 Time Attack, 2 both cheat tables
@@ -1108,6 +1108,95 @@ void game_page_extras() {
         if (ImGui::Button("No", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+}
+
+// Cheats page: the cheat rankings, edited by hand (never the real ones: io::baseboard refuses those).
+void cheats_page_extras() {
+    using io::baseboard::RankRow;
+    ImGui::Spacing();
+    ImGui::SeparatorText("Edit cheat rankings");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kMuted, "%s", "Type in your own scores, for example ones you set on the arcade machine or a home version. "
+                                     "They are saved to the cheat rankings only, which a game played with any Heavy Cheat on shows. "
+                                     "The real Arcade and Time Attack rankings can't be edited.");
+    ImGui::PopTextWrapPos();
+    static int table = 2, loaded = -1;
+    static RankRow rows[10];
+    static std::string msg;
+    static bool ok = false;
+    static const char* const kTables[2] = {"Arcade with cheats", "Time Attack with cheats"};
+    static const char* const kRanks[7] = {"SS", "S", "A", "B", "C", "D", "E"};
+    const float ui = ImGui::GetFontSize() / 17.0f;
+    ImGui::SetNextItemWidth(260 * ui);
+    if (ImGui::BeginCombo("##ranktable", kTables[table - 2])) {
+        for (int t = 2; t <= 3; ++t)
+            if (ImGui::Selectable(kTables[t - 2], t == table)) table = t;
+        ImGui::EndCombo();
+    }
+    if (loaded != table) {
+        std::string why;
+        ok = io::baseboard::read_cheat_rankings(table, rows, why);
+        msg = ok ? "" : why;
+        loaded = table;
+    }
+    if (ok && ImGui::BeginTable("##ranks", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("#");
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Rank");
+        ImGui::TableSetupColumn("Score");
+        ImGui::TableSetupColumn("Clear time (min : sec : 1/100)");
+        ImGui::TableHeadersRow();
+        for (int i = 0; i < 10; ++i) {
+            RankRow& r = rows[i];
+            ImGui::PushID(i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%d", i + 1);
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(70 * ui);
+            ImGui::InputText("##name", r.name, sizeof r.name, ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(70 * ui);
+            if (ImGui::BeginCombo("##rank", kRanks[std::clamp(r.rank, 0, 6)])) {
+                for (int k = 0; k < 7; ++k)
+                    if (ImGui::Selectable(kRanks[k], k == r.rank)) r.rank = k;
+                ImGui::EndCombo();
+            }
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(150 * ui);
+            int score = int(std::min<uint32_t>(r.score, 99999999u));
+            if (ImGui::InputInt("##score", &score, 0, 0)) r.score = uint32_t(std::clamp(score, 0, 99999999));
+            ImGui::TableNextColumn();
+            const auto part = [ui](const char* id, int& v, int hi) {
+                ImGui::SetNextItemWidth(48 * ui);
+                if (ImGui::InputInt(id, &v, 0, 0)) v = std::clamp(v, 0, hi);
+            };
+            part("##min", r.minutes, 99);
+            ImGui::SameLine(); ImGui::TextUnformatted(":"); ImGui::SameLine();
+            part("##sec", r.seconds, 59);
+            ImGui::SameLine(); ImGui::TextUnformatted(":"); ImGui::SameLine();
+            part("##cs", r.hundredths, 99);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (ImGui::Button("Save cheat rankings")) {
+            std::string why;
+            for (RankRow& r : rows)  // (three letters each: blanks and anything else become A)
+                for (int k = 0; k < 3; ++k)
+                    if (!((r.name[k] >= 'A' && r.name[k] <= 'Z') || (r.name[k] >= 'a' && r.name[k] <= 'z'))) r.name[k] = 'A';
+            if (io::baseboard::write_cheat_rankings(table, rows, why)) {
+                msg = std::string(kTables[table - 2]) + " rankings saved.";
+                loaded = -1;  // (read back: sorted, best first)
+            } else {
+                msg = why;
+            }
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("Saves these ten rows, sorted by score with the best first.");
+        ImGui::SameLine();
+        if (ImGui::Button("Undo changes")) { loaded = -1; msg.clear(); }
+    }
+    if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());
 }
 
 void netplay_page(float label_w) {
@@ -1927,8 +2016,21 @@ bool run() {
             netplay_page(label_w);
         } else {
         int row_i = 0;
+        // Cheats page: "Light Cheats" (they change nothing about the score) and "Heavy Cheats" (a game with any of
+        // them on goes into the cheat rankings), and a notice at the top while a heavy one is on (Harry).
+        const bool cheats_page = !std::strcmp(pages[size_t(page)], "Cheats");
+        if (cheats_page && (settings::get("cheat_ammo") != "0" || settings::get("cheat_offscreen_reload") != "0" ||
+                            settings::get("cheat_lives") != "0" || settings::get("debug_stage_select") == "on")) {
+            ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.15f, 1.0f), "%s", "Heavy Cheats Enabled - Using Cheated Rankings Table");
+            ImGui::Spacing();
+        }
         for (const auto& o : settings::options()) {
             if (o.choices.size() < 2 || std::strcmp(o.section, pages[size_t(page)]) || !settings::shown(o)) continue;
+            if (cheats_page && (!std::strcmp(o.key, "cheat_fast_forward") || !std::strcmp(o.key, "cheat_ammo"))) {
+                if (row_i) ImGui::Spacing();
+                ImGui::SeparatorText(!std::strcmp(o.key, "cheat_ammo") ? "Heavy Cheats" : "Light Cheats");
+                row_i = 0;  // (no hairline under the heading)
+            }
             if (row_i++ > 0) {  // a hairline between settings
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y - ImGui::GetStyle().ItemSpacing.y / 2 - 1),
@@ -2018,6 +2120,7 @@ bool run() {
         }
         if (!std::strcmp(pages[size_t(page)], "Debug")) debug_page_extras(label_w);
         if (!std::strcmp(pages[size_t(page)], "Game")) game_page_extras();
+        if (!std::strcmp(pages[size_t(page)], "Cheats")) cheats_page_extras();
         }
         {
             const float content = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y, room = ImGui::GetWindowHeight();

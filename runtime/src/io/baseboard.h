@@ -5,6 +5,7 @@
 // Behind the JVS bridge sits a Sega 837-13551 JVS I/O board.
 // Protocol details follow MAME's chihiro driver (src/mame/sega/chihiro.cpp).
 #pragma once
+#include <cstdint>
 #include <string>
 
 namespace hotd3::io::baseboard {
@@ -21,5 +22,16 @@ void forget_dumps();
 // 0 Arcade, 1 Time Attack, 2 Arcade with cheats, 3 Time Attack with cheats. Issue #22 asked for an editor; Harry:
 // the concern is people cheating their scores, so a reset only. False with why: no save yet, or it couldn't be written.
 bool reset_rankings(int table, std::string& why);
+// Launcher, Cheats page: the cheat rankings can be edited (Harry, later: "you can change the score in the cheats menu,
+// but make sure it saves it to the cheat ranking table"). Only tables 2 (Arcade with cheats) and 3 (Time Attack with
+// cheats): the real rankings are never written from here. Ten rows, best first.
+struct RankRow {
+    char name[4] = "AAA";  // three letters, A-Z
+    int rank = 6;          // 0 SS, 1 S, 2 A, 3 B, 4 C, 5 D, 6 E
+    uint32_t score = 0;
+    int minutes = 0, seconds = 0, hundredths = 0;  // the clear time
+};
+bool read_cheat_rankings(int table, RankRow rows[10], std::string& why);
+bool write_cheat_rankings(int table, const RankRow rows[10], std::string& why);
 
 }  // namespace hotd3::io::baseboard

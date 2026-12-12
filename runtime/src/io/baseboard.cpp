@@ -957,4 +957,82 @@ bool reset_rankings(int table, std::string& why) {
     return true;
 }
 
+namespace {
+bool load_save(std::vector<uint8_t>& v, std::string& why) {
+    v.assign(kSramSize, 0);
+    size_t n = 0;
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        n = std::fread(v.data(), 1, v.size(), f);
+        std::fclose(f);
+    }
+    if (n != v.size() || std::memcmp(v.data() + 0x8400, "HOD3BKUP", 8)) {
+        why = "No rankings saved yet. Play the game once first.";
+        return false;
+    }
+    return true;
+}
+// A cheat table's two copies in the save; the game's first table if it has none yet (or a broken one).
+std::vector<uint8_t> cheat_table(const std::vector<uint8_t>& v, int table) {
+    const size_t at = kSlots[table].at;
+    if (!std::memcmp(v.data() + at, kSlots[table].tag, 8) && rankings_valid(v.data() + at + 8))
+        return std::vector<uint8_t>(v.begin() + ptrdiff_t(at + 8), v.begin() + ptrdiff_t(at + 8 + 2 * kRankCopy));
+    return default_rankings();
+}
+}  // namespace
+
+bool read_cheat_rankings(int table, RankRow rows[10], std::string& why) {
+    if (table != 2 && table != 3) { why = "Only the cheat rankings can be edited."; return false; }
+    std::vector<uint8_t> v;
+    if (!load_save(v, why)) return false;
+    const std::vector<uint8_t> t = cheat_table(v, table);
+    for (int i = 0; i < 10; ++i) {
+        const uint8_t* e = t.data() + i * 24;
+        RankRow& r = rows[i];
+        for (int k = 0; k < 3; ++k) r.name[k] = e[k] < 26 ? char('A' + e[k]) : 'A';
+        r.name[3] = 0;
+        r.rank = std::clamp(int(e[4]), 0, 6);
+        r.score = uint32_t(e[8]) | uint32_t(e[9]) << 8 | uint32_t(e[10]) << 16 | uint32_t(e[11]) << 24;
+        const auto two = [](const uint8_t* p) { return (p[0] >= '0' && p[0] <= '9' && p[1] >= '0' && p[1] <= '9') ? (p[0] - '0') * 10 + (p[1] - '0') : 0; };
+        r.minutes = two(e + 12); r.seconds = two(e + 15); r.hundredths = two(e + 18);
+    }
+    return true;
+}
+
+bool write_cheat_rankings(int table, const RankRow rows_in[10], std::string& why) {
+    if (table != 2 && table != 3) { why = "Only the cheat rankings can be edited."; return false; }
+    std::vector<uint8_t> v;
+    if (!load_save(v, why)) return false;
+    std::vector<uint8_t> t = cheat_table(v, table);
+    RankRow rows[10];
+    for (int i = 0; i < 10; ++i) rows[i] = rows_in[i];
+    std::stable_sort(rows, rows + 10, [](const RankRow& a, const RankRow& b) { return a.score > b.score; });  // best first
+    for (int i = 0; i < 10; ++i) {
+        uint8_t* e = t.data() + i * 24;
+        const RankRow& r = rows[i];
+        std::memset(e, 0, 24);
+        for (int k = 0; k < 3; ++k) {
+            const char ch = r.name[k];
+            e[k] = uint8_t(ch >= 'a' && ch <= 'z' ? ch - 'a' : ch >= 'A' && ch <= 'Z' ? ch - 'A' : 0);
+        }
+        e[4] = uint8_t(std::clamp(r.rank, 0, 6));
+        for (int k = 0; k < 4; ++k) e[8 + k] = uint8_t(r.score >> (8 * k));
+        const auto two = [](uint8_t* p, int n) { n = std::clamp(n, 0, 99); p[0] = uint8_t('0' + n / 10); p[1] = uint8_t('0' + n % 10); };
+        two(e + 12, r.minutes); two(e + 15, std::min(r.seconds, 59)); two(e + 18, r.hundredths);
+    }
+    const uint16_t c = backup_check(t.data(), kRankCopy - 2);
+    t[kRankCopy - 2] = uint8_t(c); t[kRankCopy - 1] = uint8_t(c >> 8);
+    std::copy(t.begin(), t.begin() + kRankCopy, t.begin() + kRankCopy);
+    std::memcpy(v.data() + kSlots[table].at, kSlots[table].tag, 8);
+    std::copy(t.begin(), t.end(), v.begin() + ptrdiff_t(kSlots[table].at + 8));
+    save_file(kSramFile, v);
+    std::vector<uint8_t> back(kSramSize, 0);
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        back.resize(std::fread(back.data(), 1, back.size(), f));
+        std::fclose(f);
+    }
+    if (back != v) { why = "Couldn't save (is the game folder writable?)."; return false; }
+    std::fprintf(stderr, "[baseboard] %s rankings edited (launcher)\n", kSlots[table].name);
+    return true;
+}
+
 }  // namespace hotd3::io::baseboard

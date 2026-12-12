@@ -147,6 +147,10 @@ const std::vector<Option> kOptions = {
     {"crosshair_glow", "HOTD3_CROSSHAIR_GLOW", "Display", "Glowing crosshair",
      "The crosshair pulses brighter and back, as in the PlayStation 3 version.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"show_gun", "HOTD3_SHOW_GUN", "Display", "Show the gun",
+     "Keeps your shotgun on screen during play, following your aim, as the home versions do when you play with "
+     "a gamepad. Off: as in the arcade, it only comes up while you reload.",
+     {{"0", "Off"}, {"1", "On"}}, "0"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
      "In play it shows while your shotgun shells are on screen.",
@@ -259,6 +263,8 @@ const std::vector<Option> kOptions = {
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
      {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "8"},
+    {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
+     "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
      "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_offscreen_reload", "HOTD3_CHEAT_OFFSCREEN_RELOAD", "Cheats", "Off Screen Reload",
@@ -266,8 +272,6 @@ const std::vector<Option> kOptions = {
      "The crosshair hides while you aim there.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
-    {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
-     "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
     // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending and
     // what happens when the chapter ends -- stay on the Debug page; without it they keep their values.
     {"debug_stage_select", nullptr, "Cheats", "Stage Selection",
