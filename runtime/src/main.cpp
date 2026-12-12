@@ -221,7 +221,6 @@ int main(int argc, char** argv) {
             platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
             platform::set_env("HOTD3_CROSSHAIR_GLOW_STRENGTH", settings::get("debug_glow_strength").c_str());
             platform::set_env("HOTD3_CROSSHAIR_GLOW_WHITE", settings::get("debug_glow_white").c_str());
-            platform::set_env("HOTD3_CROSSHAIR_GLOW_FRAMES", settings::get("debug_glow_frames").c_str());
             platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_OUTPUTS", settings::get("debug_outputs") == "on" ? "1" : "0");
             if (settings::get("debug_native") == "on") {
