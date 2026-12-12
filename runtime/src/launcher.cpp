@@ -1850,11 +1850,9 @@ bool run() {
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const float rule_y = p.y + top + h * g_art.logo_body + 2 * ui, rw = ImGui::GetContentRegionAvail().x;
                 dl->AddRectFilled(ImVec2(p.x, rule_y), ImVec2(p.x + rw, rule_y + 2 * ui), ImGui::GetColorU32(kBloodDim));
-                // (Over everything, for the drip -- but not while a popup is up: the logo showed on top of the
-                // "Update available" box. Then it is part of the window, behind the popup. Harry.)
-                const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-                (popup ? dl : ImGui::GetForegroundDrawList())
-                    ->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
+                // Part of the window, so the drip is always behind the Contents menu and any popup (Harry: "id like
+                // it to always be behind that").
+                dl->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
                 ImGui::SetCursorScreenPos(ImVec2(p.x, rule_y + 2 * ui));
                 ImGui::Dummy(ImVec2(rw, 6 * ui));
             } else {

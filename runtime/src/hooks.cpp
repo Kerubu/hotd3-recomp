@@ -1012,6 +1012,8 @@ static bool gun_kind(Cpu& c) {
         static bool said = false;
         if (!said) std::fprintf(stderr, "[game] show the gun: the gun view is told the player uses a gamepad\n");
         said = true;
+        // The gun swings to its middle-of-the-screen pose while it reloads. Keep it following the aim.
+        wr<uint8_t>(c.esi + 5, 0);
     }
     c.eax = view ? 0u : 2u;
     c.esp += 4;

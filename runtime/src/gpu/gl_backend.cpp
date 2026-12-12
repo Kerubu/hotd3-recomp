@@ -4200,11 +4200,14 @@ void configure() {
         g_wide_k = std::clamp((4.0 / 3.0) / a, 0.3, 1.0);
     }
     if (const char* e = std::getenv("HOTD3_RES_SCALE")) {
-        if (!std::strcmp(e, "auto")) {  // match the display: the scale nearest its height
+        if (!std::strcmp(e, "auto")) {  // match the display: the smallest scale at least as tall as it
             SDL_InitSubSystem(SDL_INIT_VIDEO);
             const SDL_DisplayMode* m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
-            g_scale = m ? std::clamp(int(std::lround(double(m->h) / 480.0)), 1, 8) : 1;
-            std::fprintf(stderr, "[gpu] resolution: %dx (display %dx%d)\n", g_scale, m ? m->w : 0, m ? m->h : 0);
+            // The mode is in desktop units; with Windows display scaling the real pixels are more.
+            const double dens = m && m->pixel_density > 0.0f ? double(m->pixel_density) : 1.0;
+            const double hpx = m ? double(m->h) * dens : 480.0;
+            g_scale = std::clamp(int(std::ceil(hpx / 480.0 - 0.01)), 1, 8);
+            std::fprintf(stderr, "[gpu] resolution: %dx (display %dx%d, %.0f pixels tall)\n", g_scale, m ? m->w : 0, m ? m->h : 0, hpx);
         } else {
             const int n = std::atoi(e);
             g_scale = n >= 1 && n <= 8 ? n : 1;

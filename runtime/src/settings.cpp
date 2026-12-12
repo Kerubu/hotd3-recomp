@@ -29,7 +29,7 @@ const std::vector<Option> kOptions = {
 #endif
     {"res_scale", "HOTD3_RES_SCALE", "Graphics", "Resolution",
      "Internal 3D resolution as a multiple of the original 640x480. Match display picks the "
-     "multiple closest to your screen's height (3x for 1440p, 2x for 1080p and the Steam Deck).",
+     "first multiple at least as tall as your screen (3x for 1440p and 1080p, 2x for the Steam Deck).",
      {{"auto", "Match display"}, {"1", "1x (640x480)"}, {"2", "2x (1280x960)"}, {"3", "3x (1920x1440)"}, {"4", "4x (2560x1920)"},
       {"6", "6x (3840x2880)"}, {"8", "8x (5120x3840)"}},
      "auto"},
