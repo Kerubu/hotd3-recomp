@@ -1757,6 +1757,7 @@ bool hotd3_shell(const DrawState& d) {
 }
 
 int g_hud_reason = 0;  // F9 capture: the source line of hud_enabled's "no" for the last draw
+bool g_hud_prompt = false;  // the last draw moved as a player's RELOAD prompt (hud_enabled_impl)
 #define HUD_NO do { g_hud_reason = __LINE__; return false; } while (0)
 bool hud_enabled_impl(const DrawState& d);
 // A word or banner drawn in tiles stays whole: a flat piece about to move out to a side, on the same line as a
@@ -1774,7 +1775,12 @@ bool hud_enabled(const DrawState& d) {
         kept_now.clear();
         kept_epoch = g_epoch;
     }
+    g_hud_prompt = false;
     const bool moved = hud_enabled_impl(d);
+    // (Not a player's own RELOAD / "Pump the Shotgun!": with RESCUE! up in the middle of the screen, on the same
+    // line, the RELOAD tiles that reach under it counted as part of that word and stayed, the rest went out to the
+    // edge -- Harry: "parts of the reload text will get cut off and put back in its 4:3 area".)
+    if (moved && g_hud_prompt) return true;
     const bool mid = d.flat2d && !d.full_screen_2d && d.by0 >= 100.0f && d.by1 <= 380.0f && d.bx1 > d.bx0 && d.by1 > d.by0 &&
                      d.bx1 - d.bx0 <= 480.0f && d.by1 - d.by0 <= 96.0f;
     if (!mid) return moved;
@@ -2023,16 +2029,16 @@ bool hud_enabled_impl(const DrawState& d) {
     if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f &&
         (g_epoch > g_cutscene_epoch + 30 || shells_back())) {
         const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
-        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
-        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); g_hud_prompt = true; return true; }
+        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); g_hud_prompt = true; return true; }
     }
     // "Pump the Shotgun!" under a RELOAD that went out: with it, whatever layer and glow it has (it stayed in the 4:3
     // place while RELOAD went to the edge -- a screenshot). Only while that player's RELOAD is up.
     if (d.flat2d && !d.full_screen_2d && (hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0)) &&
         d.by0 >= 255.0f && d.by1 <= 320.0f && d.by1 - d.by0 <= 56.0f) {
         const auto up = [](int p) { const u64 at = g_reload_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 2 >= g_epoch; };
-        if (d.bx0 >= 20.0f && d.bx1 <= 290.0f && up(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
-        if (d.bx0 >= 350.0f && d.bx1 <= 620.0f && up(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+        if (d.bx0 >= 20.0f && d.bx1 <= 290.0f && up(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); g_hud_prompt = true; return true; }
+        if (d.bx0 >= 350.0f && d.bx1 <= 620.0f && up(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); g_hud_prompt = true; return true; }
     }
     // (Or the shells up this frame or the last: play has resumed. Right after a cutscene, before the score
     // panel was back, a shot rating was taken for a profile for half a second and kept in place.)
@@ -2653,6 +2659,12 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool four3_layer = four3_screen() && std::strcmp(g_trace_path, "ff") != 0;
     if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_layer)
         u.wide_shift = hud ? 4.0f : 3.0f;
+    // HOTD3_TRACE_RESCUE=1 (testing): while the RESCUE! popup is up, each small 2D draw at the RELOAD prompt's height.
+    if (static const bool trs = std::getenv("HOTD3_TRACE_RESCUE") != nullptr; trs && d.flat2d && !d.full_screen_2d &&
+        ((g_rescue_epoch != ~0ull && g_rescue_epoch + 3 >= g_epoch) || std::getenv("HOTD3_TRACE_RESCUE")[0] == '2') && d.by0 >= 150.0f && d.by1 <= 340.0f)
+        std::fprintf(stderr, "[rescue] epoch %llu tex %016llx box %.0f,%.0f-%.0f,%.0f w %g hud %d why %d cut_ago %lld shells_ago %lld %lld\n",
+                     (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, d.bx0, d.by0, d.bx1, d.by1, d.bw0, int(hud), g_hud_reason,
+                     (long long)(g_epoch - g_cutscene_epoch), (long long)(g_epoch - g_shells_epoch[0].load()), (long long)(g_epoch - g_shells_epoch[1].load()));
     if (static const char* nt = std::getenv("HOTD3_NARROW_TEX"); nt && u.wide_shift == 3.0f) {  // (testing)
         char want[20];
         std::snprintf(want, sizeof want, "%016llx", (unsigned long long)g_draw_tex0_hash);
@@ -2962,6 +2974,33 @@ bool hidden_board_id(const DrawState& d) {
     return board_id_hiding() && bdid;
 }
 
+// Out of lives with one player, the game draws CONTINUE? and its countdown digit for one frame where a two player
+// game has that player's (at their side: player 1 x 56-240, the word at y 192-224, the digit under it at
+// y 224-288), and from the next frame on in the middle of the screen (Harry: "for one frame ... itll appear on the
+// left, then return back to the middle"; found with a trace of the 2D draws of a game over). The first frame a
+// side's CONTINUE? appears isn't drawn: with one player it is never seen at the side, with two it comes one frame
+// later.
+bool hidden_first_continue(const DrawState& d) {
+    if (!d.flat2d || d.full_screen_2d || d.surf.width != 640 || d.surf.height != 480) return false;
+    const float h = d.by1 - d.by0;
+    const bool word = d.by0 >= 188.0f && d.by0 <= 196.0f && h >= 28.0f && h <= 36.0f;
+    const bool digit = d.by0 >= 220.0f && d.by0 <= 228.0f && h >= 60.0f && h <= 68.0f;
+    if (!word && !digit) return false;
+    const int side = d.bx0 >= 56.0f && d.bx1 <= 240.0f ? 0 : d.bx0 >= 400.0f && d.bx1 <= 584.0f ? 1 : -1;
+    if (side < 0) return false;
+    static u64 first[2] = {~0ull, ~0ull}, last[2] = {~0ull, ~0ull};
+    if (digit && first[side] != g_epoch) return false;  // (the digit only with its word)
+    if (word) {
+        if (last[side] == ~0ull || last[side] + 1 < g_epoch) {
+            first[side] = g_epoch;
+            static int said = 0;
+            if (said < 4) ++said, std::fprintf(stderr, "[hud] CONTINUE? at player %d's side: its first frame not drawn\n", side + 1);
+        }
+        last[side] = g_epoch;
+    }
+    return first[side] == g_epoch;
+}
+
 // Zoomed cutscenes: the letterbox bars aren't drawn (the zoomed picture fills their place).
 bool hidden_bar(const DrawState& d) {
     if (!cutscene_bars_hidden() || d.surf.width != 640 || d.surf.height != 480 || d.bx1 - d.bx0 < 600.0f || d.by1 - d.by0 >= 100.0f ||
@@ -3060,7 +3099,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     ps.emplace(g_prof_prog);
     g_trace_path = "cpu";
     setup_draw(d, program_for(d));  // culled on the CPU: no face culling here
-    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d)) return;
+    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d) || hidden_first_continue(d)) return;
     trace_subt(d);
 
     ps.emplace(g_prof_vbo);

@@ -292,6 +292,16 @@ const std::vector<Option> kOptions = {
     {"pad_sensitivity", nullptr, "Controls", "Gamepad aim speed",
      "How fast a gamepad stick moves the crosshair.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}}, "1"},
+    {"pad_gyro", nullptr, "Controls", "Gamepad motion controls",
+     "Aim by moving the gamepad itself (DualSense, DualShock 4, Switch Pro, Steam Deck): turn or tilt it and the "
+     "crosshair follows. The stick still works with it. For players whose Aim is a gamepad stick.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"pad_gyro_x", nullptr, "Controls", "Motion sensitivity, left and right",
+     "How far the crosshair moves sideways as you turn the gamepad.",
+     {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}, {"4", "400%"}}, "1"},
+    {"pad_gyro_y", nullptr, "Controls", "Motion sensitivity, up and down",
+     "How far the crosshair moves up and down as you tilt the gamepad.",
+     {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}, {"4", "400%"}}, "1"},
     {"pad_rumble", nullptr, "Controls", "Gamepad vibration",
      "A short click of vibration when your shotgun fires, and a heavy one when you take a hit.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
@@ -352,6 +362,9 @@ const std::vector<Option> kOptions = {
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
     {"launcher_fullscreen", nullptr, "Launcher", "Launcher window",
      "Show this launcher in a window or on the whole screen. F11 switches between them.", {{"0", "Window"}, {"1", "Fullscreen"}}, "0"},
+    {"launcher_ui_scale", nullptr, "Launcher", "Fullscreen UI Scale",
+     "How big the launcher's text and buttons are while it is fullscreen. On a small screen it stops at the biggest size that still fits.",
+     {{"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"1.75", "175%"}, {"2", "200%"}}, "1"},
 };
 
 std::string trim(const std::string& s) {

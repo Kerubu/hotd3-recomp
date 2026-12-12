@@ -38,6 +38,8 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #include "settings.h"
 #include "netplay.h"
 
+namespace hotd3 { bool player_in_game(int p); }  // hooks.cpp
+
 namespace hotd3::io::input {
 
 const char* const kActions[6] = {"trigger", "reload", "pedal", "change", "start", "coin"};
@@ -1203,9 +1205,57 @@ void update() {
                     return v > 0.05f ? v : 1.0f;
                 }();
                 const float kSpeed = 900.0f * sens;  // game pixels per second at full tilt (700 felt slow at 100%: Harry)
-                p.x = std::clamp(p.x + axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX) * kSpeed * dt, -io::aim_extent(),
-                                 640.0f + io::aim_extent());
-                p.y = std::clamp(p.y + axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY) * kSpeed * dt, 0.0f, 480.0f);
+                float dx = axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX) * kSpeed * dt;
+                float dy = axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY) * kSpeed * dt;
+                // Motion controls (Harry: "like for the dualsense or steam deck"): the gamepad's gyroscope moves the
+                // crosshair too, as far as the gamepad turns -- turning left or right moves it sideways, tilting up or
+                // down moves it up or down. 100%: the screen's width for about 40 degrees. (SDL: radians a second,
+                // x the pitch, positive tilting up; y the yaw, positive turning left.)
+                static const bool gyro_on = settings::get("pad_gyro") == "on";
+                if (gyro_on) {
+                    static const auto pct = [](const char* k) {
+                        const float v = float(std::atof(settings::get(k).c_str()));
+                        return v > 0.05f ? v : 1.0f;
+                    };
+                    static const float gx = pct("pad_gyro_x"), gy = pct("pad_gyro_y");
+                    static SDL_JoystickID asked[2] = {0, 0};
+                    const SDL_JoystickID id = SDL_GetGamepadID(g);
+                    if (asked[i] != id) {
+                        asked[i] = id;
+                        const bool has = SDL_GamepadHasSensor(g, SDL_SENSOR_GYRO);
+                        const bool ok = has && SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, true);
+                        std::fprintf(stderr, "[input] player %d: motion controls %s (%s)\n", i + 1,
+                                     ok ? "on" : has ? "couldn't be switched on" : "not available: this gamepad reports no gyroscope",
+                                     SDL_GetGamepadName(g));
+                    }
+                    float r[3] = {0, 0, 0};
+                    if (SDL_GamepadSensorEnabled(g, SDL_SENSOR_GYRO) && SDL_GetGamepadSensorData(g, SDL_SENSOR_GYRO, r, 3)) {
+                        const auto still = [](float v) { return std::fabs(v) < 0.02f ? 0.0f : v;  };  // (a resting gyro's drift)
+                        constexpr float kPerRadian = 920.0f;  // game pixels
+                        dx += -still(r[1]) * kPerRadian * gx * dt;
+                        dy += -still(r[0]) * kPerRadian * gy * dt;
+                    }
+                }
+                p.x = std::clamp(p.x + dx, -io::aim_extent(), 640.0f + io::aim_extent());
+                p.y = std::clamp(p.y + dy, 0.0f, 480.0f);
+                // Back to the middle when play begins (Harry): held there through a cutscene and the instructions,
+                // so it is there the moment the cutscene ends ("with no delays"), and put there by the start press
+                // that begins or continues a game. With both players aiming this way on one PC, player 1 a little
+                // to the left and player 2 a little to the right, so the two marks don't lie on each other.
+                {
+                    const bool both = pad_aim(g_p[0]) && pad_aim(g_p[1]) && g_p[0].aim.find("_abs") == std::string::npos &&
+                                      g_p[1].aim.find("_abs") == std::string::npos && netplay::game_role() == netplay::Role::None;
+                    const float cx = 320.0f + (both ? (i ? 48.0f : -48.0f) : 0.0f);
+                    namespace glb = gpu::pgraph::glb;
+                    const bool rescue_x = glb::rescue_shown() && glb::shells_shown(i);
+                    bool hold = (glb::cutscene_hides_crosshair(i) && !rescue_x) || glb::instructions_shown(last_start_ns(i));
+                    static Uint64 seen_start[2] = {0, 0};
+                    if (const Uint64 st = g_start_seen_ns[i]; st != seen_start[i]) {
+                        if (!hotd3::player_in_game(i) && st - seen_start[i] > 500'000'000ull) hold = true;  // (a new press, not one held)
+                        seen_start[i] = st;
+                    }
+                    if (hold) p.x = cx, p.y = 240.0f;
+                }
             }
         }
         bool st[6];

@@ -314,9 +314,17 @@ void apply_language() {
 // another save file? that would be awesome"), in the SRAM's unused end: "HOD3TIME" at 0x1F000, then the two copies
 // as the game writes them. The game never reads there, and a build from before this keeps it as it found it. All
 // the rest of the backup (settings, bookkeeping) stays one.
-constexpr size_t kRankAt = 0x84CC, kRankCopy = 0x100, kTimeAt = 0x1F000;
-constexpr char kTimeTag[] = "HOD3TIME";
-bool g_time_rankings = false;            // this run: Time Attack on its own table
+// Runs with cheats on (infinite ammo or lives, off-screen reload, turbo, Stage Selection) have tables of their own
+// too, one for each mode, so a cheated score never goes into the real rankings (issue #22 asked to edit scores;
+// Harry: "my primary concern is people cheating their scores"). Fast-forward isn't a cheat here: the whole game,
+// its clock too, runs faster, so it gains nothing. The same way, further along: "HOD3CHAR" (Arcade with cheats) at
+// 0x1F400 and "HOD3CHTA" (Time Attack with cheats) at 0x1F800.
+constexpr size_t kRankAt = 0x84CC, kRankCopy = 0x100;
+struct Slot { size_t at; const char* tag; const char* name; };
+// Table 0: the game's own (Arcade); 1 Time Attack; 2 Arcade with cheats; 3 Time Attack with cheats.
+constexpr Slot kSlots[4] = {{0, nullptr, "Arcade"}, {0x1F000, "HOD3TIME", "Time Attack"},
+                            {0x1F400, "HOD3CHAR", "Arcade with cheats"}, {0x1F800, "HOD3CHTA", "Time Attack with cheats"}};
+int g_table = 0;                         // this run's table (0: the game's own place, nothing swapped)
 std::vector<uint8_t> g_arcade_rankings;  // the Arcade table as its file has it (both copies)
 uint16_t backup_check(const uint8_t* p, size_t n) {
     uint32_t v = 0xDEBDEB00u;
@@ -357,7 +365,9 @@ std::vector<uint8_t> default_rankings() {
 }
 void save_file(const std::string& path, const std::vector<uint8_t>& data);
 void save_sram() {
-    if (!g_time_rankings) { save_file(kSramFile, g_sram); return; }
+    if (!g_table) { save_file(kSramFile, g_sram); return; }
+    const size_t kTimeAt = kSlots[g_table].at;
+    const char* const kTimeTag = kSlots[g_table].tag;
     // (g_sram keeps the file's Time Attack block in step too, for whatever reads it next.)
     const uint8_t* t = g_sram.data() + kRankAt;
     if (rankings_valid(t) || rankings_valid(t + kRankCopy)) {
@@ -378,8 +388,17 @@ void ensure_backup() {
         if (std::fread(g_sram.data(), 1, g_sram.size(), f)) {}
         std::fclose(f);
     }
-    if (const char* gm = std::getenv("HOTD3_GAME_MODE"); gm && !std::strcmp(gm, "time_attack")) {
-        g_time_rankings = true;
+    {
+        const char* gm = std::getenv("HOTD3_GAME_MODE");
+        const bool ta = gm && !std::strcmp(gm, "time_attack");
+        auto on = [](const char* k) { const char* e = std::getenv(k); return e && *e && std::strcmp(e, "0") != 0; };
+        const bool cheats = on("HOTD3_CHEAT_AMMO") || on("HOTD3_CHEAT_LIVES") || on("HOTD3_CHEAT_OFFSCREEN_RELOAD") ||
+                            on("HOTD3_CHEAT_TURBO") || (std::getenv("HOTD3_DEBUG_STAGE") && *std::getenv("HOTD3_DEBUG_STAGE"));
+        g_table = (ta ? 1 : 0) + (cheats ? 2 : 0);
+    }
+    if (g_table) {
+        const size_t kTimeAt = kSlots[g_table].at;
+        const char* const kTimeTag = kSlots[g_table].tag;
         // (A blank or damaged Arcade table: the game's first one, as it would write it itself.)
         const bool blank = std::memcmp(g_sram.data() + 0x8400, "HOD3BKUP", 8) != 0;
         g_arcade_rankings.assign(g_sram.begin() + kRankAt, g_sram.begin() + kRankAt + 2 * kRankCopy);
@@ -390,7 +409,7 @@ void ensure_backup() {
         if (!have) t = default_rankings();
         // (A blank SRAM stays blank: the game sets its whole backup up itself, the rankings with it.)
         if (!blank) std::copy(t.begin(), t.end(), g_sram.begin() + kRankAt);
-        std::fprintf(stderr, "[baseboard] Time Attack: its own rankings (%s)\n", have ? "from the save" : "a new table");
+        std::fprintf(stderr, "[baseboard] rankings: %s (%s)\n", kSlots[g_table].name, have ? "from the save" : "a new table");
     }
     if (std::FILE* f = std::fopen(kEepromFile.c_str(), "rb")) {
         std::vector<uint8_t> v(g_region.size());
@@ -908,7 +927,7 @@ void forget_dumps() {
 }
 
 
-bool reset_rankings(bool time_attack, std::string& why) {
+bool reset_rankings(int table, std::string& why) {
     std::vector<uint8_t> v(kSramSize, 0);
     size_t n = 0;
     if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
@@ -920,9 +939,10 @@ bool reset_rankings(bool time_attack, std::string& why) {
         return false;
     }
     const std::vector<uint8_t> d = default_rankings();
-    if (time_attack) {
-        std::memcpy(v.data() + kTimeAt, kTimeTag, 8);
-        std::copy(d.begin(), d.end(), v.begin() + kTimeAt + 8);
+    table = std::clamp(table, 0, 3);
+    if (table) {
+        std::memcpy(v.data() + kSlots[table].at, kSlots[table].tag, 8);
+        std::copy(d.begin(), d.end(), v.begin() + kSlots[table].at + 8);
     } else {
         std::copy(d.begin(), d.end(), v.begin() + kRankAt);
     }
@@ -933,7 +953,7 @@ bool reset_rankings(bool time_attack, std::string& why) {
         std::fclose(f);
     }
     if (back != v) { why = "Couldn't save (is the game folder writable?)."; return false; }
-    std::fprintf(stderr, "[baseboard] %s rankings reset to the game's first table (launcher)\n", time_attack ? "Time Attack" : "Arcade");
+    std::fprintf(stderr, "[baseboard] %s rankings reset to the game's first table (launcher)\n", kSlots[table].name);
     return true;
 }
 

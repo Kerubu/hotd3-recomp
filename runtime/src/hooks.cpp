@@ -1168,6 +1168,11 @@ static void wide_aim(Cpu& c) {
     float ax, ay;
     io::aim_point(blk == 0x002CB5E0u ? 0 : 1, ax, ay);
     if (ax >= 0.0f && ax < 640.0f) return;  // on the 4:3 screen: the game's own result
+    // Only over the game's own reading of this gun, which is then at that edge of the 4:3 screen. The How to Play
+    // demo after the start button puts its own recorded aim in the block (not marked as a demo's, unlike the attract
+    // one): with the player's crosshair resting in a side area, every shot of it went to that edge and missed
+    // (Harry: "the shotgun blasts were all the way to the far left, not hitting any of the zombies").
+    if (const int gx = rd<int16_t>(blk + 4); ax < 0.0f ? gx > -272 : gx < 271) return;
     const float ext = io::aim_extent();
     ax = std::clamp(ax, -ext, 639.0f + ext);
     wr<int16_t>(blk + 4, int16_t(std::lround(ax) - 320));

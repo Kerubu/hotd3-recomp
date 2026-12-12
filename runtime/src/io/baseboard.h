@@ -17,9 +17,9 @@ bool reset_gun_adjustment();
 const char* system_region();
 // Netplay: the board as if work/bios had no EEPROM dumps, the same on both PCs.
 void forget_dumps();
-// Launcher, Game page: the Arcade or the Time Attack rankings back to the game's own first table (TFF 80000 ...),
-// in the save (work/hdd). Issue #22 asked for an editor; Harry: high scores have to be earned, so a reset only.
-// False with why: no save yet, or it couldn't be written.
-bool reset_rankings(bool time_attack, std::string& why);
+// Launcher, Game page: a rankings table back to the game's own first one (TFF 80000 ...), in the save (work/hdd):
+// 0 Arcade, 1 Time Attack, 2 Arcade with cheats, 3 Time Attack with cheats. Issue #22 asked for an editor; Harry:
+// the concern is people cheating their scores, so a reset only. False with why: no save yet, or it couldn't be written.
+bool reset_rankings(int table, std::string& why);
 
 }  // namespace hotd3::io::baseboard

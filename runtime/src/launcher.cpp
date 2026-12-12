@@ -10,6 +10,7 @@
 #include <cstring>
 #include <SDL3/SDL.h>
 #include <imgui.h>
+#include <imgui_internal.h>  // (ClearActiveID: a text box closed from the controller)
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 #include <miniz.h>
@@ -722,6 +723,7 @@ int g_foot_focus = 0;  // focus next frame: 1 GitHub page, 2 Quit, 3 PLAY
 // From the settings, only PLAY can be reached: GitHub page and Quit take the D-pad only once it is on the bottom row
 // (down from the settings went to GitHub page, even for a frame -- Harry).
 bool g_foot_row = false, g_gh_focused = false;
+bool g_typing = false;  // a text box is being typed in (the controller is the on-screen keyboard's)
 bool pad_right() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, false); }
 bool pad_left() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, false); }
 bool g_press_main = false;  // (testing: HOTD3_LAUNCHER_AUTOINSTALL presses the main button)
@@ -1065,26 +1067,35 @@ void debug_page_extras(float label_w) {
 void game_page_extras() {
     ImGui::Spacing();
     ImGui::SeparatorText("Rankings");
-    static int which = -1;     // the table the open question is about (0 Arcade, 1 Time Attack)
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kMuted, "%s", "Arcade and Time Attack each keep their own rankings. A game played with any cheat on "
+                                     "(Infinite ammo, Infinite lives, Off Screen Reload or Stage Selection) goes into separate "
+                                     "cheat rankings instead, so the real ones only hold scores earned without them.");
+    ImGui::PopTextWrapPos();
+    static int which = -1;  // the button the open question is about: 0 Arcade, 1 Time Attack, 2 both cheat tables
     static std::string msg;
-    for (int t = 0; t < 2; ++t) {
+    static const char* const kNames[3] = {"Arcade", "Time Attack", "cheat"};
+    static const char* const kButtons[3] = {"Reset Arcade Rankings", "Reset Time Attack Rankings", "Reset Cheat Rankings"};
+    for (int t = 0; t < 3; ++t) {
         if (t) ImGui::SameLine();
-        if (ImGui::Button(t ? "Reset Time Attack Rankings" : "Reset Arcade Rankings")) {
+        if (ImGui::Button(kButtons[t])) {
             which = t;
             ImGui::OpenPopup("Reset rankings?");
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            tooltip("Clears every score from the %s RANKINGS and puts back the game's original table.", t ? "Time Attack" : "Arcade");
+            tooltip(t == 2 ? "Clears every score from both cheat rankings (Arcade and Time Attack) and puts back the game's original table."
+                           : "Clears every score from the %s rankings and puts back the game's original table.", kNames[t]);
     }
     if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());
     if (ImGui::BeginPopupModal("Reset rankings?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-        ImGui::Text("Clear every score from the %s rankings? This can't be undone.", which ? "Time Attack" : "Arcade");
+        ImGui::Text("Clear every score from the %s rankings? This can't be undone.", kNames[std::clamp(which, 0, 2)]);
         ImGui::Spacing();
         if (ImGui::Button("Yes", ImVec2(120, 0))) {
             std::string why;
-            msg = io::baseboard::reset_rankings(which == 1, why)
-                      ? std::string(which ? "Time Attack" : "Arcade") + " rankings reset."
-                      : why;
+            bool ok = true;
+            if (which == 2) ok = io::baseboard::reset_rankings(2, why) && io::baseboard::reset_rankings(3, why);
+            else ok = io::baseboard::reset_rankings(which, why);
+            msg = ok ? std::string(which == 2 ? "Cheat" : kNames[which]) + " rankings reset." : why;
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -1597,6 +1608,11 @@ bool run() {
 
     if (settings::get("check_updates") != "0") updater::start_check();  // (in the background)
     bool play = false, done = false;
+    // A text box being typed in (the last frame's answer). On a Steam Deck, A on a text box opens the on-screen
+    // keyboard, and A again -- picking a letter there -- reached the launcher too, as "done": the box closed on the
+    // first letter (Harry: "you cant edit the text for the ID text, IP address or Player Name"). While typing, the
+    // controller doesn't steer the launcher; Enter, B or START ends the typing.
+    bool typing = false, end_typing = false;
     while (!done) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -1648,6 +1664,10 @@ bool run() {
                     e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN)
                     continue;  // keep it from the UI while capturing
             }
+            // Typing in a text box: B (or START) on the controller ends it (see below).
+            if (typing && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+                (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST || e.gbutton.button == SDL_GAMEPAD_BUTTON_START))
+                end_typing = true;
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) done = true;
         }
@@ -1674,7 +1694,29 @@ bool run() {
         // HOTD3_LAUNCHER_MOUSE=x,y (testing): the mouse rests there (tooltips for screenshots).
         if (const char* m = std::getenv("HOTD3_LAUNCHER_MOUSE"); m && std::strchr(m, ','))
             io.AddMousePosEvent(float(std::atof(m)), float(std::atof(std::strchr(m, ',') + 1)));
+        // Fullscreen UI Scale (Harry; the Launcher page): everything bigger while the launcher fills the screen.
+        {
+            static const float base_ui = ui;
+            float k = settings::get("launcher_fullscreen") == "1"
+                          ? std::clamp(float(std::atof(settings::get("launcher_ui_scale").c_str())), 1.0f, 2.0f) : 1.0f;
+            // (No bigger than leaves the launcher the room of an 800x600 screen, the least it is laid out for: past
+            // that its rows are cut short.)
+            if (io.DisplaySize.x > 0 && io.DisplaySize.y > 0)
+                k = std::max(1.0f, std::min({k, io.DisplaySize.x / (800.0f * base_ui), io.DisplaySize.y / (600.0f * base_ui)}));
+            if (const float want = base_ui * k; std::fabs(want - ui) > 0.001f) {
+                ui = want;
+                ImGui::GetStyle() = ImGuiStyle();  // (the sizes from scratch: scaling is on top of what is there)
+                style(ui);
+                ImGui::GetStyle().FontSizeBase = 17.0f * ui;
+            }
+        }
+        if (typing) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
         ImGui::NewFrame();
+        if (end_typing) ImGui::ClearActiveID();
+        g_typing = typing;  // (this frame: LB / RB and START are the keyboard's, not the launcher's)
+        typing = io.WantTextInput && !end_typing;
+        end_typing = false;
         // Fullscreen launcher (Harry): the Launcher page's choice, F11 switches it (kept when PLAY saves the settings).
         if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
             settings::set("launcher_fullscreen", settings::get("launcher_fullscreen") == "1" ? "0" : "1");
@@ -1803,8 +1845,8 @@ bool run() {
                 if (!std::strcmp(pages[size_t(i)], pg)) page = i;
         // Controller: LB / RB step through the pages (Harry: "I am unable to change the contents page using
         // controller ... on something like a steam deck").
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) page = (page + int(pages.size()) - 1) % int(pages.size());
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) page = (page + 1) % int(pages.size());
+        if (!g_typing && ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) page = (page + int(pages.size()) - 1) % int(pages.size());
+        if (!g_typing && ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) page = (page + 1) % int(pages.size());
         page = std::clamp(page, 0, int(pages.size()) - 1);
 
         const float footer = ImGui::GetFrameHeight() * 1.6f + ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
@@ -2032,7 +2074,7 @@ bool run() {
         // Controller: START goes to PLAY (Quit is one step left of it, the settings back up); START again plays.
         // (Harry: "You cant select the PLAY or Quit buttons with a controller".)
         static bool play_focused = false;
-        const bool pad_start = ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
+        const bool pad_start = !g_typing && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
         if (ImGui::IsWindowAppearing() || (pad_start && !play_focused) || g_foot_focus == 3) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
         // One button: PLAY once the game is installed; before that INSTALL installs from the
         // picked files. It doesn't start the game: the launcher stays open on Settings so players
