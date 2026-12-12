@@ -70,7 +70,9 @@ constexpr auto kLostTimeout = std::chrono::seconds(15);      // nothing heard wh
 using Clock = std::chrono::steady_clock;
 
 // What both sides must match: this build's version and when it was compiled.
-std::string build_id() { return updater::current_version() + " " __DATE__ " " __TIME__; }
+// The version and the netplay protocol, not when this copy was compiled: the Windows and the Linux download of one
+// release were built apart, and so never matched (Harry: a PC and a Steam Deck on v1.2.0, "a different build").
+std::string build_id() { return updater::current_version() + " net" + std::to_string(int(kProto)); }
 
 std::mutex g_mu;
 Status g_st;
