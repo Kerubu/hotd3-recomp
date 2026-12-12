@@ -3882,7 +3882,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         // (Debug page: HOTD3_CROSSHAIR_GLOW_STRENGTH the halo, _WHITE the lift towards white, _FRAMES each way.)
         static const auto env_f = [](const char* name, float def) {
             const char* e = std::getenv(name);
-            return e && *e ? std::clamp(float(std::atof(e)), 0.0f, 1.0f) : def;
+            return e && *e ? std::clamp(float(std::atof(e)) / 100.0f, 0.0f, 1.0f) : def;  // (a percentage)
         };
         static const float glow_halo = env_f("HOTD3_CROSSHAIR_GLOW_STRENGTH", 0.05f), glow_white = env_f("HOTD3_CROSSHAIR_GLOW_WHITE", 0.05f);
         static const int glow_n = [] {

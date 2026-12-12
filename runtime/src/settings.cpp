@@ -17,6 +17,18 @@ namespace hotd3::settings {
 namespace {
 std::map<std::string, std::string> g_values;
 
+// 0% to 100% in steps of 1 (values "0" to "100").
+std::vector<Choice> percent_choices() {
+    static const std::vector<std::pair<std::string, std::string>> text = [] {
+        std::vector<std::pair<std::string, std::string>> t;
+        for (int i = 0; i <= 100; ++i) t.push_back({std::to_string(i), i == 0 ? std::string("Off") : std::to_string(i) + "%"});
+        return t;
+    }();
+    std::vector<Choice> out;
+    for (const auto& t : text) out.push_back({t.first.c_str(), t.second.c_str()});
+    return out;
+}
+
 const std::vector<Option> kOptions = {
 #if defined(_WIN32) && defined(HOTD3_HAVE_VULKAN)  // Windows: Vulkan by default (most dependable there); OpenGL works too
     {"renderer", "HOTD3_RENDERER", "Graphics", "Renderer",
@@ -110,12 +122,10 @@ const std::vector<Option> kOptions = {
      {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"150", "150 ms (about UK to Australia)"}, {"200", "200 ms"}, {"400", "400 ms"}}, "0"},
     {"debug_glow_strength", nullptr, "Debug", "Crosshair glow: coloured halo",
      "With Glowing crosshair on: how strong the halo of the crosshair's own colour is at the top of each glow.",
-     {{"0", "Off"}, {"0.05", "5% (default)"}, {"0.1", "10%"}, {"0.15", "15%"}, {"0.2", "20%"}, {"0.25", "25%"}, {"0.3", "30%"},
-      {"0.4", "40%"}, {"0.5", "50%"}, {"0.6", "60%"}, {"0.8", "80%"}, {"1", "100%"}}, "0.05"},
+     percent_choices(), "5"},
     {"debug_glow_white", nullptr, "Debug", "Crosshair glow: white",
      "With Glowing crosshair on: how far towards white the crosshair itself goes at the top of each glow.",
-     {{"0", "Off"}, {"0.05", "5% (default)"}, {"0.1", "10%"}, {"0.15", "15%"}, {"0.2", "20%"}, {"0.25", "25%"}, {"0.3", "30%"},
-      {"0.4", "40%"}, {"0.5", "50%"}, {"0.6", "60%"}, {"0.8", "80%"}, {"1", "100%"}}, "0.05"},
+     percent_choices(), "5"},
     {"debug_glow_frames", nullptr, "Debug", "Crosshair glow speed",
      "With Glowing crosshair on: how many frames the glow takes to go up, and the same again to come back down.",
      {{"5", "5 frames"}, {"10", "10 frames (default)"}, {"15", "15 frames"}, {"20", "20 frames"}, {"25", "25 frames"},
