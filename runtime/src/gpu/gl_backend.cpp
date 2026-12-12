@@ -185,6 +185,7 @@ std::mutex g_display_m;  // guards g_published, read fences
 std::map<u32, DisplayFrame> g_published;
 
 u64 g_epoch = 0;
+u64 g_continue_digit[2] = {~0ull, ~0ull};  // last frame a continue countdown digit was drawn at each player's side
 int g_trace_hud_why = 0;  // F9 capture: why a draw's HUD move was off (0 on, 1 narrow target, 2 stretched, 3 size, 4 HUD rules)
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
 std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
@@ -2002,6 +2003,21 @@ bool hud_enabled_impl(const DrawState& d) {
     // out of lives, the game is over.") point down at player 1's lives, which go out to the left edge: the
     // box, its text and its pointer go with them (the other tutorial boxes stay where the game puts them).
     // Known by the box's top frame piece and the pointer's, both drawn only for these two boxes.
+    // CONTINUE? and its countdown at a player's side, in a cutscene: out to the edge on that side as in play.
+    // In play it goes out as a shot rating would, which needs the shells up lately and no cutscene; with one
+    // player out when a cutscene starts it went back to the 4:3 place (Harry's F9 capture: the word's tiles at
+    // x 56-240, y 192-224 and the digit's at x 120-176, y 224-288, on the profiles' layer). Known by the word
+    // and digit together: the digit under it was drawn this frame or in the last half second.
+    if (hotd3_profile_layer_w(d.bw0) && d.flat2d && !d.full_screen_2d) {
+        const float ch = d.by1 - d.by0;
+        const bool word = d.by0 >= 188.0f && d.by0 <= 196.0f && ch >= 28.0f && ch <= 36.0f;
+        const bool digit = d.by0 >= 220.0f && d.by0 <= 228.0f && ch >= 60.0f && ch <= 68.0f;
+        const int cs = d.bx0 >= 56.0f && d.bx1 <= 240.0f ? 0 : d.bx0 >= 400.0f && d.bx1 <= 584.0f ? 1 : -1;
+        if ((word || digit) && cs >= 0 && g_continue_digit[cs] != ~0ull && g_continue_digit[cs] + 30 >= g_epoch) {
+            g_hud_sides.assign(g_draw_vertices, cs ? 1.0f : -1.0f);
+            return true;
+        }
+    }
     if (hotd3_profile_layer_w(d.bw0)) {
         static u64 lives_box_epoch = ~0ull;
         if (g_draw_tex0_hash == 0xbc8974acfad69222ull || g_draw_tex0_hash == 0xf20f54605f20b1a0ull) lives_box_epoch = g_epoch;
@@ -3007,6 +3023,7 @@ bool hidden_first_continue(const DrawState& d) {
     const int side = d.bx0 >= 56.0f && d.bx1 <= 240.0f ? 0 : d.bx0 >= 400.0f && d.bx1 <= 584.0f ? 1 : -1;
     if (side < 0) return false;
     static u64 first[2] = {~0ull, ~0ull}, last[2] = {~0ull, ~0ull};
+    if (digit && d.bx1 - d.bx0 <= 40.0f && last[side] == g_epoch) g_continue_digit[side] = g_epoch;  // (under its word, this frame)
     if (digit && first[side] != g_epoch) return false;  // (the digit only with its word)
     if (word) {
         if (last[side] == ~0ull || last[side] + 1 < g_epoch) {

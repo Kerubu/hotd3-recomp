@@ -1005,9 +1005,11 @@ static void model_list_event(Cpu& c, uint32_t entry) {
 // the reload's pump; for any other kind it clears "raised" once the pump is over, and the gun sinks to -3.7 and is
 // hidden. The Xbox version has the same code and a real answer here: the gun shows with a gamepad, not with a light
 // gun. With the setting on, that one caller is told 0; every other caller still gets 2.
+static void gun_clock_restore(uint32_t gun);
 static bool gun_kind(Cpu& c) {
     static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
     const bool view = show && rd<uint32_t>(c.esp) == 0x000956CCu;
+    if (rd<uint32_t>(c.esp) == 0x000956CCu) gun_clock_restore(c.esi);
     if (view) {
         static bool said = false;
         if (!said) std::fprintf(stderr, "[game] show the gun: the gun view is told the player uses a gamepad\n");
@@ -1029,6 +1031,15 @@ static void gun_pose(Cpu& c) {
     const uint32_t gun = c.esi;
     const int p = int8_t(rd<uint8_t>(gun));
     if (p < 0 || p > 1) return;
+    static const bool trace = std::getenv("HOTD3_TRACE_GUN") != nullptr;
+    if (trace && p == 0) {
+        auto f = [](uint32_t a) { float v; uint32_t u = rd<uint32_t>(a); std::memcpy(&v, &u, 4); return v; };
+        const uint32_t an = rd<uint32_t>(gun + 0xA0);
+        std::fprintf(stderr, "[gun] f=%u raised=%u vis=%u rel=%u r5=%u h=%.2f t=%.1f/%.1f aim=%.1f,%.1f kick=%.2f on=%u pos=%.2f,%.2f,%.2f\n",
+                     rd<uint32_t>(0x00279F88u), rd<uint8_t>(gun + 2), rd<uint8_t>(gun + 3), rd<uint8_t>(gun + 4), rd<uint8_t>(gun + 5),
+                     f(gun + 0x10), an ? f(an + 0x18) : -1.f, an ? f(an + 0x1C) : -1.f, f(gun + 0x54), f(gun + 0x58), f(gun + 0x48),
+                     rd<uint8_t>(0x002CB5E0u + uint32_t(p) * 0x34u + 0x10u), f(gun + 0x0C), f(gun + 0x10), f(gun + 0x14));
+    }
     static uint32_t good[2][4];  // the pose's two numbers and the gun's eased aim
     static bool have[2] = {false, false};
     const bool on_screen = rd<uint8_t>(0x002CB5E0u + uint32_t(p) * 0x34u + 0x10u) != 0;
@@ -1044,6 +1055,46 @@ static void gun_pose(Cpu& c) {
         wr<uint32_t>(gun + 0x54, good[p][2]);
         wr<uint32_t>(gun + 0x58, good[p][3]);
     }
+}
+
+// Show the gun: the reload is drawn as the gun swinging up beside the player, pumped, and dropped back: the pump
+// animation (two animated parts, clock at +0x18, end at +0x1C) plus an extra move of (-1.0, -1.7, -2.4) eased in
+// and out. That is how the arcade brings the hidden gun into view, but with the gun always shown it jumps up and
+// back down (Harry: "the gun moves up, then back down after reloading"; "the gun still goes up by one frame").
+// So the gun is drawn standing still: the extra move is left out, and for the drawing the animation's clock reads
+// its end (the rest pose). The real clock is put back at the start of the next update, so the reload takes as long.
+static bool gun_still() {
+    static const bool on = [] {
+        const char* e = std::getenv("HOTD3_SHOW_GUN");
+        return e && !std::strcmp(e, "1") && !std::getenv("HOTD3_GUN_RELOAD_ANIM");
+    }();
+    return on;
+}
+static uint32_t g_gun_clock[2][2];
+static bool g_gun_clock_held[2] = {false, false};
+static void gun_clock_restore(uint32_t gun) {
+    const int p = int8_t(rd<uint8_t>(gun));
+    if (p < 0 || p > 1 || !g_gun_clock_held[p]) return;
+    g_gun_clock_held[p] = false;
+    for (int k = 0; k < 2; ++k)
+        if (const uint32_t part = rd<uint32_t>(gun + 0xA0 + 4 * k)) wr<uint32_t>(part + 0x18, g_gun_clock[p][k]);
+}
+static void gun_reload_lift(Cpu& c) {
+    if (rd<uint32_t>(c.esp) != 0x00095CD4u || !gun_still()) return;
+    wr<uint32_t>(c.esp + 4, 0);
+    wr<uint32_t>(c.esp + 8, 0);
+    wr<uint32_t>(c.esp + 12, 0);
+    const uint32_t gun = c.esi;
+    const int p = int8_t(rd<uint8_t>(gun));
+    // (Scene 6 doesn't pass the place the clock is put back, so it keeps its animation.)
+    if (p < 0 || p > 1 || g_gun_clock_held[p] || rd<uint32_t>(0x0027A410u) == 6) return;
+    const uint32_t a = rd<uint32_t>(gun + 0xA0), b = rd<uint32_t>(gun + 0xA4);
+    if (!a || !b) return;
+    g_gun_clock[p][0] = rd<uint32_t>(a + 0x18);
+    g_gun_clock[p][1] = rd<uint32_t>(b + 0x18);
+    g_gun_clock_held[p] = true;
+    wr<uint32_t>(a + 0x18, rd<uint32_t>(a + 0x1C));
+    wr<uint32_t>(b + 0x18, rd<uint32_t>(b + 0x1C));
 }
 
 bool guest_replace(Cpu& c, uint32_t entry) {
@@ -1234,6 +1285,7 @@ static void wide_aim(Cpu& c) {
 
 void guest_hook(Cpu& c, uint32_t entry) {
     if (entry == 0x0003b2a0) { gun_pose(c); return; }
+    if (entry == 0x000f7fa0) { gun_reload_lift(c); return; }
     switch (entry) {
         case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting
             wide_aim(c);

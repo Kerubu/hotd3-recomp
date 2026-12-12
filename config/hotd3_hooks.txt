@@ -34,3 +34,4 @@ replace 0x000b0170  # (this: ecx, list) a model list is unloaded: its models are
 0x000b0c40  # (model list record) the loader's load job for a list, one step
 replace 0x000b02e0  # (this: ecx, job) the loader's unload job for a list (checks no entry is in use, then unloads): at the top priority
 0x0003b2a0  # (Show the gun, hooks.cpp gun_pose) the gun view works out its pose from the aim: held still while the aim is off the screen
+0x000f7fa0  # (Show the gun, hooks.cpp gun_reload_lift) a move is added to the current matrix: the gun view's extra lift while it reloads is left out
