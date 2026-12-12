@@ -17,18 +17,6 @@ namespace hotd3::settings {
 namespace {
 std::map<std::string, std::string> g_values;
 
-// 0% to 100% in steps of 1 (values "0" to "100").
-std::vector<Choice> percent_choices() {
-    static const std::vector<std::pair<std::string, std::string>> text = [] {
-        std::vector<std::pair<std::string, std::string>> t;
-        for (int i = 0; i <= 100; ++i) t.push_back({std::to_string(i), i == 0 ? std::string("Off") : std::to_string(i) + "%"});
-        return t;
-    }();
-    std::vector<Choice> out;
-    for (const auto& t : text) out.push_back({t.first.c_str(), t.second.c_str()});
-    return out;
-}
-
 const std::vector<Option> kOptions = {
 #if defined(_WIN32) && defined(HOTD3_HAVE_VULKAN)  // Windows: Vulkan by default (most dependable there); OpenGL works too
     {"renderer", "HOTD3_RENDERER", "Graphics", "Renderer",
@@ -120,13 +108,6 @@ const std::vector<Option> kOptions = {
      "Holds every netplay packet this PC receives for this long, as a far-away connection would. Both PCs should "
      "use the same value.",
      {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"150", "150 ms (about UK to Australia)"}, {"200", "200 ms"}, {"400", "400 ms"}}, "0"},
-    {"debug_glow_strength", nullptr, "Debug", "Crosshair glow strength",
-     "With Glowing crosshair on: how much of the crosshair's own light is added on top of it at the top of each "
-     "glow (50%: one more copy of it; 100%: two more).",
-     percent_choices(), "50"},
-    {"debug_glow_white", nullptr, "Debug", "Crosshair glow whiteness",
-     "With Glowing crosshair on: how far towards white the crosshair itself also goes at the top of each glow.",
-     percent_choices(), "0"},
     {"shader_cache", "HOTD3_SHADER_CACHE", "Graphics", "Shader cache",
      "On: shaders the game has used are kept on disk (about 50 MB in work/shadercache) and built at "
      "startup, so play is smooth. Off: nothing is kept; every shader is built the first time it is "
@@ -164,7 +145,7 @@ const std::vector<Option> kOptions = {
      "(the game's own reload mark, as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
     {"crosshair_glow", "HOTD3_CROSSHAIR_GLOW", "Display", "Glowing crosshair",
-     "The crosshair pulses with a glow of its own colour, as in the PlayStation 3 version: 10 frames up, "
+     "The crosshair pulses brighter and back, as in the PlayStation 3 version: 10 frames up, "
      "then 10 frames back down to normal.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",

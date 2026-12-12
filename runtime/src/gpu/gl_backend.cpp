@@ -3870,23 +3870,14 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         float* r = reinterpret_cast<float*>(g_dev->stream(48, g_dev->ubo_align(), ubo));
         if (!r) return;
         // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 10 frames up to a
-        // glow of the image's own colour, 10 frames back down, over and over (Harry's choices: 5% of the halo and 5% towards white, 10 frames).
+        // brighter mark, 10 frames back down, over and over.
         static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
-        // (Debug page: HOTD3_CROSSHAIR_GLOW_STRENGTH the halo, _WHITE the lift towards white, _FRAMES each way.)
-        static const auto env_f = [](const char* name, float def) {
-            const char* e = std::getenv(name);
-            return e && *e ? std::clamp(float(std::atof(e)) / 100.0f, 0.0f, 1.0f) : def;  // (a percentage)
-        };
-        static const float glow_halo = env_f("HOTD3_CROSSHAIR_GLOW_STRENGTH", 0.5f), glow_white = env_f("HOTD3_CROSSHAIR_GLOW_WHITE", 0.0f);
-        static const int glow_n = [] {
-            const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_FRAMES");
-            const int v = e ? std::atoi(e) : 0;
-            return v > 0 ? std::min(v, 600) : 10;
-        }();
-        const int gt = int(g_epoch % u64(glow_n * 2));
-        const float gk = glow ? float(gt < glow_n ? gt : glow_n * 2 - gt) / float(glow_n) : 0.0f;
-        r[4] = gk * glow_halo;
-        r[8] = gk * glow_white;
+        // (Harry's choices, by eye against a video of it: 45% strength -- 0.9 more copies of the mark added at the
+        // top -- and 10% towards white.)
+        const int gt = int(g_epoch % 20);
+        const float gk = glow ? float(gt < 10 ? gt : 20 - gt) / 10.0f : 0.0f;
+        r[4] = gk * 0.45f;
+        r[8] = gk * 0.10f;
         r[9] = r[10] = r[11] = 0.0f;
         for (int c = 0; c < 3; ++c) r[5 + c] = tint[p][c];
         r[0] = (cx - qw) / float(w) * 2.0f - 1.0f;  // (twice the image's size: room for the glow)
