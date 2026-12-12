@@ -372,12 +372,13 @@ void debug_stage_start(Cpu& c) {
     // Chapters 2-4: the stage's direction. The route choice after a chapter (fn 0x68AA0, table 0x1E1A58: {stage,
     // first path segment} per choice, two sets of three) sets the next stage, its first segment (0x279EA0, made the
     // segment 0x277134 when the chapter before ends) and its flag 0x279E90[stage] (segment 0, or for stage 3 not 0).
-    // Normal: the choice starting at segment 0; reversed: the other one (stage 2 at 8, 3 at 8, 4 at 13).
+    // Reversed: the choice starting at segment 0; normal: the other one (stage 2 at 8, 3 at 8, 4 at 13).
+    // (It was the other way around at first -- Harry: "it should be the other way around".)
     if (s >= 2 && s <= 4) {
         const char* e = std::getenv("HOTD3_DEBUG_REVERSED");
         const bool rev = e && !std::strcmp(e, "on");
         static const uint16_t kRevSeg[5] = {0, 0, 8, 8, 13};
-        const uint16_t seg = rev ? kRevSeg[s] : 0;
+        const uint16_t seg = rev ? 0 : kRevSeg[s];
         const bool flag = s == 3 ? seg != 0 : seg == 0;
         wr<uint16_t>(0x00279EA0, seg);
         wr<uint16_t>(0x00277134, seg);
