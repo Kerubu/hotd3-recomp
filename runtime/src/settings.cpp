@@ -144,6 +144,10 @@ const std::vector<Option> kOptions = {
      "With the game's gun marks: while you reload, the mark shows an X in place of the centre dot "
      "(the game's own reload mark, as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"crosshair_glow", "HOTD3_CROSSHAIR_GLOW", "Display", "Glowing crosshair",
+     "The crosshair pulses brighter and back, as in the PlayStation 3 version: 20 frames up to a brighter white, "
+     "then 20 frames back down to normal.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
      "In play it shows while your shotgun shells are on screen.",

@@ -3795,17 +3795,20 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         if (!rgba || sw <= 0 || sh <= 0) continue;
         if (!prog) {
             prog = g_dev->program(
-                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; };\n"
-                "layout(location = 0) out vec2 vTex;\n"
+                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; vec4 uGlow; };\n"
+                "layout(location = 0) out vec2 vTex;\nlayout(location = 1) out float vGlow;\n"
                 "void main() {\n"
                 "    const vec2 c[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(0,1), vec2(1,0), vec2(1,1), vec2(0,1));\n"
                 "    vec2 q = c[VERTEX_ID];\n"
                 "    vTex = q;\n"
+                "    vGlow = uGlow.x;\n"
                 "    gl_Position = vec4(mix(uRect.xy, uRect.zw, q), 0.0, 1.0);\n"
                 "}\n",
                 "#version 450\nlayout(binding = 4) uniform sampler2D img;\n"
-                "layout(location = 0) in vec2 vTex;\nlayout(location = 0) out vec4 oColor;\n"
-                "void main() { oColor = texture(img, vTex); }\n");
+                "layout(location = 0) in vec2 vTex;\nlayout(location = 1) in float vGlow;\n"
+                "layout(location = 0) out vec4 oColor;\n"
+                // Glow: the colours lifted towards white (premultiplied, so white is the pixel's own alpha).
+                "void main() { vec4 c = texture(img, vTex); c.rgb = mix(c.rgb, vec3(c.a), vGlow); oColor = c; }\n");
             if (!prog) return;
         }
         if (!tex[p] || tw[p] != sw || th[p] != sh || tver[p] != ver) {
@@ -3840,8 +3843,14 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
             any = true;
         }
         dev::Slice ubo;
-        float* r = reinterpret_cast<float*>(g_dev->stream(16, g_dev->ubo_align(), ubo));
+        float* r = reinterpret_cast<float*>(g_dev->stream(32, g_dev->ubo_align(), ubo));
         if (!r) return;
+        // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 20 frames up to a
+        // brighter white, 20 frames back down, over and over.
+        static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
+        const int gt = int(g_epoch % 40);
+        r[4] = glow ? float(gt < 20 ? gt : 40 - gt) / 20.0f * 0.6f : 0.0f;
+        r[5] = r[6] = r[7] = 0.0f;
         r[0] = (cx - qw / 2) / float(w) * 2.0f - 1.0f;
         r[1] = (cy - qh / 2) / float(h) * 2.0f - 1.0f;
         r[2] = (cx + qw / 2) / float(w) * 2.0f - 1.0f;
