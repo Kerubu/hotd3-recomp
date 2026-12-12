@@ -3796,24 +3796,28 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         if (!rgba || sw <= 0 || sh <= 0) continue;
         if (!prog) {
             prog = g_dev->program(
-                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; vec4 uGlow; };\n"
+                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; vec4 uGlow; vec4 uWhite; };\n"
                 "layout(location = 0) out vec2 vTex;\nlayout(location = 1) out vec4 vGlow;\n"
+                "layout(location = 2) out float vWhite;\n"
                 "void main() {\n"
                 "    const vec2 c[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(0,1), vec2(1,0), vec2(1,1), vec2(0,1));\n"
                 "    vec2 q = c[VERTEX_ID];\n"
                 // (The quad is twice the image's size, so a glow has room around it.)
                 "    vTex = (q - 0.5) * 2.0 + 0.5;\n"
                 "    vGlow = uGlow;\n"
+                "    vWhite = uWhite.x;\n"
                 "    gl_Position = vec4(mix(uRect.xy, uRect.zw, q), 0.0, 1.0);\n"
                 "}\n",
                 "#version 450\nlayout(binding = 4) uniform sampler2D img;\n"
                 "layout(location = 0) in vec2 vTex;\nlayout(location = 1) in vec4 vGlow;\n"
+                "layout(location = 2) in float vWhite;\n"
                 "layout(location = 0) out vec4 oColor;\n"
                 "vec4 px(vec2 t) { return all(greaterThanEqual(t, vec2(0.0))) && all(lessThanEqual(t, vec2(1.0))) ? texture(img, t) : vec4(0.0); }\n"
                 // Glow (vGlow.x, 0 none; .yzw the image's own colour): the image lifted towards white by that much, and
                 // a soft halo of its colour around it, added to the picture (premultiplied: alpha stays the image's).
                 "void main() {\n"
                 "    vec4 c = px(vTex);\n"
+                "    c.rgb = mix(c.rgb, vec3(c.a), vWhite);\n"
                 "    if (vGlow.x > 0.0) {\n"
                 "        float halo = 0.0;\n"
                 "        for (int i = 0; i < 12; ++i) {\n"
@@ -3822,7 +3826,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 "            halo += px(vTex + d * 0.035).a + px(vTex + d * 0.075).a * 0.7 + px(vTex + d * 0.12).a * 0.4;\n"
                 "        }\n"
                 "        halo = min(halo / 12.0, 1.0);\n"
-                "        c.rgb = mix(c.rgb, vec3(c.a), vGlow.x) + vGlow.yzw * halo * vGlow.x * 1.6 * (1.0 - c.a * 0.5);\n"
+                "        c.rgb += vGlow.yzw * halo * vGlow.x * 1.6 * (1.0 - c.a * 0.5);\n"
                 "    }\n"
                 "    oColor = c;\n"
                 "}\n");
@@ -3870,13 +3874,27 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
             any = true;
         }
         dev::Slice ubo;
-        float* r = reinterpret_cast<float*>(g_dev->stream(32, g_dev->ubo_align(), ubo));
+        float* r = reinterpret_cast<float*>(g_dev->stream(48, g_dev->ubo_align(), ubo));
         if (!r) return;
         // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 10 frames up to a
         // glow of the image's own colour, 10 frames back down, over and over (Harry's choices: 5% of the halo and 5% towards white, 10 frames).
         static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
-        const int gt = int(g_epoch % 20);
-        r[4] = glow ? float(gt < 10 ? gt : 20 - gt) / 10.0f * 0.05f : 0.0f;
+        // (Debug page: HOTD3_CROSSHAIR_GLOW_STRENGTH the halo, _WHITE the lift towards white, _FRAMES each way.)
+        static const auto env_f = [](const char* name, float def) {
+            const char* e = std::getenv(name);
+            return e && *e ? std::clamp(float(std::atof(e)), 0.0f, 1.0f) : def;
+        };
+        static const float glow_halo = env_f("HOTD3_CROSSHAIR_GLOW_STRENGTH", 0.05f), glow_white = env_f("HOTD3_CROSSHAIR_GLOW_WHITE", 0.05f);
+        static const int glow_n = [] {
+            const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_FRAMES");
+            const int v = e ? std::atoi(e) : 0;
+            return v > 0 ? std::min(v, 600) : 10;
+        }();
+        const int gt = int(g_epoch % u64(glow_n * 2));
+        const float gk = glow ? float(gt < glow_n ? gt : glow_n * 2 - gt) / float(glow_n) : 0.0f;
+        r[4] = gk * glow_halo;
+        r[8] = gk * glow_white;
+        r[9] = r[10] = r[11] = 0.0f;
         for (int c = 0; c < 3; ++c) r[5 + c] = tint[p][c];
         r[0] = (cx - qw) / float(w) * 2.0f - 1.0f;  // (twice the image's size: room for the glow)
         r[1] = (cy - qh) / float(h) * 2.0f - 1.0f;
