@@ -3848,8 +3848,19 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 20 frames up to a
         // brighter white, 20 frames back down, over and over.
         static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
-        const int gt = int(g_epoch % 40);
-        r[4] = glow ? float(gt < 20 ? gt : 40 - gt) / 20.0f * 0.6f : 0.0f;
+        // (Debug page: its strength, HOTD3_CROSSHAIR_GLOW_STRENGTH, and frames each way, HOTD3_CROSSHAIR_GLOW_FRAMES.)
+        static const float glow_top = [] {
+            const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_STRENGTH");
+            const float v = e ? float(std::atof(e)) : 0.0f;
+            return v > 0 ? std::min(v, 1.0f) : 0.6f;
+        }();
+        static const int glow_n = [] {
+            const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_FRAMES");
+            const int v = e ? std::atoi(e) : 0;
+            return v > 0 ? std::min(v, 600) : 20;
+        }();
+        const int gt = int(g_epoch % u64(glow_n * 2));
+        r[4] = glow ? float(gt < glow_n ? gt : glow_n * 2 - gt) / float(glow_n) * glow_top : 0.0f;
         r[5] = r[6] = r[7] = 0.0f;
         r[0] = (cx - qw / 2) / float(w) * 2.0f - 1.0f;
         r[1] = (cy - qh / 2) / float(h) * 2.0f - 1.0f;

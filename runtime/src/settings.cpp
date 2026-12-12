@@ -108,6 +108,14 @@ const std::vector<Option> kOptions = {
      "Holds every netplay packet this PC receives for this long, as a far-away connection would. Both PCs should "
      "use the same value.",
      {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"150", "150 ms (about UK to Australia)"}, {"200", "200 ms"}, {"400", "400 ms"}}, "0"},
+    {"debug_glow_strength", nullptr, "Debug", "Crosshair glow strength",
+     "With Glowing crosshair on: how far towards white the crosshair goes at the top of each glow.",
+     {{"0.2", "20%"}, {"0.3", "30%"}, {"0.4", "40%"}, {"0.5", "50%"}, {"0.6", "60% (default)"}, {"0.7", "70%"}, {"0.8", "80%"},
+      {"0.9", "90%"}, {"1", "100% (all white)"}}, "0.6"},
+    {"debug_glow_frames", nullptr, "Debug", "Crosshair glow speed",
+     "With Glowing crosshair on: how many frames the glow takes to go up, and the same again to come back down.",
+     {{"5", "5 frames"}, {"10", "10 frames"}, {"15", "15 frames"}, {"20", "20 frames (default)"}, {"25", "25 frames"},
+      {"30", "30 frames"}, {"40", "40 frames"}, {"60", "60 frames"}}, "20"},
     {"shader_cache", "HOTD3_SHADER_CACHE", "Graphics", "Shader cache",
      "On: shaders the game has used are kept on disk (about 50 MB in work/shadercache) and built at "
      "startup, so play is smooth. Off: nothing is kept; every shader is built the first time it is "
