@@ -120,8 +120,8 @@ const std::vector<Option> kOptions = {
      "Holds every netplay packet this PC receives for this long, as a far-away connection would. Both PCs should "
      "use the same value.",
      {{"0", "None"}, {"50", "50 ms"}, {"100", "100 ms"}, {"150", "150 ms (about UK to Australia)"}, {"200", "200 ms"}, {"400", "400 ms"}}, "0"},
-    {"debug_glow_strength", nullptr, "Debug", "Crosshair glow",
-     "With Glowing crosshair on: how strong the halo of the crosshair's own colour is at the top of each glow.",
+    {"debug_glow_strength", nullptr, "Debug", "Crosshair glow vibrance",
+     "With Glowing crosshair on: how much stronger the crosshair's colours get at the top of each glow.",
      percent_choices(), "5"},
     {"debug_glow_white", nullptr, "Debug", "Crosshair glow brightness",
      "With Glowing crosshair on: how far towards white the crosshair itself goes at the top of each glow.",

@@ -3813,21 +3813,18 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 "layout(location = 2) in float vWhite;\n"
                 "layout(location = 0) out vec4 oColor;\n"
                 "vec4 px(vec2 t) { return all(greaterThanEqual(t, vec2(0.0))) && all(lessThanEqual(t, vec2(1.0))) ? texture(img, t) : vec4(0.0); }\n"
-                // Glow (vGlow.x, 0 none; .yzw the image's own colour): the image lifted towards white by that much, and
-                // a soft halo of its colour around it, added to the picture (premultiplied: alpha stays the image's).
+                // Glow: vWhite lifts the image towards white; vGlow.x is vibrance -- its colours made stronger, the
+                // duller ones most (premultiplied: worked on the plain colour, alpha unchanged).
                 "void main() {\n"
                 "    vec4 c = px(vTex);\n"
-                "    c.rgb = mix(c.rgb, vec3(c.a), vWhite);\n"
-                "    if (vGlow.x > 0.0) {\n"
-                "        float halo = 0.0;\n"
-                "        for (int i = 0; i < 12; ++i) {\n"
-                "            float a = float(i) * 0.5236;\n"
-                "            vec2 d = vec2(cos(a), sin(a));\n"
-                "            halo += px(vTex + d * 0.035).a + px(vTex + d * 0.075).a * 0.7 + px(vTex + d * 0.12).a * 0.4;\n"
-                "        }\n"
-                "        halo = min(halo / 12.0, 1.0);\n"
-                "        c.rgb += vGlow.yzw * halo * vGlow.x * 1.6 * (1.0 - c.a * 0.5);\n"
+                "    if (vGlow.x > 0.0 && c.a > 0.0) {\n"
+                "        vec3 col = c.rgb / c.a;\n"
+                "        float lum = dot(col, vec3(0.299, 0.587, 0.114));\n"
+                "        float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));\n"
+                "        col = clamp(mix(vec3(lum), col, 1.0 + vGlow.x * 3.0 * (1.0 - sat)), 0.0, 1.0);\n"
+                "        c.rgb = col * c.a;\n"
                 "    }\n"
+                "    c.rgb = mix(c.rgb, vec3(c.a), vWhite);\n"
                 "    oColor = c;\n"
                 "}\n");
             if (!prog) return;
