@@ -3785,6 +3785,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
     static dev::Tex tex[2];
     static int tw[2] = {}, th[2] = {};
     static uint64_t tver[2] = {};
+    static float tint[2][3] = {{1, 1, 1}, {1, 1, 1}};  // each image's own colour (for its glow)
     bool any = false;
     for (int p = 0; p < 2; ++p) {
         float ax, ay, size;
@@ -3796,19 +3797,35 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         if (!prog) {
             prog = g_dev->program(
                 "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; vec4 uGlow; };\n"
-                "layout(location = 0) out vec2 vTex;\nlayout(location = 1) out float vGlow;\n"
+                "layout(location = 0) out vec2 vTex;\nlayout(location = 1) out vec4 vGlow;\n"
                 "void main() {\n"
                 "    const vec2 c[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(0,1), vec2(1,0), vec2(1,1), vec2(0,1));\n"
                 "    vec2 q = c[VERTEX_ID];\n"
-                "    vTex = q;\n"
-                "    vGlow = uGlow.x;\n"
+                // (The quad is twice the image's size, so a glow has room around it.)
+                "    vTex = (q - 0.5) * 2.0 + 0.5;\n"
+                "    vGlow = uGlow;\n"
                 "    gl_Position = vec4(mix(uRect.xy, uRect.zw, q), 0.0, 1.0);\n"
                 "}\n",
                 "#version 450\nlayout(binding = 4) uniform sampler2D img;\n"
-                "layout(location = 0) in vec2 vTex;\nlayout(location = 1) in float vGlow;\n"
+                "layout(location = 0) in vec2 vTex;\nlayout(location = 1) in vec4 vGlow;\n"
                 "layout(location = 0) out vec4 oColor;\n"
-                // Glow: the colours lifted towards white (premultiplied, so white is the pixel's own alpha).
-                "void main() { vec4 c = texture(img, vTex); c.rgb = mix(c.rgb, vec3(c.a), vGlow); oColor = c; }\n");
+                "vec4 px(vec2 t) { return all(greaterThanEqual(t, vec2(0.0))) && all(lessThanEqual(t, vec2(1.0))) ? texture(img, t) : vec4(0.0); }\n"
+                // Glow (vGlow.x, 0 none; .yzw the image's own colour): the image brighter in its own colours, and
+                // a soft halo of its colour around it, added to the picture (premultiplied: alpha stays the image's).
+                "void main() {\n"
+                "    vec4 c = px(vTex);\n"
+                "    if (vGlow.x > 0.0) {\n"
+                "        float halo = 0.0;\n"
+                "        for (int i = 0; i < 12; ++i) {\n"
+                "            float a = float(i) * 0.5236;\n"
+                "            vec2 d = vec2(cos(a), sin(a));\n"
+                "            halo += px(vTex + d * 0.035).a + px(vTex + d * 0.075).a * 0.7 + px(vTex + d * 0.12).a * 0.4;\n"
+                "        }\n"
+                "        halo = min(halo / 12.0, 1.0);\n"
+                "        c.rgb = min(c.rgb * (1.0 + vGlow.x), vec3(c.a)) + vGlow.yzw * halo * vGlow.x * 1.6 * (1.0 - c.a * 0.5);\n"
+                "    }\n"
+                "    oColor = c;\n"
+                "}\n");
             if (!prog) return;
         }
         if (!tex[p] || tw[p] != sw || th[p] != sh || tver[p] != ver) {
@@ -3821,6 +3838,16 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 px[i] = a << 24 | (q[0] * a / 255) << 16 | (q[1] * a / 255) << 8 | (q[2] * a / 255);
             }
             g_dev->upload(tex[p], 0, 0, 0, 0, sw, sh, px.data(), px.size() * 4);
+            // Its colour: the average of its coloured pixels (the grey and white ones say nothing), at full strength.
+            double sum[3] = {};
+            for (size_t i = 0; i < px.size(); ++i) {
+                const uint8_t* q = &(*rgba)[i * 4];
+                const int hi = std::max({q[0], q[1], q[2]}), lo = std::min({q[0], q[1], q[2]});
+                const double wgt = double(hi - lo) * q[3];
+                for (int c = 0; c < 3; ++c) sum[c] += q[c] * wgt;
+            }
+            const double top = std::max({sum[0], sum[1], sum[2]});
+            for (int c = 0; c < 3; ++c) tint[p][c] = top > 0 ? float(sum[c] / top) : 1.0f;
             tw[p] = sw;
             th[p] = sh;
             tver[p] = ver;
@@ -3845,27 +3872,16 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         dev::Slice ubo;
         float* r = reinterpret_cast<float*>(g_dev->stream(32, g_dev->ubo_align(), ubo));
         if (!r) return;
-        // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 20 frames up to a
-        // brighter white, 20 frames back down, over and over.
+        // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 10 frames up to a
+        // glow of the image's own colour, 10 frames back down, over and over (Harry's choices: half strength, 10 frames).
         static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
-        // (Debug page: its strength, HOTD3_CROSSHAIR_GLOW_STRENGTH, and frames each way, HOTD3_CROSSHAIR_GLOW_FRAMES.)
-        static const float glow_top = [] {
-            const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_STRENGTH");
-            const float v = e ? float(std::atof(e)) : 0.0f;
-            return v > 0 ? std::min(v, 1.0f) : 0.6f;
-        }();
-        static const int glow_n = [] {
-            const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_FRAMES");
-            const int v = e ? std::atoi(e) : 0;
-            return v > 0 ? std::min(v, 600) : 20;
-        }();
-        const int gt = int(g_epoch % u64(glow_n * 2));
-        r[4] = glow ? float(gt < glow_n ? gt : glow_n * 2 - gt) / float(glow_n) * glow_top : 0.0f;
-        r[5] = r[6] = r[7] = 0.0f;
-        r[0] = (cx - qw / 2) / float(w) * 2.0f - 1.0f;
-        r[1] = (cy - qh / 2) / float(h) * 2.0f - 1.0f;
-        r[2] = (cx + qw / 2) / float(w) * 2.0f - 1.0f;
-        r[3] = (cy + qh / 2) / float(h) * 2.0f - 1.0f;
+        const int gt = int(g_epoch % 20);
+        r[4] = glow ? float(gt < 10 ? gt : 20 - gt) / 10.0f * 0.5f : 0.0f;
+        for (int c = 0; c < 3; ++c) r[5 + c] = tint[p][c];
+        r[0] = (cx - qw) / float(w) * 2.0f - 1.0f;  // (twice the image's size: room for the glow)
+        r[1] = (cy - qh) / float(h) * 2.0f - 1.0f;
+        r[2] = (cx + qw) / float(w) * 2.0f - 1.0f;
+        r[3] = (cy + qh) / float(h) * 2.0f - 1.0f;
         dev::DrawCall dc;
         dc.prog = prog;
         dc.ubo0 = ubo;
