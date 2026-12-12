@@ -3813,18 +3813,14 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 "layout(location = 2) in float vWhite;\n"
                 "layout(location = 0) out vec4 oColor;\n"
                 "vec4 px(vec2 t) { return all(greaterThanEqual(t, vec2(0.0))) && all(lessThanEqual(t, vec2(1.0))) ? texture(img, t) : vec4(0.0); }\n"
-                // Glow: vWhite lifts the image towards white; vGlow.x is vibrance -- its colours made stronger, the
-                // duller ones most (premultiplied: worked on the plain colour, alpha unchanged).
+                // Glow, as the PlayStation 3 version's looks in a video of it (the mark pulsing from orange to a pale
+                // yellow, its edges thicker and the faint fill brighter, a 20-frame cycle): the image added to
+                // itself -- vGlow.x more copies of it, added to the picture (premultiplied: alpha unchanged, so the
+                // extra light is purely added). vWhite also lifts it towards white.
                 "void main() {\n"
                 "    vec4 c = px(vTex);\n"
-                "    if (vGlow.x > 0.0 && c.a > 0.0) {\n"
-                "        vec3 col = c.rgb / c.a;\n"
-                "        float lum = dot(col, vec3(0.299, 0.587, 0.114));\n"
-                "        float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));\n"
-                "        col = clamp(mix(vec3(lum), col, 1.0 + vGlow.x * 3.0 * (1.0 - sat)), 0.0, 1.0);\n"
-                "        c.rgb = col * c.a;\n"
-                "    }\n"
                 "    c.rgb = mix(c.rgb, vec3(c.a), vWhite);\n"
+                "    c.rgb *= 1.0 + vGlow.x * 2.0;\n"
                 "    oColor = c;\n"
                 "}\n");
             if (!prog) return;
@@ -3881,7 +3877,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
             const char* e = std::getenv(name);
             return e && *e ? std::clamp(float(std::atof(e)) / 100.0f, 0.0f, 1.0f) : def;  // (a percentage)
         };
-        static const float glow_halo = env_f("HOTD3_CROSSHAIR_GLOW_STRENGTH", 0.05f), glow_white = env_f("HOTD3_CROSSHAIR_GLOW_WHITE", 0.05f);
+        static const float glow_halo = env_f("HOTD3_CROSSHAIR_GLOW_STRENGTH", 0.5f), glow_white = env_f("HOTD3_CROSSHAIR_GLOW_WHITE", 0.0f);
         static const int glow_n = [] {
             const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW_FRAMES");
             const int v = e ? std::atoi(e) : 0;
