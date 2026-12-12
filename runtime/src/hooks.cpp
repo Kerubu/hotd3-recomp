@@ -1020,6 +1020,32 @@ static bool gun_kind(Cpu& c) {
     return true;
 }
 
+// Show the gun: the gun's pose follows the player's aim. While the aim is off the screen (a reload) the game
+// aims the gun at 0,0 instead, which made it jump for a frame (Harry: "it still moves up for one frame"). Keep
+// the last pose from an aim on the screen until the aim is back.
+static void gun_pose(Cpu& c) {
+    static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
+    if (!show || rd<uint32_t>(c.esp) != 0x00095A09u) return;
+    const uint32_t gun = c.esi;
+    const int p = int8_t(rd<uint8_t>(gun));
+    if (p < 0 || p > 1) return;
+    static uint32_t good[2][4];  // the pose's two numbers and the gun's eased aim
+    static bool have[2] = {false, false};
+    const bool on_screen = rd<uint8_t>(0x002CB5E0u + uint32_t(p) * 0x34u + 0x10u) != 0;
+    if (on_screen) {
+        good[p][0] = rd<uint32_t>(c.esp + 4);
+        good[p][1] = rd<uint32_t>(c.esp + 8);
+        good[p][2] = rd<uint32_t>(gun + 0x54);
+        good[p][3] = rd<uint32_t>(gun + 0x58);
+        have[p] = true;
+    } else if (have[p]) {
+        wr<uint32_t>(c.esp + 4, good[p][0]);
+        wr<uint32_t>(c.esp + 8, good[p][1]);
+        wr<uint32_t>(gun + 0x54, good[p][2]);
+        wr<uint32_t>(gun + 0x58, good[p][3]);
+    }
+}
+
 bool guest_replace(Cpu& c, uint32_t entry) {
     if (entry == 0x000118b0) return gun_kind(c);
     if (entry == 0x00119070) return native_inflate(c);
@@ -1207,6 +1233,7 @@ static void wide_aim(Cpu& c) {
 }
 
 void guest_hook(Cpu& c, uint32_t entry) {
+    if (entry == 0x0003b2a0) { gun_pose(c); return; }
     switch (entry) {
         case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting
             wide_aim(c);
