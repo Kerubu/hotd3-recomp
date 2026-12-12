@@ -292,16 +292,11 @@ const std::vector<Option> kOptions = {
     {"pad_sensitivity", nullptr, "Controls", "Gamepad aim speed",
      "How fast a gamepad stick moves the crosshair.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}}, "1"},
-    {"pad_gyro", nullptr, "Controls", "Gamepad motion controls",
-     "Aim by moving the gamepad itself (DualSense, DualShock 4, Switch Pro, Steam Deck): turn or tilt it and the "
-     "crosshair follows. On: for every player whose Aim is a gamepad stick, with the stick. (Aim with \"Gamepad (motion)\" "
-     "has it whatever is set here.)",
-     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"pad_gyro_x", nullptr, "Controls", "Motion sensitivity, left and right",
-     "How far the crosshair moves sideways as you turn the gamepad.",
+     "Aim with \"Gamepad (motion)\": how far the crosshair moves sideways as you turn the gamepad.",
      {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}, {"4", "400%"}}, "1"},
     {"pad_gyro_y", nullptr, "Controls", "Motion sensitivity, up and down",
-     "How far the crosshair moves up and down as you tilt the gamepad.",
+     "Aim with \"Gamepad (motion)\": how far the crosshair moves up and down as you tilt the gamepad.",
      {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}, {"4", "400%"}}, "1"},
     {"pad_rumble", nullptr, "Controls", "Gamepad vibration",
      "A short click of vibration when your shotgun fires, and a heavy one when you take a hit.",

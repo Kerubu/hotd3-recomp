@@ -1211,9 +1211,9 @@ void update() {
                 // crosshair too, as far as the gamepad turns -- turning left or right moves it sideways, tilting up or
                 // down moves it up or down. 100%: the screen's width for about 40 degrees. (SDL: radians a second,
                 // x the pitch, positive tilting up; y the yaw, positive turning left.)
-                // (For a player whose Aim is "Gamepad (motion)", or for every stick-aiming player with the setting on.)
-                static const bool gyro_all = settings::get("pad_gyro") == "on";
-                if (gyro_all || p.aim == "pad_motion") {
+                // (For a player whose Aim is "Gamepad (motion)". There was a separate On/Off setting for every
+                // stick-aiming player before that choice: Harry, "you should probably remove this".)
+                if (p.aim == "pad_motion") {
                     static const auto pct = [](const char* k) {
                         const float v = float(std::atof(settings::get(k).c_str()));
                         return v > 0.05f ? v : 1.0f;
