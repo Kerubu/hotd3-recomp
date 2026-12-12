@@ -1798,6 +1798,9 @@ bool hud_enabled(const DrawState& d) {
             if (d.bx0 <= k.x1 + 1.0f && k.x0 <= d.bx1 + 1.0f && d.by0 < k.y1 && k.y0 < d.by1 &&
                 std::fabs(d.by0 - k.y0) <= 2.0f && std::max(h, kh) <= 2.0f * std::max(1.0f, std::min(h, kh))) {
                 g_hud_reason = __LINE__;
+                // (It stays, so the next tile along stays with it: BONUS LIFE CHANCE is three tiles a row -- x 152-408,
+                // 408-472, 472-488 in Harry's F9 capture -- and the last touches only the second.)
+                if (kept_now.size() < 512) kept_now.push_back({d.bx0, d.by0, d.bx1, d.by1});
                 return false;
             }
         }
@@ -2031,7 +2034,13 @@ bool hud_enabled_impl(const DrawState& d) {
     };
     if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f &&
         (g_epoch > g_cutscene_epoch + 30 || shells_back())) {
-        const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
+        // (Or while that player's RELOAD has been up all along: with the shotgun left empty for more than ten
+        // seconds the shells were long gone, RELOAD went out by another rule and "Pump the Shotgun!" under it stayed
+        // in the 4:3 place -- Harry's F9 capture, shells last seen 748 frames before.)
+        const auto lately = [](int p) {
+            const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed), rl = g_reload_epoch[p].load(std::memory_order_relaxed);
+            return (at != ~0ull && at + 600 >= g_epoch) || (rl != ~0ull && rl + 90 >= g_epoch);
+        };
         if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); g_hud_prompt = true; return true; }
         if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); g_hud_prompt = true; return true; }
     }
