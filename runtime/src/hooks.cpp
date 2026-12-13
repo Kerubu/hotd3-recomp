@@ -47,6 +47,7 @@
 #include "io/outputs.h"
 #include "det.h"
 #include "staff_credits.h"
+#include "kernel/mm.h"
 
 namespace hotd3 {
 
@@ -1126,13 +1127,115 @@ static float gun_clock(uint32_t gun) {
     std::memcpy(&t, &u, 4);
     return t;
 }
+// The console versions' reload animation (Harry, comparing with videos of the PC and Xbox versions: "it looks like
+// its not swinging/moving around enough in my game"). The arcade's animation table still lists it, unused: entries
+// 0x1A/0x1B, 46 frames, next to the arcade's own 0x1C/0x1D of 21. With Show the gun on, the gun view's two
+// animation objects are pointed at the console entries for the drawing only, at the same fraction of the way
+// through, and put back before the game's next update: reload timing stays the arcade's (or the cheat's).
+struct GunPoseSave { uint32_t part = 0; uint32_t f[6] = {}; };
+static GunPoseSave g_gun_pose[2][2];
+static const uint32_t kPoseField[6] = {0x0C, 0x10, 0x14, 0x18, 0x1C, 0x20};
+static bool gun_console_anim() {
+    static const bool on = !std::getenv("HOTD3_GUN_ANIM_ARCADE");
+    return on;
+}
+// The console animation's data: the arcade program never loads it (motion group 2: entry 1 of DYN.AFS, which the
+// arcade disc still carries, the same bytes as the PC version's). Read here once into guest memory of our own, and entered in the game's table of
+// loaded motions (0x2241C0: flags, data; the game clears the table when it reloads its own) as the game's loader
+// would: the file starts with one offset per motion of the group.
+static bool gun_console_data() {
+    static uint32_t base = 0;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (FILE* f = std::fopen("work/fs/FS/DYN.AFS", "rb")) {
+            uint8_t hd[24];
+            if (std::fread(hd, 1, 24, f) == 24 && !std::memcmp(hd, "AFS", 3)) {
+                uint32_t off, size; std::memcpy(&off, hd + 16, 4); std::memcpy(&size, hd + 20, 4);
+                std::vector<uint8_t> d(size);
+                if (size >= 16 && size < (4u << 20) && !std::fseek(f, long(off), SEEK_SET) && std::fread(d.data(), 1, size, f) == size) {
+                    uint32_t o0, o1; std::memcpy(&o0, d.data(), 4); std::memcpy(&o1, d.data() + 4, 4);
+                    if (o0 < size && o1 < size)
+                        if (const uint32_t at = hotd3::kernel::mm::alloc_pages(size + 64)) {
+                            for (uint32_t i = 0; i < size; ++i) wr<uint8_t>(at + i, d[i]);
+                            base = at;
+                        }
+                }
+            }
+            std::fclose(f);
+        }
+        std::fprintf(stderr, "[gun] console reload animation: %s\n", base ? "loaded from DYN.AFS" : "not found, the arcade's is shown");
+    }
+    if (!base) return false;
+    for (uint32_t i = 0; i < 2; ++i) {
+        const uint32_t slot = 0x002241C0u + (0x1Au + i) * 8;
+        if ((rd<uint32_t>(slot) & 0x60000000u) == 0x40000000u) continue;
+        wr<uint32_t>(slot + 4, base + rd<uint32_t>(base + 4 * i));
+        wr<uint32_t>(slot, 0xC0000000u);
+    }
+    return true;
+}
+static void gun_console_restore(uint32_t gun) {
+    const int p = rd<uint8_t>(gun) & 1;
+    for (int k = 0; k < 2; ++k) {
+        GunPoseSave& s = g_gun_pose[p][k];
+        if (!s.part) continue;
+        if (rd<uint32_t>(gun + 0xA0 + 4 * k) == s.part)
+            for (int i = 0; i < 6; ++i) wr<uint32_t>(s.part + kPoseField[i], s.f[i]);
+        s.part = 0;
+    }
+}
+static void gun_console_pose(uint32_t gun) {
+    gun_console_restore(gun);
+    if (!gun_console_data()) return;
+    const int p = rd<uint8_t>(gun) & 1;
+    for (int k = 0; k < 2; ++k) {
+        const uint32_t part = rd<uint32_t>(gun + 0xA0 + 4 * k);
+        if (!part) continue;
+        const uint32_t id = rd<uint32_t>(part + 0x14);
+        if (id != 0x1C && id != 0x1D) continue;
+        GunPoseSave& s = g_gun_pose[p][k];
+        s.part = part;
+        for (int i = 0; i < 6; ++i) s.f[i] = rd<uint32_t>(part + kPoseField[i]);
+        const uint32_t entry = 0x001DE588u + (id - 2) * 24;
+        float t, end; std::memcpy(&t, &s.f[3], 4); std::memcpy(&end, &s.f[4], 4);
+        const float nend = float(int32_t(rd<uint32_t>(entry + 0x10)));
+        float u = end > 0.0f ? t / end * 45.0f : 0.0f;
+        u = std::clamp(u, 0.0f, 45.0f);
+        uint32_t uu, ue; std::memcpy(&uu, &u, 4); std::memcpy(&ue, &nend, 4);
+        wr<uint32_t>(part + 0x0C, entry);
+        wr<uint32_t>(part + 0x10, rd<uint32_t>(entry + 0x0C));
+        wr<uint32_t>(part + 0x14, id - 2);
+        wr<uint32_t>(part + 0x18, uu);
+        wr<uint32_t>(part + 0x1C, ue);
+        wr<uint32_t>(part + 0x20, rd<uint32_t>(entry + 0x08));
+    }
+}
+static bool gun_console_clock(uint32_t gun) {
+    const uint32_t a = rd<uint32_t>(gun + 0xA0);
+    return a && rd<uint32_t>(a + 0x14) == 0x1A;
+}
 static void gun_reload_lift(Cpu& c) {
     if (rd<uint32_t>(c.esp) != 0x00095CD4u) return;
     if (static const bool trace = std::getenv("HOTD3_TRACE_GUN") != nullptr; trace) {
         float v[3]; for (int k = 0; k < 3; ++k) { uint32_t u = rd<uint32_t>(c.esp + 4 + 4 * k); std::memcpy(&v[k], &u, 4); }
         std::fprintf(stderr, "[gun] lift t=%.2f v=%.2f,%.2f,%.2f\n", gun_clock(c.esi), v[0], v[1], v[2]);
     }
-    if (!gun_still()) return;
+    if (!gun_still()) {
+        // (Console animation: the sideways shift on the Xbox's timeline too -- in by 20 of 45, held to 30, out by 45.
+        // The game's own, on the arcade clock, is in by 7, held to 15 and out by 20 of 21.)
+        if (!gun_pump_reshaped() || !gun_console_anim() || !gun_console_data()) return;
+        const float t = gun_clock(c.esi);
+        const float sa = t < 7.0f ? t / 7.0f : t < 15.0f ? 1.0f : t < 20.0f ? (20.0f - t) / 5.0f : 0.0f;
+        const float u = t / 21.0f * 45.0f;
+        const float sx = u < 20.0f ? u / 20.0f : u < 30.0f ? 1.0f : u < 45.0f ? (45.0f - u) / 15.0f : 0.0f;
+        static float unit[2][3] = {};
+        const int p = rd<uint8_t>(c.esi) & 1;
+        float v[3]; for (int k = 0; k < 3; ++k) { uint32_t w = rd<uint32_t>(c.esp + 4 + 4 * k); std::memcpy(&v[k], &w, 4); }
+        if (sa > 0.05f) for (int k = 0; k < 3; ++k) unit[p][k] = v[k] / sa;
+        for (int k = 0; k < 3; ++k) { const float n = unit[p][k] * sx; uint32_t w; std::memcpy(&w, &n, 4); wr<uint32_t>(c.esp + 4 + 4 * k, w); }
+        return;
+    }
     wr<uint32_t>(c.esp + 4, 0);
     wr<uint32_t>(c.esp + 8, 0);
     wr<uint32_t>(c.esp + 12, 0);
@@ -1147,8 +1250,12 @@ static void gun_roll(Cpu& c) {
     // end by step 1, and brings it down again from step 17, back at rest by step 20. A roll that left earlier
     // than that stood the gun up again on its way back -- Harry: "its like it reverses itself back to its default
     // position".)
+    // (With the console animation swapped in for the drawing -- see gun_console_pose -- the clock read here is
+    // already on its 45 step timeline: the Xbox's roll as it is, in by 20, held to 30, out by 45.)
     float sc;
-    if (t < 1.2f) sc = t / 1.2f;
+    if (gun_console_clock(c.esi)) {
+        sc = t < 20.0f ? t / 20.0f : t < 30.0f ? 1.0f : t < 45.0f ? (45.0f - t) / 15.0f : 0.0f;
+    } else if (t < 1.2f) sc = t / 1.2f;
     else if (t < 17.0f) sc = 1.0f;
     else if (t < 20.2f) sc = 1.0f - std::pow((t - 17.0f) / 3.2f, 1.2f);
     else sc = 0.0f;
@@ -1193,6 +1300,7 @@ static void gun_reload_speed(uint32_t gun) {
 static uint32_t g_gun_drawn_still = 0;  // the gun whose reload flag is down for its drawing
 static void gun_draw(Cpu& c) {
     const uint32_t gun = c.ecx;
+    if (gun_pump_reshaped() && gun_console_anim() && rd<uint8_t>(gun + 1) == 1 && rd<uint8_t>(gun + 4) == 1) gun_console_pose(gun);
     // (Reshaped pump: the step the reload starts on has no move in its matrix yet -- drawn as the gun at rest.)
     if (!gun_still() && !(gun_pump_reshaped() && gun_clock(gun) < 0.5f)) return;
     if (rd<uint8_t>(gun + 1) != 1 || !rd<uint8_t>(gun + 3) || rd<uint8_t>(gun + 4) != 1) return;
@@ -1396,7 +1504,7 @@ void guest_hook(Cpu& c, uint32_t entry) {
     if (entry == 0x000f7fa0) { gun_reload_lift(c); return; }
     if (entry == 0x00094a60) { gun_draw(c); return; }
     if (entry == 0x000f8770) { gun_roll(c); return; }
-    if (entry == 0x000955a0) { gun_reload_speed(c.ecx); return; }
+    if (entry == 0x000955a0) { gun_console_restore(c.ecx); gun_reload_speed(c.ecx); return; }
     if (entry == 0x00085550) { gun_draw_end(c); return; }
     switch (entry) {
         case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting
