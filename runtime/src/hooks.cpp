@@ -1090,16 +1090,30 @@ static void instant_reload(uint32_t gun) {
         wr<uint32_t>(b + 0x18, rd<uint32_t>(b + 0x1C));
     }
 }
+// Show the gun, without the cheat: the pump plays as the game draws it, but for its tail. Over frames 15 to 20
+// the game eases the extra move back out, which lifts the animated gun: for the last three frames (18, 19, 20) it
+// is level again and well above where the gun rests, and then the gun at rest takes over lower down (Harry: "it
+// still appears higher for one frame, right before ending its reloading animation"; counted in his 60 fps video).
+// Those three frames are drawn as the gun at rest.
+static bool gun_pump_tail(uint32_t gun) {
+    static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
+    if (!show || rd<uint8_t>(gun + 4) != 1) return false;
+    const uint32_t a = rd<uint32_t>(gun + 0xA0);
+    if (!a) return false;
+    float t; uint32_t u = rd<uint32_t>(a + 0x18);
+    std::memcpy(&t, &u, 4);
+    return t >= 17.5f;
+}
 static void gun_reload_lift(Cpu& c) {
-    if (rd<uint32_t>(c.esp) != 0x00095CD4u || !gun_still()) return;
+    if (rd<uint32_t>(c.esp) != 0x00095CD4u || !(gun_still() || gun_pump_tail(c.esi))) return;
     wr<uint32_t>(c.esp + 4, 0);
     wr<uint32_t>(c.esp + 8, 0);
     wr<uint32_t>(c.esp + 12, 0);
 }
 static uint32_t g_gun_drawn_still = 0;  // the gun whose reload flag is down for its drawing
 static void gun_draw(Cpu& c) {
-    if (!gun_still()) return;
     const uint32_t gun = c.ecx;
+    if (!gun_still() && !gun_pump_tail(gun)) return;
     if (rd<uint8_t>(gun + 1) != 1 || !rd<uint8_t>(gun + 3) || rd<uint8_t>(gun + 4) != 1) return;
     wr<uint8_t>(gun + 4, 0);
     g_gun_drawn_still = gun;
