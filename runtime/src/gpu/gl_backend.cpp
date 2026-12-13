@@ -258,6 +258,7 @@ struct PreHud {
 std::map<u32, PreHud> g_prehud;
 // The draw being submitted is the game's copy of its hidden picture into the shown one: drawn a second time into
 // `to` with the hidden picture's pre-HUD copy `from` as its texture (prehud_snapshot).
+uint32_t g_hud_forced = 0;  // textures given the HUD filter since the last [hud-filter] log line
 struct PreHudReplay { dev::Tex to, from; int w = 0, h = 0; } g_prehud_replay;
 std::vector<ZetaSurface> g_zeta;
 
@@ -2402,14 +2403,21 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         // HUD Scale Filtering (HOTD3_HUD_FILTER=point): the flat pictures and text the game lays over the scene are
         // sampled nearest, for sharp, blocky pixels at a high resolution (Harry). Not pictures the game rendered
         // itself (scene transitions) and not the movies.
-        if (static const bool hud_point = std::getenv("HOTD3_HUD_FILTER") && !std::strcmp(std::getenv("HOTD3_HUD_FILTER"), "point");
-            hud_point && (d.flat2d || d.hud2d) && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t) &&
+        // Linear is forced as well: the game itself asks for nearest filtering on much of its 2D (the logos, the
+        // lives), which left those blocky whatever the setting said (Harry: "the hud scale filter does not work,
+        // only works on crosshair").
+        if (static const int hud_mode = [] {
+                const char* e = std::getenv("HOTD3_HUD_FILTER");
+                return !e || !*e ? 0 : !std::strcmp(e, "point") ? 1 : !std::strcmp(e, "linear") ? 2 : 0;
+            }();
+            hud_mode && (d.flat2d || d.hud2d) && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t) &&
             // (Harry: "whatever you do, do not affect 3d graphics" -- in a frame with a 3D scene only what is on the
             // HUD's and the text's own layers: flat sprites that belong to the scene, sparks and smoke, are left.)
             (g_3d_epoch != g_epoch || hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0) ||
              text_layer_unscaled_w(d.bw0) || std::fabs(d.bw0 - 0.1005f) < 0.0008f)) {
-            sd.min = sd.mag = dev::kNearest;
+            sd.min = sd.mag = hud_mode == 1 ? dev::kNearest : dev::kLinear;
             sd.mip = dev::kMipNone;
+            ++g_hud_forced;
         }
         sd.lod_bias = t.lod_bias;
         sd.min_lod = t.min_lod;
@@ -4181,6 +4189,17 @@ void publish(const ColorSurface& cs) {
         const float sc = std::min(ww / aspect, wh);
         const int ow = int(std::lround(aspect * sc)), oh = int(std::lround(sc));
         if (ow >= 64 && oh >= 64 && ow <= 16384 && oh <= 16384) { smooth = true; w = ow; h = oh; }
+    }
+    // What HUD Scale Filtering did with this picture, a line every 10 seconds or so (at most 40): a report of
+    // "it does nothing" (Harry, 4K at 6x) can then be read from the log.
+    if (static int n = 0, lines = 0; hud_filter_set() && n++ % 600 == 0 && lines < 40) {
+        ++lines;
+        const u32 win = g_window_px.load(std::memory_order_relaxed);
+        const char* hf = std::getenv("HOTD3_HUD_FILTER");
+        const char* sf = std::getenv("HOTD3_SCALE_FILTER");
+        std::fprintf(stderr, "[hud-filter] hud %s scale %s: picture %dx%d shown %dx%d window %ux%u, 3D %d, scene kept %d, smooth %d, textures filtered %u\n",
+                     hf ? hf : "-", sf ? sf : "-", cs.gw, cs.gh, w, h, win >> 16, win & 0xFFFF, int(scene_now), int(have_scene), int(smooth), g_hud_forced);
+        g_hud_forced = 0;
     }
     {
         std::lock_guard lk(g_display_m);
