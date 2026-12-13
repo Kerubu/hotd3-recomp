@@ -393,7 +393,7 @@ void ensure_backup() {
         const bool ta = gm && !std::strcmp(gm, "time_attack");
         auto on = [](const char* k) { const char* e = std::getenv(k); return e && *e && std::strcmp(e, "0") != 0; };
         const bool cheats = on("HOTD3_CHEAT_AMMO") || on("HOTD3_CHEAT_LIVES") ||  // (the Heavy Cheats; Off Screen Reload is a light one -- Harry)
-                            on("HOTD3_CHEAT_TURBO") || (std::getenv("HOTD3_DEBUG_STAGE") && *std::getenv("HOTD3_DEBUG_STAGE"));
+                            on("HOTD3_CHEAT_TURBO") || on("HOTD3_CHEAT_INSTANT_RELOAD") || (std::getenv("HOTD3_DEBUG_STAGE") && *std::getenv("HOTD3_DEBUG_STAGE"));
         g_table = (ta ? 1 : 0) + (cheats ? 2 : 0);
     }
     if (g_table) {

@@ -275,6 +275,8 @@ const std::vector<Option> kOptions = {
     {"cheat_turbo", "HOTD3_CHEAT_TURBO", "Cheats", "Rapid Fire",
      "Hold the trigger and the shotgun keeps firing, about 15 shots a second, until it is empty. With Infinite ammo "
      "it never stops.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_instant_reload", "HOTD3_CHEAT_INSTANT_RELOAD", "Cheats", "Instant Reload",
+     "The shotgun is full again the moment you reload: no pump and no wait.", {{"0", "Off"}, {"1", "On"}}, "0"},
     // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending and
     // what happens when the chapter ends -- stay on the Debug page; without it they keep their values.
     {"debug_stage_select", nullptr, "Cheats", "Stage Selection",

@@ -1005,6 +1005,7 @@ static void model_list_event(Cpu& c, uint32_t entry) {
 // the reload's pump; for any other kind it clears "raised" once the pump is over, and the gun sinks to -3.7 and is
 // hidden. The Xbox version has the same code and a real answer here: the gun shows with a gamepad, not with a light
 // gun. With the setting on, that one caller is told 0; every other caller still gets 2.
+static void instant_reload(uint32_t gun);
 static bool gun_kind(Cpu& c) {
     static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
     const bool view = show && rd<uint32_t>(c.esp) == 0x000956CCu;
@@ -1015,6 +1016,7 @@ static bool gun_kind(Cpu& c) {
         // The gun swings to its middle-of-the-screen pose while it reloads. Keep it following the aim.
         wr<uint8_t>(c.esi + 5, 0);
     }
+    if (rd<uint32_t>(c.esp) == 0x000956CCu) instant_reload(c.esi);
     c.eax = view ? 0u : 2u;
     c.esp += 4;
     return true;
@@ -1059,15 +1061,34 @@ static void gun_pose(Cpu& c) {
 // rolled over further every frame, and moved by an extra (-1.0, -1.7, -2.4) eased in and out. The arcade only
 // shows the gun for those 21 frames, rising into view, so nothing joins the two up: with the gun always shown it
 // jumps to another place when the reload starts and back when it ends (Harry: "the gun moves up, then back down
-// after reloading"; "the gun still goes up by one frame"). So a reloading gun is drawn as the gun at rest: the
-// extra move is left out, and for the length of its drawing the gun says it isn't reloading. The reload itself
-// (its length, the shells, the sound) is untouched.
-static bool gun_still() {
-    static const bool on = [] {
-        const char* e = std::getenv("HOTD3_SHOW_GUN");
-        return e && !std::strcmp(e, "1") && !std::getenv("HOTD3_GUN_RELOAD_ANIM");
-    }();
+// after reloading"; "the gun still goes up by one frame"). With the Instant Reload cheat a reloading gun is
+// drawn as the gun at rest: the extra move is left out, and for the length of its drawing the gun says it isn't
+// reloading. Without the cheat the pump is drawn as the game draws it.
+// (Tried for a pump without the jump: with the extra move held at its full size all through, the pumping gun
+// is below the screen -- the game only shows it while that move eases in and out.)
+static bool cheat_instant_reload() {
+    static const bool on = [] { const char* e = std::getenv("HOTD3_CHEAT_INSTANT_RELOAD"); return e && *e && std::strcmp(e, "0") != 0; }();
     return on;
+}
+// (The still gun belongs to the Instant Reload cheat -- Harry: "keep it in as a cheat". Without the cheat the pump
+// animation plays.)
+static bool gun_still() { return cheat_instant_reload(); }
+// Instant Reload (cheat): a reload is the 21 frames of the pump animation, with the shells put back at frame 6 and
+// the player free to fire again at the end. Called at the start of each update of a gun view: a reload under way
+// has its clock put forward -- to frame 6 first, where the game's own code refills the shotgun and plays the pump
+// sound, and to the end on the next frame. So a reload takes two frames, all of them the game's own steps.
+static void instant_reload(uint32_t gun) {
+    if (!cheat_instant_reload() || rd<uint8_t>(gun + 4) != 1) return;
+    const uint32_t a = rd<uint32_t>(gun + 0xA0), b = rd<uint32_t>(gun + 0xA4);
+    if (!a || !b) return;
+    if (!rd<uint8_t>(gun + 6)) {
+        float t; uint32_t u = rd<uint32_t>(a + 0x18);
+        std::memcpy(&t, &u, 4);
+        if (t < 6.0f) { wr<uint32_t>(a + 0x18, 0x40C00000u); wr<uint32_t>(b + 0x18, 0x40C00000u); }
+    } else {
+        wr<uint32_t>(a + 0x18, rd<uint32_t>(a + 0x1C));
+        wr<uint32_t>(b + 0x18, rd<uint32_t>(b + 0x1C));
+    }
 }
 static void gun_reload_lift(Cpu& c) {
     if (rd<uint32_t>(c.esp) != 0x00095CD4u || !gun_still()) return;
