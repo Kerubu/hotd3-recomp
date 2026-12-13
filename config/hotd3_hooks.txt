@@ -38,4 +38,4 @@ replace 0x000b02e0  # (this: ecx, job) the loader's unload job for a list (check
 0x00094a60  # (Show the gun, hooks.cpp gun_draw) the gun view is drawn (this: ecx): while it reloads it is drawn as at rest
 0x00085550  # (Show the gun, hooks.cpp gun_draw_end) a model is drawn: the last one of the gun view at rest ends the above
 0x000f8770  # (Show the gun, hooks.cpp gun_roll) a roll is added to the current matrix: the reloading gun's gets the Xbox's shape, back to level by the end of the pump
-0x000955a0  # (Reload Speed cheat, hooks.cpp gun_reload_speed) a gun view's update (this: ecx): its reload clock is slowed
+0x000955a0  # (Slower reloading cheat, hooks.cpp gun_reload_speed) a gun view's update (this: ecx): its reload clock is slowed

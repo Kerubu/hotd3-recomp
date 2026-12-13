@@ -1148,24 +1148,24 @@ static void gun_roll(Cpu& c) {
     sc = sc * sc * (3.0f - 2.0f * sc);
     wr<uint32_t>(c.esp + 4, uint32_t(int32_t(k * sc)));
 }
-// Reload Speed (a light cheat; Harry: "Make it a multi selection box, with "Original", "PC and PS3" and "Xbox &
-// Wii""): a reload lasts as long as the pump animation's clock takes to reach its end -- 21 steps, one a frame, in
-// the arcade. The home versions take longer:
-//  - Xbox & Wii: the Xbox code's clock has 45 steps and moves 1.125 a frame: 40 frames.
-//  - PC and PS3: 33 frames. Measured, not read from code: in a side by side video of the three (Harry's link) the
-//    reloading gun is on screen for 10 video frames (of 30 a second) in the arcade and 16 to 17 on PC and PS3.
-// With either chosen the arcade's clock moves about 21/40 or 21/33 of a step a frame, so the pump, the shells going back
-// in and the wait before the next shot all take that version's time. Called at the start of each update of a gun
-// view, before the game moves the clock on by one. Not with Instant Reload.
+// Slower reloading (a light cheat; Harry: "just have a checkbox like the other cheat settings named "Slower
+// reloading""): a reload lasts as long as
+// the pump animation's clock takes to reach its end -- 21 steps, one a frame, in the arcade. The home versions take
+// longer: the Xbox code's clock has 45 steps and moves 1.125 a frame, 40 frames; the PC program's is the same code
+// with a 46 step animation, 41 frames. (A side by side video shows a "PC and PS3" reload a little quicker than
+// that, about 33 frames; a choice for it was built and dropped again, as the PC code doesn't bear it out and
+// there is no PS3 code to read.)
+// With the cheat on the arcade's clock moves about 21/40 of a step a frame, so the pump, the shells going back in
+// and the wait before the next shot all take the Xbox's time. Called at the start of each update of a gun view,
+// before the game moves the clock on by one. Not with Instant Reload.
 // (HOTD3_GUN_SLOW=N, a test aid: N times slower instead, to see every step of the pump.)
 static void gun_reload_speed(uint32_t gun) {
     static const float n = [] {
         const float aid = gun_env("HOTD3_GUN_SLOW", 0.0f);
         if (aid > 1.0f) return aid;
-        const char* e = std::getenv("HOTD3_CHEAT_RELOAD_SPEED");
-        if (!e || cheat_instant_reload()) return 0.0f;
-        // (A quarter of a frame under, so that rounding can't add a frame: 40 and 33 frames exactly.)
-        return !std::strcmp(e, "xbox") ? 39.75f / 21.0f : !std::strcmp(e, "pc") ? 32.75f / 21.0f : 0.0f;
+        const char* e = std::getenv("HOTD3_CHEAT_SLOW_RELOAD");
+        if (!e || !*e || !std::strcmp(e, "0") || cheat_instant_reload()) return 0.0f;
+        return 39.75f / 21.0f;  // (a quarter of a frame under, so that rounding can't add a frame: 40 frames exactly)
     }();
     if (n <= 1.0f || rd<uint8_t>(gun + 1) != 1 || rd<uint8_t>(gun + 4) != 1) return;
     for (int k = 0; k < 2; ++k)
