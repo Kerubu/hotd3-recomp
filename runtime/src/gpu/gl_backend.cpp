@@ -2030,6 +2030,19 @@ bool hud_enabled_impl(const DrawState& d) {
             g_hud_sides.assign(g_draw_vertices, cs ? 1.0f : -1.0f);
             return true;
         }
+        // GAME OVER at a player's side, in a cutscene (two players, one out of lives: Harry's F9 capture, the four
+        // tiles at x 400-584, y 224-256 for player 2, "still in its 4:3 area"). The word starts with a 128-wide
+        // tile at the left end of the side's place; the tiles after it in the same frame go with it.
+        static u64 game_over[2] = {~0ull, ~0ull};
+        const bool band = d.by0 >= 220.0f && d.by0 <= 228.0f && ch >= 28.0f && ch <= 36.0f;
+        if (band && cs >= 0 && g_cutscene_epoch != ~0ull && g_cutscene_epoch + 30 >= g_epoch) {
+            const float cw = d.bx1 - d.bx0, start = cs ? 400.0f : 56.0f;
+            if (cw >= 120.0f && cw <= 136.0f && std::fabs(d.bx0 - start) <= 2.0f) game_over[cs] = g_epoch;
+            if (game_over[cs] == g_epoch) {
+                g_hud_sides.assign(g_draw_vertices, cs ? 1.0f : -1.0f);
+                return true;
+            }
+        }
     }
     if (hotd3_profile_layer_w(d.bw0)) {
         static u64 lives_box_epoch = ~0ull;
