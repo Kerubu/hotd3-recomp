@@ -1155,8 +1155,8 @@ static void gun_roll(Cpu& c) {
 // with a 46 step animation, 41 frames. (A side by side video shows a "PC and PS3" reload a little quicker than
 // that, about 33 frames; a choice for it was built and dropped again, as the PC code doesn't bear it out and
 // there is no PS3 code to read.)
-// With the cheat on the arcade's clock moves about 21/40 of a step a frame, so the pump, the shells going back in
-// and the wait before the next shot all take the Xbox's time. Called at the start of each update of a gun view,
+// With the cheat on the arcade's clock moves about 21/33 of a step a frame, so the pump, the shells going back in
+// and the wait before the next shot all take that much longer. Called at the start of each update of a gun view,
 // before the game moves the clock on by one. Not with Instant Reload.
 // (HOTD3_GUN_SLOW=N, a test aid: N times slower instead, to see every step of the pump.)
 static void gun_reload_speed(uint32_t gun) {
@@ -1165,7 +1165,9 @@ static void gun_reload_speed(uint32_t gun) {
         if (aid > 1.0f) return aid;
         const char* e = std::getenv("HOTD3_CHEAT_SLOW_RELOAD");
         if (!e || !*e || !std::strcmp(e, "0") || cheat_instant_reload()) return 0.0f;
-        return 39.75f / 21.0f;  // (a quarter of a frame under, so that rounding can't add a frame: 40 frames exactly)
+        // (Harry, with the Xbox's 40 frames: "The reloading animation is slowed down too much". 33 frames, the
+        // "PC and PS3" speed of the side by side video. A quarter of a frame under, so that rounding can't add one.)
+        return 32.75f / 21.0f;
     }();
     if (n <= 1.0f || rd<uint8_t>(gun + 1) != 1 || rd<uint8_t>(gun + 4) != 1) return;
     for (int k = 0; k < 2; ++k)
@@ -1174,7 +1176,10 @@ static void gun_reload_speed(uint32_t gun) {
             std::memcpy(&t, &u, 4);
             std::memcpy(&end, &ub, 4);
             if (t >= end - 0.001f) continue;  // (the game ends the reload on this update)
-            t -= 1.0f - 1.0f / n;
+            // (The game moves the clock on by 1 a frame -- or by 0.5 in one state of its own, 0x277104 set and
+            // the word at 0x276458 at 2. Taking a fixed amount off there would all but stop the clock.)
+            const float step = rd<uint32_t>(0x00277104u) != 0 && rd<uint16_t>(0x00276458u) == 2 ? 0.5f : 1.0f;
+            t -= step * (1.0f - 1.0f / n);
             std::memcpy(&u, &t, 4);
             wr<uint32_t>(part + 0x18, u);
         }
