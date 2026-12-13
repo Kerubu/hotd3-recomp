@@ -272,6 +272,23 @@ bool build_swapchain() {
         if (!said) std::fprintf(stderr, "[present] exclusive fullscreen: the Vulkan driver lacks VK_EXT_full_screen_exclusive\n");
         said = true;
     }
+    // AMD on Windows: the driver may not take the display for itself on its own accord (its default for a
+    // borderless window that covers the screen); the pictures go through the desktop compositor. Issue #19: a
+    // Radeon 890M at 180 Hz went black with the whole desktop unreachable on every version after 1.0.0 -- the
+    // presents wait for the refresh since (FIFO, issue #1), in the driver's own exclusive mode there. Composed,
+    // a stuck present leaves the desktop, Alt-Tab and the Task Manager working. (Not tested on that hardware:
+    // HOTD3_FULLSCREEN_MODE=default gives the driver's choice back, =composed asks for this on any GPU.)
+    static const int composed_mode = [] {
+        const char* a = std::getenv("HOTD3_FULLSCREEN_MODE");
+        return a && !std::strcmp(a, "default") ? 0 : a && !std::strcmp(a, "composed") ? 2 : 1;
+    }();
+    FseInfo fd{VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT, nullptr, 2 /* DISALLOWED */};
+    if (!fse && !fse_wanted && c.fse && (composed_mode == 2 || (composed_mode == 1 && c.props.vendorID == 0x1002))) {
+        ci.pNext = &fd;
+        static bool said = false;
+        if (!said) std::fprintf(stderr, "[present] the driver's own exclusive fullscreen is not allowed (pictures through the desktop compositor)\n");
+        said = true;
+    }
 #endif
     VKCHECK(vkCreateSwapchainKHR(g_dev, &ci, nullptr, &g_sc));
     if (old) vkDestroySwapchainKHR(g_dev, old, nullptr);
