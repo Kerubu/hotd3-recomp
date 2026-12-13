@@ -2403,7 +2403,11 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         // sampled nearest, for sharp, blocky pixels at a high resolution (Harry). Not pictures the game rendered
         // itself (scene transitions) and not the movies.
         if (static const bool hud_point = std::getenv("HOTD3_HUD_FILTER") && !std::strcmp(std::getenv("HOTD3_HUD_FILTER"), "point");
-            hud_point && (d.flat2d || d.hud2d) && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t)) {
+            hud_point && (d.flat2d || d.hud2d) && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t) &&
+            // (Harry: "whatever you do, do not affect 3d graphics" -- in a frame with a 3D scene only what is on the
+            // HUD's and the text's own layers: flat sprites that belong to the scene, sparks and smoke, are left.)
+            (g_3d_epoch != g_epoch || hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0) ||
+             text_layer_unscaled_w(d.bw0) || std::fabs(d.bw0 - 0.1005f) < 0.0008f)) {
             sd.min = sd.mag = dev::kNearest;
             sd.mip = dev::kMipNone;
         }
