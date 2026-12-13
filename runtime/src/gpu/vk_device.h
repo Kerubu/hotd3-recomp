@@ -27,6 +27,10 @@ struct Context {
     bool depth_clamp = false;         // depthClamp enabled (depth clamped per pixel, not per vertex)
     bool swapchain = false;           // VK_KHR_swapchain enabled
     bool fse = false;                 // VK_EXT_full_screen_exclusive enabled (Windows)
+    bool fault = false;               // VK_EXT_device_fault enabled (what the driver says after a lost device)
+    // Compatibility mode (platform::gpu_compat): draws recorded on the GPU thread, all dynamic state and textures
+    // set for every draw, no vertex binding for draws without vertex data -- the Vulkan path as v1.0.0 had it.
+    bool safe = false;
     PFN_vkCmdPushDescriptorSetKHR push_descriptor = nullptr;
     VkSurfaceKHR surface = VK_NULL_HANDLE;  // the window's (if any)
 };
@@ -51,5 +55,8 @@ VkSemaphore presenter_timeline();
 // waits for v: both share one queue, which runs submissions in order, so a wait queued
 // ahead of its signal would block the queue for good.
 void presenter_submitted(uint64_t v);
+// VK_ERROR_DEVICE_LOST: logs what the driver says about it (VK_EXT_device_fault) and leaves a note for the next
+// start (compatibility mode). Called before aborting.
+void device_lost();
 
 }  // namespace hotd3::gpu::dev::vk

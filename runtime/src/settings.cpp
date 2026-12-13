@@ -27,6 +27,12 @@ const std::vector<Option> kOptions = {
      "OpenGL works everywhere. Vulkan can be smoother; if it isn't available the game uses OpenGL.",
      {{"opengl", "OpenGL"}, {"vulkan", "Vulkan"}}, "vulkan"},
 #endif
+    // (Issue #19: a Radeon 890M lost the graphics device within seconds from v1.1.1 on; v1.0.0 ran. platform.h.)
+    {"gpu_safe", "HOTD3_GPU_SAFE", "Graphics", "Compatibility mode",
+     "Runs the graphics the plainer way the first release did. Slower in the busiest scenes, but it avoids crashes "
+     "and slow motion on some graphics chips. Auto turns it on for AMD integrated graphics on Windows, and after "
+     "a start where the graphics driver crashed. Turn it on if the game closes by itself soon after starting.",
+     {{"auto", "Auto"}, {"1", "On"}, {"0", "Off"}}, "auto"},
     {"res_scale", "HOTD3_RES_SCALE", "Graphics", "Resolution",
      "Internal 3D resolution as a multiple of the original 640x480. Match display picks the "
      "first multiple at least as tall as your screen (3x for 1440p and 1080p, 2x for the Steam Deck).",
