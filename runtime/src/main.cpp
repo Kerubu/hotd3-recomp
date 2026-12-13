@@ -219,6 +219,7 @@ int main(int argc, char** argv) {
             if (!std::getenv("HOTD3_MODEL_TRACE")) platform::set_env("HOTD3_MODEL_TRACE", settings::get("debug_model_trace").c_str());
             platform::set_env("HOTD3_NETPLAY_TEST_LATENCY", settings::get("debug_net_lag").c_str());
             platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
+            platform::set_env("HOTD3_PIXEL_SHIFT", settings::get("debug_pixel_shift") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_OUTPUTS", settings::get("debug_outputs") == "on" ? "1" : "0");
             if (settings::get("debug_native") == "on") {
@@ -226,7 +227,7 @@ int main(int argc, char** argv) {
                 for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{
                          {"HOTD3_RES_SCALE", "1"}, {"HOTD3_WIDESCREEN", "0"}, {"HOTD3_CUTSCENE_ZOOM", "0"}, {"HOTD3_FMV_ZOOM", "0"},
                          {"HOTD3_WIDE_HUD", "0"}, {"HOTD3_WIDE_AIM", "0"}, {"HOTD3_ANISOTROPIC", "1"}, {"HOTD3_SMAA", "off"},
-                         {"HOTD3_CROSSHAIR", "off"}, {"HOTD3_CONTRAST", "0"}, {"HOTD3_SUBTITLES", "1"}, {"HOTD3_HIDE_BOARD_ID", "off"}})
+                         {"HOTD3_CROSSHAIR", "off"}, {"HOTD3_CONTRAST", "0"}, {"HOTD3_SUBTITLES", "1"}, {"HOTD3_HIDE_BOARD_ID", "off"}, {"HOTD3_PIXEL_SHIFT", "1"}})
                     platform::set_env(kv.first, kv.second);
             }
         }

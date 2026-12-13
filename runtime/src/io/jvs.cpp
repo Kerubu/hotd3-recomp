@@ -110,7 +110,18 @@ static const bool g_aim_init = [] {
 }();
 
 // Turbo fire: polls the trigger has been held (counted per poll); 2 polls pressed, 2 released
-// (~15 pulls a second at the game's 60 polls a second), the first one at once.
+// (~15 pulls a second at the game's 60 polls a second), the first one at once. That is the most the game takes
+// through its trigger input: with 1 and 1, 2 and 1 or 1 and 2 it fired once or twice and then nothing more while
+// the trigger was held (tried after Harry's video of the PC version firing much faster; going faster would need
+// the game's own firing code changed). HOTD3_TURBO_ON / HOTD3_TURBO_OFF, test aids: other counts.
+static unsigned turbo_on_polls() {
+    static const unsigned n = [] { const char* e = std::getenv("HOTD3_TURBO_ON"); const int v = e ? std::atoi(e) : 2; return unsigned(v >= 1 && v <= 30 ? v : 2); }();
+    return n;
+}
+static unsigned turbo_off_polls() {
+    static const unsigned n = [] { const char* e = std::getenv("HOTD3_TURBO_OFF"); const int v = e ? std::atoi(e) : 2; return unsigned(v >= 1 && v <= 30 ? v : 2); }();
+    return n;
+}
 static unsigned g_turbo_polls[2] = {0, 0};
 static std::atomic<bool> g_single_shot[2] = {false, false};
 void set_single_shot_weapon(int p, bool single) { g_single_shot[p & 1] = single; }
@@ -141,7 +152,7 @@ CabinetState state() {
     if (turbo_on())
         for (int p = 0; p < 2; ++p)
             if (st.gun[p].trigger && g_turbo_polls[p] > 0)  // (the shotgun fires once a pull)
-                st.gun[p].trigger = (g_turbo_polls[p] - 1) % 4 < 2;
+                st.gun[p].trigger = (g_turbo_polls[p] - 1) % (turbo_on_polls() + turbo_off_polls()) < turbo_on_polls();
     return st;
 }
 

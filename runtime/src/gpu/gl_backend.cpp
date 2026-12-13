@@ -248,6 +248,17 @@ std::atomic<bool> g_no_atest{false};  // F7 (developer)
 std::atomic<bool> g_no_depth{false};  // F6 (developer)
 std::map<u32, u64> g_smaa_done;   // colour target -> frame it was last anti-aliased in (SMAA)
 std::map<u32, bool> g_smaa_dirty;  // colour target -> scene drawn since its last pass (SMAA)
+// Smooth HUD (see hud_smooth): a colour target's picture as it was before its HUD went on, this frame.
+struct PreHud {
+    dev::Tex tex;
+    int w = 0, h = 0;
+    u64 epoch = ~0ull;   // the frame it was kept in
+    bool dirty = false;  // a flat draw over the whole target followed: keep it again at the next HUD piece
+};
+std::map<u32, PreHud> g_prehud;
+// The draw being submitted is the game's copy of its hidden picture into the shown one: drawn a second time into
+// `to` with the hidden picture's pre-HUD copy `from` as its texture (prehud_snapshot).
+struct PreHudReplay { dev::Tex to, from; int w = 0, h = 0; } g_prehud_replay;
 std::vector<ZetaSurface> g_zeta;
 
 u8* color_addr(const Surface& s, int x, int y) {
@@ -2392,7 +2403,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         // sampled nearest, for sharp, blocky pixels at a high resolution (Harry). Not pictures the game rendered
         // itself (scene transitions) and not the movies.
         if (static const bool hud_point = std::getenv("HOTD3_HUD_FILTER") && !std::strcmp(std::getenv("HOTD3_HUD_FILTER"), "point");
-            hud_point && d.flat2d && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t)) {
+            hud_point && (d.flat2d || d.hud2d) && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t)) {
             sd.min = sd.mag = dev::kNearest;
             sd.mip = dev::kMipNone;
         }
@@ -2449,6 +2460,15 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // SMAA: the scene (anything but overlays) changed this target since it was last
     // anti-aliased; 3D from the vertex paths (not the CPU path's screen-space vertices).
     if (!d.overlay2d) g_smaa_dirty[d.surf.color_base] = true;
+    // (The shells count as HUD. A flat draw over the whole picture counts as scene: the widescreen scene arrives as one.)
+    // Smooth HUD: a flat draw over the whole target after its pre-HUD picture was kept (a fade, a whole new picture)
+    // becomes part of the scene -- the picture is kept again at the next HUD piece.
+    // (Drawn into the kept picture as well where that can be done, so the HUD under a fade stays HUD.)
+    if (!g_prehud_replay.to && ((d.hud2d && !d.overlay2d) || (d.flat2d && d.full_screen_2d)))  // (not the copy that just gave it one)
+        if (const auto it = g_prehud.find(d.surf.color_base); it != g_prehud.end() && it->second.epoch == g_epoch && !it->second.dirty) {
+            if (!d.depth_test && it->second.tex) g_prehud_replay = {it->second.tex, dev::Tex{}, it->second.w, it->second.h};
+            else it->second.dirty = true;
+        }
     if (d.depth_test && d.gl_prim == 0x0004 && std::strcmp(g_trace_path, "cpu") != 0) g_3d_epoch = g_epoch;
     const bool centred_transition = d.flat2d && d.blend && d.tex_used && d.tex[0].linear && rendered_texture(d.tex[0]) &&
                                     !(d.tex[0].w == 640 && d.tex[0].h == 480) && d.by0 <= 2.0f &&
@@ -2932,6 +2952,15 @@ void submit_draw() {
     u8* p = g_dev->stream(sizeof(DrawUbo), g_dev->ubo_align(), g_dc.ubo0);
     std::memcpy(p, &g_draw_ubo, sizeof(DrawUbo));
     { FineProf prof(g_prof_dev); g_dev->draw(g_dc); }
+    if (g_prehud_replay.to) {
+        const dev::Tex keep = g_dc.tex[0];
+        g_dev->set_target(g_prehud_replay.to, g_cur_zeta_tex, g_prehud_replay.w, g_prehud_replay.h);
+        if (g_prehud_replay.from) g_dc.tex[0] = g_prehud_replay.from;
+        g_dev->draw(g_dc);
+        g_dc.tex[0] = keep;
+        if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);
+        g_prehud_replay = {};
+    }
     trace_draw();
 }
 
@@ -2972,6 +3001,118 @@ bool skip_stale_map(const DrawState& d, const std::vector<Vertex>& tris) {
 }
 void hide_stale_map() { g_hide_map = true; }
 
+
+// HUD Scale Filtering against Scale Filtering (Harry: "I want the HUD to look smooth while the 3D stays on
+// Point"). The game draws its HUD into the same picture as the scene, so the scaling to the window treated both
+// alike. With Scale Filtering on point sampling and HUD Scale Filtering on linear, the picture is kept as it was
+// just before the HUD went on (prehud_snapshot), and the shown picture is composed at the window's own size
+// (compose_smooth_hud): point sampled where nothing was drawn over the scene, linearly filtered where the HUD
+// changed it. Frames with no 3D scene (menus, the logos) are filtered linearly whole.
+std::atomic<uint32_t> g_window_px{0};
+bool hud_smooth() {
+    static const bool on = [] {
+        const char* s = std::getenv("HOTD3_SCALE_FILTER");
+        const char* h = std::getenv("HOTD3_HUD_FILTER");
+        return s && !std::strcmp(s, "point") && !(h && !std::strcmp(h, "point"));
+    }();
+    return on;
+}
+bool hud_filter_set() {
+    static const bool on = hud_smooth() || (std::getenv("HOTD3_HUD_FILTER") && !std::strcmp(std::getenv("HOTD3_HUD_FILTER"), "point"));
+    return on;
+}
+bool prehud_size(PreHud& ph, int w, int h) {
+    if (!ph.tex || ph.w != w || ph.h != h) {
+        if (ph.tex) g_dev->destroy_texture(ph.tex);
+        ph.tex = g_dev->create_texture(w, h, 1, dev::Fmt::BGRA8);
+        ph.w = w;
+        ph.h = h;
+    }
+    return bool(ph.tex);
+}
+// Called before each small flat draw. The game draws a scene and most of its HUD (lives, player badges, shells)
+// into a hidden 640x480 picture, copies that into the shown one a couple of pixels off (its own picture shift),
+// and puts the remaining text ("PRESS START BUTTON") straight on the shown one. So the picture before its HUD is
+// kept for any target, at its first piece on one of the HUD's own layers; and when a target that has one is
+// copied into another, the copy is drawn a second time from the pre-HUD picture, which gives the target it lands
+// in its own. What is drawn after the first HUD piece -- the 3D shells and gun view too -- counts as HUD.
+void prehud_snapshot(const DrawState& d, ColorSurface*& cs) {
+    if (!hud_smooth() || !d.hud2d || g_3d_epoch != g_epoch) return;
+    const bool whole = d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 >= 440.0f;
+    if (!d.overlay2d && !whole) return;
+    const u32 base = d.surf.color_base;
+    PreHud& ph = g_prehud[base];
+    if (whole) {  // a whole picture, a little off the target's edge
+        ph.dirty = true;
+        if (!d.tex_used || !rendered_texture(d.tex[0]) || d.blend || d.depth_test) return;
+        const auto src = g_prehud.find(d.tex[0].base);
+        if (src == g_prehud.end() || src->second.epoch != g_epoch || !src->second.tex || !prehud_size(ph, cs->gw, cs->gh)) return;
+        g_dev->copy(cs->tex, ph.tex, cs->gw, cs->gh);  // (what the copy doesn't cover)
+        g_prehud_replay = {ph.tex, src->second.tex, cs->gw, cs->gh};
+        ph.epoch = g_epoch;
+        ph.dirty = false;
+        cs = bind_target(d.surf);
+        return;
+    }
+    if (ph.epoch == g_epoch && !ph.dirty) return;
+    const float w = d.bw0;
+    if (!(hotd3_hud_layer_w(w) || hotd3_text_layer_w(w) || hotd3_profile_layer_w(w) || text_layer_unscaled_w(w) || std::fabs(w - 0.1005f) < 0.0008f)) return;
+    if (!prehud_size(ph, cs->gw, cs->gh)) return;
+    g_dev->copy(cs->tex, ph.tex, cs->gw, cs->gh);
+    ph.epoch = g_epoch;
+    ph.dirty = false;
+    if (static const bool tr = std::getenv("HOTD3_TRACE_HUD_SMOOTH") != nullptr; tr && g_epoch % 120 == 0)
+        std::fprintf(stderr, "[hudsmooth] frame %llu kept surf %08x before a draw at %.0f,%.0f-%.0f,%.0f w %g tex %ux%u\n", (unsigned long long)g_epoch, base, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.tex[0].w, d.tex[0].h);
+    cs = bind_target(d.surf);
+}
+// The picture `pic` (w x h) composed into `out` (ow x oh). `scene`: the picture before its HUD, or none.
+bool compose_smooth_hud(dev::Tex pic, dev::Tex scene, dev::Tex out, int ow, int oh) {
+    static dev::Program prog;
+    if (!prog)
+        prog = g_dev->program(
+            "#version 450\n"
+            "void main() {\n"
+            "    vec2 p = vec2((VERTEX_ID << 1) & 2, VERTEX_ID & 2);\n"
+            "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+            "}\n",
+            "#version 450\n"
+            "layout(std140, binding = 0) uniform B { vec4 uOut; };\n"
+            "layout(binding = 4) uniform sampler2D pic;\n"
+            "layout(binding = 5) uniform sampler2D scene;\n"
+            "layout(location = 0) out vec4 oColor;\n"
+            "void main() {\n"
+            "    vec2 uv = gl_FragCoord.xy * uOut.xy;\n"
+            "    vec4 fl = texture(pic, uv);\n"
+            "    if (uOut.z < 0.5) { oColor = fl; return; }\n"
+            "    ivec2 sz = textureSize(pic, 0);\n"
+            "    ivec2 at = clamp(ivec2(uv * vec2(sz)), ivec2(0), sz - 1);\n"
+            "    vec4 fn = texelFetch(pic, at, 0);\n"
+            "    vec3 dd = abs(fl.rgb - texture(scene, uv).rgb) + abs(fn.rgb - texelFetch(scene, at, 0).rgb);\n"
+            "    oColor = dd.r + dd.g + dd.b > 0.004 ? mix(fl, vec4(1.0, 0.0, 1.0, 1.0), uOut.w) : fn;\n"
+            "}\n");
+    if (!prog) return false;
+    g_dev->set_target(out, dev::Tex{}, ow, oh);
+    dev::Slice ubo;
+    u8* p = g_dev->stream(16, g_dev->ubo_align(), ubo);
+    if (!p) return false;
+    static const float mark = std::getenv("HOTD3_HUD_SMOOTH_MARK") ? 0.5f : 0.0f;  // (a test aid: what is taken for HUD, tinted)
+    const float u[4] = {1.0f / float(ow), 1.0f / float(oh), scene ? 1.0f : 0.0f, mark};
+    std::memcpy(p, u, 16);
+    dev::DrawCall dc;
+    dc.prog = prog;
+    dc.ubo0 = ubo;
+    dc.tex[0] = pic;
+    dc.tex[1] = scene ? scene : pic;
+    for (int i = 0; i < 2; ++i) {
+        dc.samp[i].min = dc.samp[i].mag = dev::kLinear;
+        dc.samp[i].mip = dev::kMipNone;
+    }
+    dc.first = 0;
+    dc.count = 3;
+    g_dev->draw(dc);
+    if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);
+    return true;
+}
 
 void smaa_before_overlay(const DrawState& d, ColorSurface*& cs) {
     if (!smaa::enabled() || !d.overlay2d || g_3d_epoch != g_epoch || !g_smaa_dirty[d.surf.color_base]) return;
@@ -3083,6 +3224,28 @@ void trace_subt(const DrawState& d) {
 
 void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     if (tris.empty() || skip_stale_map(d_in, tris)) return;
+    // The game's picture shift: it draws each scene into a hidden 640x480 picture and copies that into the shown
+    // one a few pixels off (seen: x 2..642), differently from one play to the next -- it looks like burn-in
+    // protection for the cabinet's monitor, and leaves a thin black bar at one edge (Harry: "you notice the black
+    // bars on one of the sides of the image?"). The copy is moved back onto the picture, unless the Debug page's
+    // "Picture shift" is on (HOTD3_PIXEL_SHIFT=1).
+    if (static const bool keep = std::getenv("HOTD3_PIXEL_SHIFT") && !std::strcmp(std::getenv("HOTD3_PIXEL_SHIFT"), "1");
+        !keep && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 && d_in.tex_used && d_in.tex[0].w == 640 &&
+        d_in.tex[0].h == 480 && rendered_texture(d_in.tex[0])) {
+        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+        for (const Vertex& v : tris) {
+            x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
+            y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
+        }
+        const float ox = std::round(x0 + 0.5f) , oy = std::round(y0 + 0.5f);  // (vertices sit half a pixel in: -0.5 is no shift)
+        if (std::fabs(x1 - x0 - 640.0f) < 0.6f && std::fabs(y1 - y0 - 480.0f) < 0.6f && (ox != 0.0f || oy != 0.0f) && std::fabs(ox) <= 16.0f &&
+            std::fabs(oy) <= 16.0f) {
+            std::vector<Vertex> back = tris;
+            for (Vertex& v : back) { v.x -= ox; v.y -= oy; }
+            draw(d_in, back);
+            return;
+        }
+    }
     DrawState d = d_in;
     d.big_mesh = tris.size() >= 96;
     // Small draws (any target), and draws reading a widened target (screen effects).
@@ -3094,7 +3257,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // recognised in 4:3 and the crosshair never showed -- an F9 capture.)
     if (!tris.empty()) note_layer(tris.front().w, tris.front().z);
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
-        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on))) {  // (netplay: the logo screen's board ID lines)
+        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on || hud_filter_set()))) {  // (netplay: the logo screen's board ID lines)
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
@@ -3138,6 +3301,8 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     ColorSurface* cs = bind_target(d.surf);
     if (!cs) return;
     smaa_before_overlay(d, cs);
+    if (!cs) return;
+    prehud_snapshot(d, cs);
     if (!cs) return;
     std::optional<ProfScope> ps;
     ps.emplace(g_prof_prog);
@@ -3998,7 +4163,21 @@ void publish(const ColorSurface& cs) {
     Slot& sl = g_slots[g_slot_next];
     const int slot = g_slot_next;
     g_slot_next = (g_slot_next + 1) % kSlots;
-    const int w = cs.gw, h = cs.gh;
+    if (static const bool tr = std::getenv("HOTD3_TRACE_HUD_SMOOTH") != nullptr; tr && g_epoch % 120 == 0)
+        std::fprintf(stderr, "[hudsmooth] frame %llu publish surf %08x\n", (unsigned long long)g_epoch, cs.desc.color_base);
+    int w = cs.gw, h = cs.gh;
+    // Smooth HUD over a point sampled scene: the shown picture is made at the size it has in the window.
+    const bool scene_now = g_3d_epoch == g_epoch;
+    const auto pre = g_prehud.find(cs.desc.color_base);
+    const bool have_scene = scene_now && pre != g_prehud.end() && pre->second.tex && pre->second.epoch == g_epoch && pre->second.w == cs.gw &&
+                            pre->second.h == cs.gh;
+    bool smooth = false;
+    if (const u32 win = g_window_px.load(std::memory_order_relaxed); hud_smooth() && win && (have_scene || !scene_now)) {
+        const float ww = float(win >> 16), wh = float(win & 0xFFFF), aspect = float(cs.gw) / float(std::max(1, cs.gh));
+        const float sc = std::min(ww / aspect, wh);
+        const int ow = int(std::lround(aspect * sc)), oh = int(std::lround(sc));
+        if (ow >= 64 && oh >= 64 && ow <= 16384 && oh <= 16384) { smooth = true; w = ow; h = oh; }
+    }
     {
         std::lock_guard lk(g_display_m);
         if (sl.read_fence) {  // the window may still be copying the previous frame in it
@@ -4027,7 +4206,9 @@ void publish(const ColorSurface& cs) {
     const auto aa = g_smaa_done.find(cs.desc.color_base);
     const bool aa_done = aa != g_smaa_done.end() && aa->second == g_epoch && !g_smaa_dirty[cs.desc.color_base];
     const bool scene_3d = g_3d_epoch == g_epoch;  // movies, menus, transitions: left alone
-    if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
+    if (smooth) {
+        if (!compose_smooth_hud(cs.tex, have_scene ? pre->second.tex : dev::Tex{}, sl.tex, w, h)) g_dev->copy_region(cs.tex, sl.tex, 0, 0, std::min(w, cs.gw), std::min(h, cs.gh));
+    } else if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
     if (contrast_on()) apply_contrast(sl.tex, w, h);
     draw_picture_crosshairs(sl.tex, w, h, int(cs.desc.width), int(cs.desc.height));
     g_smaa_dirty[cs.desc.color_base] = false;

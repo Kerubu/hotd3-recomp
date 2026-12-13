@@ -39,9 +39,10 @@ const std::vector<Option> kOptions = {
      "low resolution such as 1x).",
      {{"linear", "Linear"}, {"point", "Point sampling"}}, "linear"},
     {"hud_filter", "HOTD3_HUD_FILTER", "Graphics", "HUD Scale Filtering",
-     "How the HUD's pictures and text (lives, shells, score, messages) and the crosshair are scaled up. Linear: "
-     "smooth. Point sampling: sharp, blocky pixels.",
-     {{"linear", "Linear"}, {"point", "Point sampling"}}, "linear"},
+     "How the HUD's pictures and text (lives, score, messages) and the crosshair are scaled. Point sampling: sharp, "
+     "blocky pixels. Linear: smooth, also when Scale Filtering is on Point sampling -- the 3D picture then keeps "
+     "its hard pixels and only the HUD is smoothed.",
+     {{"linear", "Linear"}, {"point", "Point sampling"}}, "point"},
     {"widescreen", "HOTD3_WIDESCREEN", "Graphics", "Aspect ratio",
      "Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display "
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
@@ -94,6 +95,11 @@ const std::vector<Option> kOptions = {
      "On: this run shows the game as the arcade did: 640x480, 4:3, no widescreen HUD, aim or cutscene changes, no "
      "anti-aliasing, no anisotropic filtering, no added crosshair, original contrast. Your saved graphics settings "
      "are not changed. Useful to tell a problem of the recompilation's enhancements from one of the game itself.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_pixel_shift", nullptr, "Debug", "Picture shift",
+     "The arcade game places its picture a few pixels off centre, differently from one play to the next (it looks "
+     "like burn-in protection for the cabinet's monitor), which leaves a thin black bar at one edge. Off: the "
+     "picture is kept centred. On: as the arcade does it.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_fps", nullptr, "Debug", "FPS overlay",
      "Frames per second and frame time in the top left corner of the game window.",

@@ -6,6 +6,7 @@
 // the guest surfaces. Guest RAM stays authoritative: GL results are written back
 // at every flip and whenever a texture read overlaps a surface GL has modified.
 #pragma once
+#include <atomic>
 #include <string>
 #include <array>
 #include <mutex>
@@ -55,6 +56,9 @@ struct DisplayFrame {
     u32 bytes = 0;             // guest bytes of the surface (for ram_matches)
     u64 ram_sparse = 0;        // sparse hash of guest RAM once the write-back landed (0: not yet)
 };
+// The window's size in pixels (width << 16 | height; 0 until the first present), from the window thread: the
+// smooth HUD is composed at the size the picture is shown at (see compose_smooth_hud).
+extern std::atomic<uint32_t> g_window_px;
 // Latest frame published for scan-out address `base` (window thread).
 bool display_frame(u32 base, DisplayFrame& out);
 // The window thread finished copying slot `slot`; `fence` marks that point.

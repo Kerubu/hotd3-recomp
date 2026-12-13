@@ -1471,6 +1471,7 @@ void draw_picture() {
     if (g_vulkan) return;  // vkp::present draws and presents in one go
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(g_window, &w, &h);
+    pgraph::glb::g_window_px.store(uint32_t(w) << 16 | uint32_t(h & 0xFFFF), std::memory_order_relaxed);
     float x, y, pw, ph;
     picture_rect(float(w), float(h), x, y, pw, ph);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -2001,6 +2002,7 @@ bool present() {
     if (g_vulkan) {
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(g_window, &w, &h);
+        pgraph::glb::g_window_px.store(uint32_t(w) << 16 | uint32_t(h & 0xFFFF), std::memory_order_relaxed);
         float x, y, pw, ph;
         picture_rect(float(w), float(h), x, y, pw, ph);
         std::vector<OverlayImage> images;
