@@ -302,6 +302,83 @@ void apply_language() {
     said = true;
 }
 
+// ---- Time Attack's own rankings (the Game mode setting; hooks.cpp). The arcade game has one rankings table, and
+// Time Attack's scores -- the time left is added at a thousand points a second -- are several times an Arcade
+// game's (Harry cleared it: 1,086,236 at the top of a table whose best was 209,280. "we need a seperate save file
+// for the timed scores"). The game keeps its backup at 0x8400 of the SRAM: "HOD3BKUP", then two copies each of
+// the bookkeeping, the settings and the rankings, every copy ending in its own 16-bit check (fn 0x48510). The
+// rankings: 0xFE bytes at 0x84CC and again at 0x85CC -- ten entries of 24 bytes (three letters, A = 0; the rank,
+// 0 SS .. 6 E; the score; the clear time as text "MM", "SS", "CC").
+// A run in Time Attack: the game is shown Time Attack's table in their place; the Arcade table is held aside and
+// written back unchanged at every save. Time Attack's table is kept in the same file ("you saying we dont need
+// another save file? that would be awesome"), in the SRAM's unused end: "HOD3TIME" at 0x1F000, then the two copies
+// as the game writes them. The game never reads there, and a build from before this keeps it as it found it. All
+// the rest of the backup (settings, bookkeeping) stays one.
+// Runs with cheats on (infinite ammo or lives, off-screen reload, turbo, Stage Selection) have tables of their own
+// too, one for each mode, so a cheated score never goes into the real rankings (issue #22 asked to edit scores;
+// Harry: "my primary concern is people cheating their scores"). Fast-forward isn't a cheat here: the whole game,
+// its clock too, runs faster, so it gains nothing. The same way, further along: "HOD3CHAR" (Arcade with cheats) at
+// 0x1F400 and "HOD3CHTA" (Time Attack with cheats) at 0x1F800.
+constexpr size_t kRankAt = 0x84CC, kRankCopy = 0x100;
+struct Slot { size_t at; const char* tag; const char* name; };
+// Table 0: the game's own (Arcade); 1 Time Attack; 2 Arcade with cheats; 3 Time Attack with cheats.
+constexpr Slot kSlots[4] = {{0, nullptr, "Arcade"}, {0x1F000, "HOD3TIME", "Time Attack"},
+                            {0x1F400, "HOD3CHAR", "Arcade with cheats"}, {0x1F800, "HOD3CHTA", "Time Attack with cheats"}};
+int g_table = 0;                         // this run's table (0: the game's own place, nothing swapped)
+std::vector<uint8_t> g_arcade_rankings;  // the Arcade table as its file has it (both copies)
+uint16_t backup_check(const uint8_t* p, size_t n) {
+    uint32_t v = 0xDEBDEB00u;
+    auto turn = [&v] {
+        for (int i = 0; i < 8; ++i) {
+            if (v & 0x80000000u) v ^= 0x08108000u;
+            v <<= 1;
+        }
+    };
+    for (size_t i = 0; i < n; ++i) { v |= p[i]; turn(); }
+    turn();
+    return uint16_t(v >> 16);
+}
+bool rankings_valid(const uint8_t* copy) {
+    const uint16_t c = backup_check(copy, kRankCopy - 2);
+    return copy[kRankCopy - 2] == uint8_t(c) && copy[kRankCopy - 1] == uint8_t(c >> 8);
+}
+// The game's own first table (as it writes it to a blank SRAM), both copies.
+std::vector<uint8_t> default_rankings() {
+    struct Row { const char* name; uint8_t rank; uint32_t score; const char* minutes; };
+    static const Row kRows[10] = {{"TFF", 1, 80000, "25"}, {"JIN", 2, 75000, "26"}, {"SNB", 2, 70000, "27"}, {"HOR", 3, 65000, "28"},
+                                  {"OMO", 3, 60000, "29"}, {"KZW", 4, 55000, "30"}, {"TUJ", 4, 50000, "31"}, {"IJC", 5, 45000, "32"},
+                                  {"IWA", 5, 40000, "33"}, {"FUJ", 6, 35000, "34"}};
+    std::vector<uint8_t> v(2 * kRankCopy, 0);
+    for (int i = 0; i < 10; ++i) {
+        uint8_t* e = v.data() + i * 24;
+        for (int k = 0; k < 3; ++k) e[k] = uint8_t(kRows[i].name[k] - 'A');
+        e[4] = kRows[i].rank;
+        for (int k = 0; k < 4; ++k) e[8 + k] = uint8_t(kRows[i].score >> (8 * k));
+        std::memcpy(e + 12, kRows[i].minutes, 2);
+        std::memcpy(e + 15, "00", 2);
+        std::memcpy(e + 18, "00", 2);
+    }
+    const uint16_t c = backup_check(v.data(), kRankCopy - 2);
+    v[kRankCopy - 2] = uint8_t(c); v[kRankCopy - 1] = uint8_t(c >> 8);
+    std::copy(v.begin(), v.begin() + kRankCopy, v.begin() + kRankCopy);
+    return v;
+}
+void save_file(const std::string& path, const std::vector<uint8_t>& data);
+void save_sram() {
+    if (!g_table) { save_file(kSramFile, g_sram); return; }
+    const size_t kTimeAt = kSlots[g_table].at;
+    const char* const kTimeTag = kSlots[g_table].tag;
+    // (g_sram keeps the file's Time Attack block in step too, for whatever reads it next.)
+    const uint8_t* t = g_sram.data() + kRankAt;
+    if (rankings_valid(t) || rankings_valid(t + kRankCopy)) {
+        std::memcpy(g_sram.data() + kTimeAt, kTimeTag, 8);
+        std::memcpy(g_sram.data() + kTimeAt + 8, t, 2 * kRankCopy);
+    }
+    std::vector<uint8_t> file = g_sram;
+    std::copy(g_arcade_rankings.begin(), g_arcade_rankings.end(), file.begin() + kRankAt);
+    save_file(kSramFile, file);
+}
+
 void ensure_backup() {
     if (g_backup_ready) return;
     g_backup_ready = true;
@@ -310,6 +387,29 @@ void ensure_backup() {
     if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
         if (std::fread(g_sram.data(), 1, g_sram.size(), f)) {}
         std::fclose(f);
+    }
+    {
+        const char* gm = std::getenv("HOTD3_GAME_MODE");
+        const bool ta = gm && !std::strcmp(gm, "time_attack");
+        auto on = [](const char* k) { const char* e = std::getenv(k); return e && *e && std::strcmp(e, "0") != 0; };
+        const bool cheats = on("HOTD3_CHEAT_AMMO") || on("HOTD3_CHEAT_LIVES") ||  // (the Heavy Cheats; Off Screen Reload is a light one -- Harry)
+                            on("HOTD3_CHEAT_TURBO") || on("HOTD3_CHEAT_INSTANT_RELOAD") || (std::getenv("HOTD3_DEBUG_STAGE") && *std::getenv("HOTD3_DEBUG_STAGE"));
+        g_table = (ta ? 1 : 0) + (cheats ? 2 : 0);
+    }
+    if (g_table) {
+        const size_t kTimeAt = kSlots[g_table].at;
+        const char* const kTimeTag = kSlots[g_table].tag;
+        // (A blank or damaged Arcade table: the game's first one, as it would write it itself.)
+        const bool blank = std::memcmp(g_sram.data() + 0x8400, "HOD3BKUP", 8) != 0;
+        g_arcade_rankings.assign(g_sram.begin() + kRankAt, g_sram.begin() + kRankAt + 2 * kRankCopy);
+        if (!rankings_valid(g_arcade_rankings.data()) && !rankings_valid(g_arcade_rankings.data() + kRankCopy))
+            g_arcade_rankings = default_rankings();
+        std::vector<uint8_t> t(g_sram.begin() + kTimeAt + 8, g_sram.begin() + kTimeAt + 8 + 2 * kRankCopy);
+        const bool have = !std::memcmp(g_sram.data() + kTimeAt, kTimeTag, 8) && (rankings_valid(t.data()) || rankings_valid(t.data() + kRankCopy));
+        if (!have) t = default_rankings();
+        // (A blank SRAM stays blank: the game sets its whole backup up itself, the rankings with it.)
+        if (!blank) std::copy(t.begin(), t.end(), g_sram.begin() + kRankAt);
+        std::fprintf(stderr, "[baseboard] rankings: %s (%s)\n", kSlots[g_table].name, have ? "from the save" : "a new table");
     }
     if (std::FILE* f = std::fopen(kEepromFile.c_str(), "rb")) {
         std::vector<uint8_t> v(g_region.size());
@@ -631,7 +731,7 @@ private:
         if (trace()) std::fprintf(stderr, "[an2131qc] write %zu bytes at %#zx (EP%d)\n", w.data.size(), w.addr, ep);
         if (ep == 3) {
             for (size_t i = 0; i < w.data.size() && w.addr + i < kSramSize; ++i) g_sram[w.addr + i] = w.data[i];
-            save_file(kSramFile, g_sram);
+            save_sram();
         } else {
             if (ep == 1) {
                 for (size_t i = 0; i < w.data.size() && w.addr + i < 0x2000; ++i) g_region[w.addr + i] = w.data[i];
@@ -824,6 +924,115 @@ void forget_dumps() {
     apply_game_assignments();
     apply_language();
     std::fprintf(stderr, "[baseboard] netplay: base board EEPROM dumps not used (the same on both PCs)\n");
+}
+
+
+bool reset_rankings(int table, std::string& why) {
+    std::vector<uint8_t> v(kSramSize, 0);
+    size_t n = 0;
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        n = std::fread(v.data(), 1, v.size(), f);
+        std::fclose(f);
+    }
+    if (n != v.size() || std::memcmp(v.data() + 0x8400, "HOD3BKUP", 8)) {
+        why = "No rankings saved yet.";
+        return false;
+    }
+    const std::vector<uint8_t> d = default_rankings();
+    table = std::clamp(table, 0, 3);
+    if (table) {
+        std::memcpy(v.data() + kSlots[table].at, kSlots[table].tag, 8);
+        std::copy(d.begin(), d.end(), v.begin() + kSlots[table].at + 8);
+    } else {
+        std::copy(d.begin(), d.end(), v.begin() + kRankAt);
+    }
+    save_file(kSramFile, v);
+    std::vector<uint8_t> back(kSramSize, 0);
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        back.resize(std::fread(back.data(), 1, back.size(), f));
+        std::fclose(f);
+    }
+    if (back != v) { why = "Couldn't save (is the game folder writable?)."; return false; }
+    std::fprintf(stderr, "[baseboard] %s rankings reset to the game's first table (launcher)\n", kSlots[table].name);
+    return true;
+}
+
+namespace {
+bool load_save(std::vector<uint8_t>& v, std::string& why) {
+    v.assign(kSramSize, 0);
+    size_t n = 0;
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        n = std::fread(v.data(), 1, v.size(), f);
+        std::fclose(f);
+    }
+    if (n != v.size() || std::memcmp(v.data() + 0x8400, "HOD3BKUP", 8)) {
+        why = "No rankings saved yet. Play the game once first.";
+        return false;
+    }
+    return true;
+}
+// A cheat table's two copies in the save; the game's first table if it has none yet (or a broken one).
+std::vector<uint8_t> cheat_table(const std::vector<uint8_t>& v, int table) {
+    const size_t at = kSlots[table].at;
+    if (!std::memcmp(v.data() + at, kSlots[table].tag, 8) && rankings_valid(v.data() + at + 8))
+        return std::vector<uint8_t>(v.begin() + ptrdiff_t(at + 8), v.begin() + ptrdiff_t(at + 8 + 2 * kRankCopy));
+    return default_rankings();
+}
+}  // namespace
+
+bool read_cheat_rankings(int table, RankRow rows[10], std::string& why) {
+    if (table != 2 && table != 3) { why = "Only the cheat rankings can be edited."; return false; }
+    std::vector<uint8_t> v;
+    if (!load_save(v, why)) return false;
+    const std::vector<uint8_t> t = cheat_table(v, table);
+    for (int i = 0; i < 10; ++i) {
+        const uint8_t* e = t.data() + i * 24;
+        RankRow& r = rows[i];
+        for (int k = 0; k < 3; ++k) r.name[k] = e[k] < 26 ? char('A' + e[k]) : 'A';
+        r.name[3] = 0;
+        r.rank = std::clamp(int(e[4]), 0, 6);
+        r.score = uint32_t(e[8]) | uint32_t(e[9]) << 8 | uint32_t(e[10]) << 16 | uint32_t(e[11]) << 24;
+        const auto two = [](const uint8_t* p) { return (p[0] >= '0' && p[0] <= '9' && p[1] >= '0' && p[1] <= '9') ? (p[0] - '0') * 10 + (p[1] - '0') : 0; };
+        r.minutes = two(e + 12); r.seconds = two(e + 15); r.hundredths = two(e + 18);
+    }
+    return true;
+}
+
+bool write_cheat_rankings(int table, const RankRow rows_in[10], std::string& why) {
+    if (table != 2 && table != 3) { why = "Only the cheat rankings can be edited."; return false; }
+    std::vector<uint8_t> v;
+    if (!load_save(v, why)) return false;
+    std::vector<uint8_t> t = cheat_table(v, table);
+    RankRow rows[10];
+    for (int i = 0; i < 10; ++i) rows[i] = rows_in[i];
+    std::stable_sort(rows, rows + 10, [](const RankRow& a, const RankRow& b) { return a.score > b.score; });  // best first
+    for (int i = 0; i < 10; ++i) {
+        uint8_t* e = t.data() + i * 24;
+        const RankRow& r = rows[i];
+        std::memset(e, 0, 24);
+        for (int k = 0; k < 3; ++k) {
+            const char ch = r.name[k];
+            e[k] = uint8_t(ch >= 'a' && ch <= 'z' ? ch - 'a' : ch >= 'A' && ch <= 'Z' ? ch - 'A' : 0);
+        }
+        e[4] = uint8_t(std::clamp(r.rank, 0, 6));
+        for (int k = 0; k < 4; ++k) e[8 + k] = uint8_t(r.score >> (8 * k));
+        const auto two = [](uint8_t* p, int n) { n = std::clamp(n, 0, 99); p[0] = uint8_t('0' + n / 10); p[1] = uint8_t('0' + n % 10); };
+        two(e + 12, r.minutes); two(e + 15, std::min(r.seconds, 59)); two(e + 18, r.hundredths);
+    }
+    const uint16_t c = backup_check(t.data(), kRankCopy - 2);
+    t[kRankCopy - 2] = uint8_t(c); t[kRankCopy - 1] = uint8_t(c >> 8);
+    std::copy(t.begin(), t.begin() + kRankCopy, t.begin() + kRankCopy);
+    std::memcpy(v.data() + kSlots[table].at, kSlots[table].tag, 8);
+    std::copy(t.begin(), t.end(), v.begin() + ptrdiff_t(kSlots[table].at + 8));
+    save_file(kSramFile, v);
+    std::vector<uint8_t> back(kSramSize, 0);
+    if (std::FILE* f = std::fopen(kSramFile.c_str(), "rb")) {
+        back.resize(std::fread(back.data(), 1, back.size(), f));
+        std::fclose(f);
+    }
+    if (back != v) { why = "Couldn't save (is the game folder writable?)."; return false; }
+    std::fprintf(stderr, "[baseboard] %s rankings edited (launcher)\n", kSlots[table].name);
+    return true;
 }
 
 }  // namespace hotd3::io::baseboard

@@ -67,11 +67,11 @@ so recoil guns, rumble and lamp tools can react:
 
 | Output | Value |
 |---|---|
-| `P1_CtmRecoil`, `P2_CtmRecoil` | `1` for about 50 ms at each shot fired, then `0` |
+| `P1_CtmRecoil`, `P2_CtmRecoil` | `1` for about 50 ms at each shot fired, then `0` (Controls: Recoil output length, `HOTD3_OUTPUTS_RECOIL_MS`) |
 | `P1_Ammo`, `P2_Ammo` | rounds in the magazine |
 | `P1_Clip`, `P2_Clip` | `1` rounds left, `0` empty |
 | `P1_Life`, `P2_Life` | lives left (`0` when not playing) |
-| `P1_Damaged`, `P2_Damaged` | `1` for about 250 ms when hit |
+| `P1_Damaged`, `P2_Damaged` | `1` for about 250 ms when hit (Controls: Damage output length, `HOTD3_OUTPUTS_DAMAGE_MS`) |
 | `P1_LmpStart`, `P2_LmpStart` | the start button lamps (blinking when the player can start) |
 | `Lamp2`, `Lamp3`, `Lamp5`, `Lamp6` | the cabinet's other lamp outputs (lit normally, flashing when a player is hit) |
 | `pause` | `1` while the pause menu is open |

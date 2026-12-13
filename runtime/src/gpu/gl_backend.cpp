@@ -36,6 +36,7 @@
 
 namespace hotd3::gpu { extern std::atomic<bool> g_fast_hold; void take_gpu_frame_stats(u64& busy_ns, u64& flip_stall_ns); }
 namespace hotd3::kernel::ke { void take_irq_latency(uint64_t& max_ns, uint32_t& isr); }
+namespace hotd3 { bool player_ranking_screen(); }  // hooks.cpp
 namespace hotd3::gpu::pgraph::glb {
 
 using namespace detail;
@@ -184,6 +185,7 @@ std::mutex g_display_m;  // guards g_published, read fences
 std::map<u32, DisplayFrame> g_published;
 
 u64 g_epoch = 0;
+u64 g_continue_digit[2] = {~0ull, ~0ull};  // last frame a continue countdown digit was drawn at each player's side
 int g_trace_hud_why = 0;  // F9 capture: why a draw's HUD move was off (0 on, 1 narrow target, 2 stretched, 3 size, 4 HUD rules)
 std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shells were last drawn
 std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
@@ -194,7 +196,26 @@ std::atomic<u64> g_instructions_ns{0};          // when it came up (SDL ticks)
 // Screens shown whole at 4:3 in widescreen (the name entry and rankings: their picture is drawn on 3D layers
 // filling the game's own screen, so it was stretched across the width): when their banner was last drawn.
 std::atomic<u64> g_four3_epoch{~0ull};
+// Time Attack's clock (the home versions' mode, hooks.cpp): the grey ring behind its green one and the coloured
+// wedge that shows the time left are sprites the game places in screen coordinates like the rest of the HUD, but
+// at depths of their own behind the HUD layer -- w = the HUD layer's + n x 55.998 (x the layer scale; seen: n 1-7
+// for the wedge's slices, 50 for the ring). Not on a known 2D layer, they were taken for 3D pieces the game's
+// widened projection had narrowed already: in widescreen they were drawn at full width, wider than the ring
+// and off to its right (Harry: "the ui for the time is stretched"; an F9 capture). Flat 2D while Time Attack is
+// played -- only then: a 3D sprite that faces the camera has one w too, and could land on one of these by chance.
+std::atomic<bool> g_time_attack{false};
+bool sprite_depth_layer_w(float w, float first) {
+    if (std::fabs(w - first) > 1e-4f * std::max(1.0f, first)) return false;
+    w = w / g_layer_scale - 560.541f;
+    if (w < 50.0f || w > 3400.0f) return false;
+    const float n = std::round(w / 55.998f);
+    return std::fabs(w - n * 55.998f) < 0.06f;
+}
 bool four3_screen() { const u64 at = g_four3_epoch.load(std::memory_order_relaxed); return at != ~0ull && g_epoch <= at + 2; }
+// The RANKINGS table (after a game, and in the attract loop after the demo): its banner's frame drawn lately. The
+// screen stays widescreen -- its backdrop is a 3D scene -- but nothing on it is a HUD piece.
+std::atomic<u64> g_rankings_epoch{~0ull};
+bool rankings_table() { const u64 at = g_rankings_epoch.load(std::memory_order_relaxed); return at != ~0ull && g_epoch <= at + 2; }
 std::atomic<u64> g_epoch_now{0};
 std::atomic<u64> g_cutscene_epoch{0};  // last letterbox bar or movie frame
 int g_cutscene_line = 0;  // F9 capture: the source line that last set it
@@ -227,6 +248,18 @@ std::atomic<bool> g_no_atest{false};  // F7 (developer)
 std::atomic<bool> g_no_depth{false};  // F6 (developer)
 std::map<u32, u64> g_smaa_done;   // colour target -> frame it was last anti-aliased in (SMAA)
 std::map<u32, bool> g_smaa_dirty;  // colour target -> scene drawn since its last pass (SMAA)
+// Smooth HUD (see hud_smooth): a colour target's picture as it was before its HUD went on, this frame.
+struct PreHud {
+    dev::Tex tex;
+    int w = 0, h = 0;
+    u64 epoch = ~0ull;   // the frame it was kept in
+    bool dirty = false;  // a flat draw over the whole target followed: keep it again at the next HUD piece
+};
+std::map<u32, PreHud> g_prehud;
+// The draw being submitted is the game's copy of its hidden picture into the shown one: drawn a second time into
+// `to` with the hidden picture's pre-HUD copy `from` as its texture (prehud_snapshot).
+uint32_t g_hud_forced = 0;  // textures given the HUD filter since the last [hud-filter] log line
+struct PreHudReplay { dev::Tex to, from; int w = 0, h = 0; } g_prehud_replay;
 std::vector<ZetaSurface> g_zeta;
 
 u8* color_addr(const Surface& s, int x, int y) {
@@ -1737,6 +1770,7 @@ bool hotd3_shell(const DrawState& d) {
 }
 
 int g_hud_reason = 0;  // F9 capture: the source line of hud_enabled's "no" for the last draw
+bool g_hud_prompt = false;  // the last draw moved as a player's RELOAD prompt (hud_enabled_impl)
 #define HUD_NO do { g_hud_reason = __LINE__; return false; } while (0)
 bool hud_enabled_impl(const DrawState& d);
 // A word or banner drawn in tiles stays whole: a flat piece about to move out to a side, on the same line as a
@@ -1754,6 +1788,7 @@ bool hud_enabled(const DrawState& d) {
         kept_now.clear();
         kept_epoch = g_epoch;
     }
+    g_hud_prompt = false;
     const bool moved = hud_enabled_impl(d);
     const bool mid = d.flat2d && !d.full_screen_2d && d.by0 >= 100.0f && d.by1 <= 380.0f && d.bx1 > d.bx0 && d.by1 > d.by0 &&
                      d.bx1 - d.bx0 <= 480.0f && d.by1 - d.by0 <= 96.0f;
@@ -1766,9 +1801,22 @@ bool hud_enabled(const DrawState& d) {
     for (const auto* v : {&kept_now, &kept_last})
         for (const Kept& k : *v) {
             const float kh = k.y1 - k.y0;
+            // (A player's own RELOAD / "Pump the Shotgun!" stays only as the next tile of that piece, end to end -- the
+            // BONUS LIFE CHANCE word's tiles in RELOAD's place. Lying over it is no part of it: with RESCUE! up in the
+            // middle of the screen on the same line, the RELOAD tiles reaching under that word stayed and the rest
+            // went out to the edge -- Harry: "parts of the reload text will get cut off and put back in its 4:3
+            // area". Letting every RELOAD piece go cut BONUS LIFE CHANCE in two again.)
+            const bool end_to_end = std::fabs(d.bx0 - k.x1) <= 1.0f || std::fabs(d.bx1 - k.x0) <= 1.0f;
+            if (g_hud_prompt && !end_to_end) continue;
             if (d.bx0 <= k.x1 + 1.0f && k.x0 <= d.bx1 + 1.0f && d.by0 < k.y1 && k.y0 < d.by1 &&
                 std::fabs(d.by0 - k.y0) <= 2.0f && std::max(h, kh) <= 2.0f * std::max(1.0f, std::min(h, kh))) {
                 g_hud_reason = __LINE__;
+                // (It stays, so the next tile along stays with it: BONUS LIFE CHANCE is three tiles a row -- x 152-408,
+                // 408-472, 472-488 in Harry's F9 capture -- and the last touches only the second.)
+                // (Only when held by a piece of this same frame. Held by last frame's, it must not hold in turn: a
+                // piece then held itself in place for good, by its own place a frame before -- a SCORE +100 popup
+                // that missed one frame as the camera turned stayed in the 4:3 place, Harry's F9 capture.)
+                if (v == &kept_now && kept_now.size() < 512) kept_now.push_back({d.bx0, d.by0, d.bx1, d.by1});
                 return false;
             }
         }
@@ -1778,6 +1826,12 @@ bool hud_enabled(const DrawState& d) {
 bool hud_enabled_impl(const DrawState& d) {
     g_hud_reason = 0;
     if (four3_screen()) HUD_NO;  // (the whole screen stays at 4:3, its labels with it)
+    // (The RANKINGS table's rows stay put; the prompts along the bottom -- PRESS START BUTTON / FREE PLAY under each
+    // player's side, with separate coin chutes -- keep their places at the sides.)
+    if (rankings_table() && d.by0 < 380.0f) HUD_NO;
+    // (The PLAYER RANKING too. Right after play -- Time Attack's time up leads straight to it -- the rules for the
+    // game's own HUD still applied, and some of its chapter rows moved out of their panel to the left.)
+    if (hotd3::player_ranking_screen() && d.by0 < 380.0f) HUD_NO;
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
         static std::map<u64, int> seen;
@@ -1961,6 +2015,35 @@ bool hud_enabled_impl(const DrawState& d) {
     // out of lives, the game is over.") point down at player 1's lives, which go out to the left edge: the
     // box, its text and its pointer go with them (the other tutorial boxes stay where the game puts them).
     // Known by the box's top frame piece and the pointer's, both drawn only for these two boxes.
+    // CONTINUE? and its countdown at a player's side, in a cutscene: out to the edge on that side as in play.
+    // In play it goes out as a shot rating would, which needs the shells up lately and no cutscene; with one
+    // player out when a cutscene starts it went back to the 4:3 place (Harry's F9 capture: the word's tiles at
+    // x 56-240, y 192-224 and the digit's at x 120-176, y 224-288, on the profiles' layer). Known by the word
+    // and digit together: the digit under it was drawn this frame or in the last half second.
+    if (hotd3_profile_layer_w(d.bw0) && d.flat2d && !d.full_screen_2d) {
+        const float ch = d.by1 - d.by0;
+        const bool word = d.by0 >= 188.0f && d.by0 <= 196.0f && ch >= 28.0f && ch <= 36.0f;
+        const bool digit = d.by0 >= 220.0f && d.by0 <= 228.0f && ch >= 60.0f && ch <= 68.0f;
+        // (A little room at each end: player 2's last two tiles, the question mark at x 560-584, stayed behind.)
+        const int cs = d.bx0 >= 54.0f && d.bx1 <= 242.0f ? 0 : d.bx0 >= 398.0f && d.bx1 <= 586.0f ? 1 : -1;
+        if ((word || digit) && cs >= 0 && g_continue_digit[cs] != ~0ull && g_continue_digit[cs] + 30 >= g_epoch) {
+            g_hud_sides.assign(g_draw_vertices, cs ? 1.0f : -1.0f);
+            return true;
+        }
+        // GAME OVER at a player's side, in a cutscene (two players, one out of lives: Harry's F9 capture, the four
+        // tiles at x 400-584, y 224-256 for player 2, "still in its 4:3 area"). The word starts with a 128-wide
+        // tile at the left end of the side's place; the tiles after it in the same frame go with it.
+        static u64 game_over[2] = {~0ull, ~0ull};
+        const bool band = d.by0 >= 220.0f && d.by0 <= 228.0f && ch >= 28.0f && ch <= 36.0f;
+        if (band && cs >= 0 && g_cutscene_epoch != ~0ull && g_cutscene_epoch + 30 >= g_epoch) {
+            const float cw = d.bx1 - d.bx0, start = cs ? 400.0f : 56.0f;
+            if (cw >= 120.0f && cw <= 136.0f && std::fabs(d.bx0 - start) <= 2.0f) game_over[cs] = g_epoch;
+            if (game_over[cs] == g_epoch) {
+                g_hud_sides.assign(g_draw_vertices, cs ? 1.0f : -1.0f);
+                return true;
+            }
+        }
+    }
     if (hotd3_profile_layer_w(d.bw0)) {
         static u64 lives_box_epoch = ~0ull;
         if (g_draw_tex0_hash == 0xbc8974acfad69222ull || g_draw_tex0_hash == 0xf20f54605f20b1a0ull) lives_box_epoch = g_epoch;
@@ -1994,19 +2077,28 @@ bool hud_enabled_impl(const DrawState& d) {
             if (const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); at != ~0ull && at + 1 >= g_epoch) return true;
         return false;
     };
-    if (hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f &&
+    // (Not the red brackets on a boss's WEAK POINT card, 32x32 like one of RELOAD's tiles: the Fool's lower left
+    // one, at x 128-160, y 264-296, went off to the left edge alone -- Harry's F9 capture. Known by their two pictures.)
+    const bool weak_bracket = g_draw_tex0_hash == 0x97b7274e09096096ull || g_draw_tex0_hash == 0x1c17bafb54dc98d7ull;
+    if (!weak_bracket && hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f &&
         (g_epoch > g_cutscene_epoch + 30 || shells_back())) {
-        const auto lately = [](int p) { const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 600 >= g_epoch; };
-        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
-        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+        // (Or while that player's RELOAD has been up all along: with the shotgun left empty for more than ten
+        // seconds the shells were long gone, RELOAD went out by another rule and "Pump the Shotgun!" under it stayed
+        // in the 4:3 place -- Harry's F9 capture, shells last seen 748 frames before.)
+        const auto lately = [](int p) {
+            const u64 at = g_shells_epoch[p].load(std::memory_order_relaxed), rl = g_reload_epoch[p].load(std::memory_order_relaxed);
+            return (at != ~0ull && at + 600 >= g_epoch) || (rl != ~0ull && rl + 90 >= g_epoch);
+        };
+        if (d.bx0 >= 56.0f && d.bx1 <= 240.0f && lately(0)) { g_reload_epoch[0] = g_epoch; g_hud_sides.assign(g_draw_vertices, -1.0f); g_hud_prompt = true; return true; }
+        if (d.bx0 >= 400.0f && d.bx1 <= 584.0f && lately(1)) { g_reload_epoch[1] = g_epoch; g_hud_sides.assign(g_draw_vertices, 1.0f); g_hud_prompt = true; return true; }
     }
     // "Pump the Shotgun!" under a RELOAD that went out: with it, whatever layer and glow it has (it stayed in the 4:3
     // place while RELOAD went to the edge -- a screenshot). Only while that player's RELOAD is up.
-    if (d.flat2d && !d.full_screen_2d && (hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0)) &&
+    if (!weak_bracket && d.flat2d && !d.full_screen_2d && (hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0)) &&
         d.by0 >= 255.0f && d.by1 <= 320.0f && d.by1 - d.by0 <= 56.0f) {
         const auto up = [](int p) { const u64 at = g_reload_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 2 >= g_epoch; };
-        if (d.bx0 >= 20.0f && d.bx1 <= 290.0f && up(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); return true; }
-        if (d.bx0 >= 350.0f && d.bx1 <= 620.0f && up(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); return true; }
+        if (d.bx0 >= 20.0f && d.bx1 <= 290.0f && up(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); g_hud_prompt = true; return true; }
+        if (d.bx0 >= 350.0f && d.bx1 <= 620.0f && up(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); g_hud_prompt = true; return true; }
     }
     // (Or the shells up this frame or the last: play has resumed. Right after a cutscene, before the score
     // panel was back, a shot rating was taken for a profile for half a second and kept in place.)
@@ -2321,6 +2413,25 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         sd.min = (mf == 1 || mf == 3 || mf == 5) ? dev::kNearest : dev::kLinear;
         sd.mip = mf == 3 || mf == 4 ? dev::kMipNearest : mf == 5 || mf == 6 ? dev::kMipLinear : dev::kMipNone;
         sd.mag = t.filter_linear ? dev::kLinear : dev::kNearest;
+        // HUD Scale Filtering (HOTD3_HUD_FILTER=point): the flat pictures and text the game lays over the scene are
+        // sampled nearest, for sharp, blocky pixels at a high resolution (Harry). Not pictures the game rendered
+        // itself (scene transitions) and not the movies.
+        // Linear is forced as well: the game itself asks for nearest filtering on much of its 2D (the logos, the
+        // lives), which left those blocky whatever the setting said (Harry: "the hud scale filter does not work,
+        // only works on crosshair").
+        if (static const int hud_mode = [] {
+                const char* e = std::getenv("HOTD3_HUD_FILTER");
+                return !e || !*e ? 0 : !std::strcmp(e, "point") ? 1 : !std::strcmp(e, "linear") ? 2 : 0;
+            }();
+            hud_mode && (d.flat2d || d.hud2d) && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t) &&
+            // (Harry: "whatever you do, do not affect 3d graphics" -- in a frame with a 3D scene only what is on the
+            // HUD's and the text's own layers: flat sprites that belong to the scene, sparks and smoke, are left.)
+            (g_3d_epoch != g_epoch || hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0) ||
+             text_layer_unscaled_w(d.bw0) || std::fabs(d.bw0 - 0.1005f) < 0.0008f)) {
+            sd.min = sd.mag = hud_mode == 1 ? dev::kNearest : dev::kLinear;
+            sd.mip = dev::kMipNone;
+            ++g_hud_forced;
+        }
         sd.lod_bias = t.lod_bias;
         sd.min_lod = t.min_lod;
         sd.max_lod = t.max_lod;
@@ -2374,6 +2485,15 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // SMAA: the scene (anything but overlays) changed this target since it was last
     // anti-aliased; 3D from the vertex paths (not the CPU path's screen-space vertices).
     if (!d.overlay2d) g_smaa_dirty[d.surf.color_base] = true;
+    // (The shells count as HUD. A flat draw over the whole picture counts as scene: the widescreen scene arrives as one.)
+    // Smooth HUD: a flat draw over the whole target after its pre-HUD picture was kept (a fade, a whole new picture)
+    // becomes part of the scene -- the picture is kept again at the next HUD piece.
+    // (Drawn into the kept picture as well where that can be done, so the HUD under a fade stays HUD.)
+    if (!g_prehud_replay.to && ((d.hud2d && !d.overlay2d) || (d.flat2d && d.full_screen_2d)))  // (not the copy that just gave it one)
+        if (const auto it = g_prehud.find(d.surf.color_base); it != g_prehud.end() && it->second.epoch == g_epoch && !it->second.dirty) {
+            if (!d.depth_test && it->second.tex) g_prehud_replay = {it->second.tex, dev::Tex{}, it->second.w, it->second.h};
+            else it->second.dirty = true;
+        }
     if (d.depth_test && d.gl_prim == 0x0004 && std::strcmp(g_trace_path, "cpu") != 0) g_3d_epoch = g_epoch;
     const bool centred_transition = d.flat2d && d.blend && d.tex_used && d.tex[0].linear && rendered_texture(d.tex[0]) &&
                                     !(d.tex[0].w == 640 && d.tex[0].h == 480) && d.by0 <= 2.0f &&
@@ -2451,6 +2571,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         g_instructions_epoch = g_epoch;
     }
     if (g_draw_tex0_hash == 0xd3564b460c8e43b8ull) g_four3_epoch = g_epoch;  // NAME ENTRY / rankings banner
+    // The RANKINGS table's banner: its frame's left tiles, which have no words on them (game data, from a 2D trace:
+    // 256 wide at x 120-376, y 32-64 and 64-80). Its rows rise from the bottom, a line of small 2D pieces each, and
+    // right after the attract demo -- shells up a moment before -- a row's score and clear time passing the height
+    // where shot ratings show went out to the right edge as one, and kept the rule alive for the rows after it
+    // (Harry's screenshots: "the text showing the score numbers glitches to the widescreen area").
+    if ((g_draw_tex0_hash == 0x70386f2c60464dc2ull || g_draw_tex0_hash == 0x9fa58be0f88541d4ull) && d.flat2d && d.by1 <= 100.0f &&
+        d.bx1 - d.bx0 >= 200.0f)
+        g_rankings_epoch = g_epoch;
     // (And the name entry's background picture, its top left tile, which has no words on it: the banner is each
     // language's own word -- in German, NAMENSEINTRAG, the screen was stretched to 16:9 and the letters were off
     // the board behind them, issue #2 and Harry's F9 capture.)
@@ -2619,6 +2747,12 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     const bool four3_layer = four3_screen() && std::strcmp(g_trace_path, "ff") != 0;
     if (game_widens() && !fmv_zoom && !d.flat2d && !d.full_screen_2d && u.wide > 0.0f && u.wide < 1.0f && g_cur_wide < 1.0f && !four3_layer)
         u.wide_shift = hud ? 4.0f : 3.0f;
+    // HOTD3_TRACE_RESCUE=1 (testing): while the RESCUE! popup is up, each small 2D draw at the RELOAD prompt's height.
+    if (static const bool trs = std::getenv("HOTD3_TRACE_RESCUE") != nullptr; trs && d.flat2d && !d.full_screen_2d &&
+        ((g_rescue_epoch != ~0ull && g_rescue_epoch + 3 >= g_epoch) || std::getenv("HOTD3_TRACE_RESCUE")[0] == '2') && d.by0 >= 150.0f && d.by1 <= 340.0f)
+        std::fprintf(stderr, "[rescue] epoch %llu tex %016llx box %.0f,%.0f-%.0f,%.0f w %g hud %d why %d cut_ago %lld shells_ago %lld %lld\n",
+                     (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, d.bx0, d.by0, d.bx1, d.by1, d.bw0, int(hud), g_hud_reason,
+                     (long long)(g_epoch - g_cutscene_epoch), (long long)(g_epoch - g_shells_epoch[0].load()), (long long)(g_epoch - g_shells_epoch[1].load()));
     if (static const char* nt = std::getenv("HOTD3_NARROW_TEX"); nt && u.wide_shift == 3.0f) {  // (testing)
         char want[20];
         std::snprintf(want, sizeof want, "%016llx", (unsigned long long)g_draw_tex0_hash);
@@ -2843,6 +2977,15 @@ void submit_draw() {
     u8* p = g_dev->stream(sizeof(DrawUbo), g_dev->ubo_align(), g_dc.ubo0);
     std::memcpy(p, &g_draw_ubo, sizeof(DrawUbo));
     { FineProf prof(g_prof_dev); g_dev->draw(g_dc); }
+    if (g_prehud_replay.to) {
+        const dev::Tex keep = g_dc.tex[0];
+        g_dev->set_target(g_prehud_replay.to, g_cur_zeta_tex, g_prehud_replay.w, g_prehud_replay.h);
+        if (g_prehud_replay.from) g_dc.tex[0] = g_prehud_replay.from;
+        g_dev->draw(g_dc);
+        g_dc.tex[0] = keep;
+        if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);
+        g_prehud_replay = {};
+    }
     trace_draw();
 }
 
@@ -2883,6 +3026,118 @@ bool skip_stale_map(const DrawState& d, const std::vector<Vertex>& tris) {
 }
 void hide_stale_map() { g_hide_map = true; }
 
+
+// HUD Scale Filtering against Scale Filtering (Harry: "I want the HUD to look smooth while the 3D stays on
+// Point"). The game draws its HUD into the same picture as the scene, so the scaling to the window treated both
+// alike. With Scale Filtering on point sampling and HUD Scale Filtering on linear, the picture is kept as it was
+// just before the HUD went on (prehud_snapshot), and the shown picture is composed at the window's own size
+// (compose_smooth_hud): point sampled where nothing was drawn over the scene, linearly filtered where the HUD
+// changed it. Frames with no 3D scene (menus, the logos) are filtered linearly whole.
+std::atomic<uint32_t> g_window_px{0};
+bool hud_smooth() {
+    static const bool on = [] {
+        const char* s = std::getenv("HOTD3_SCALE_FILTER");
+        const char* h = std::getenv("HOTD3_HUD_FILTER");
+        return s && !std::strcmp(s, "point") && !(h && !std::strcmp(h, "point"));
+    }();
+    return on;
+}
+bool hud_filter_set() {
+    static const bool on = hud_smooth() || (std::getenv("HOTD3_HUD_FILTER") && !std::strcmp(std::getenv("HOTD3_HUD_FILTER"), "point"));
+    return on;
+}
+bool prehud_size(PreHud& ph, int w, int h) {
+    if (!ph.tex || ph.w != w || ph.h != h) {
+        if (ph.tex) g_dev->destroy_texture(ph.tex);
+        ph.tex = g_dev->create_texture(w, h, 1, dev::Fmt::BGRA8);
+        ph.w = w;
+        ph.h = h;
+    }
+    return bool(ph.tex);
+}
+// Called before each small flat draw. The game draws a scene and most of its HUD (lives, player badges, shells)
+// into a hidden 640x480 picture, copies that into the shown one a couple of pixels off (its own picture shift),
+// and puts the remaining text ("PRESS START BUTTON") straight on the shown one. So the picture before its HUD is
+// kept for any target, at its first piece on one of the HUD's own layers; and when a target that has one is
+// copied into another, the copy is drawn a second time from the pre-HUD picture, which gives the target it lands
+// in its own. What is drawn after the first HUD piece -- the 3D shells and gun view too -- counts as HUD.
+void prehud_snapshot(const DrawState& d, ColorSurface*& cs) {
+    if (!hud_smooth() || !d.hud2d || g_3d_epoch != g_epoch) return;
+    const bool whole = d.bx1 - d.bx0 >= 600.0f && d.by1 - d.by0 >= 440.0f;
+    if (!d.overlay2d && !whole) return;
+    const u32 base = d.surf.color_base;
+    PreHud& ph = g_prehud[base];
+    if (whole) {  // a whole picture, a little off the target's edge
+        ph.dirty = true;
+        if (!d.tex_used || !rendered_texture(d.tex[0]) || d.blend || d.depth_test) return;
+        const auto src = g_prehud.find(d.tex[0].base);
+        if (src == g_prehud.end() || src->second.epoch != g_epoch || !src->second.tex || !prehud_size(ph, cs->gw, cs->gh)) return;
+        g_dev->copy(cs->tex, ph.tex, cs->gw, cs->gh);  // (what the copy doesn't cover)
+        g_prehud_replay = {ph.tex, src->second.tex, cs->gw, cs->gh};
+        ph.epoch = g_epoch;
+        ph.dirty = false;
+        cs = bind_target(d.surf);
+        return;
+    }
+    if (ph.epoch == g_epoch && !ph.dirty) return;
+    const float w = d.bw0;
+    if (!(hotd3_hud_layer_w(w) || hotd3_text_layer_w(w) || hotd3_profile_layer_w(w) || text_layer_unscaled_w(w) || std::fabs(w - 0.1005f) < 0.0008f)) return;
+    if (!prehud_size(ph, cs->gw, cs->gh)) return;
+    g_dev->copy(cs->tex, ph.tex, cs->gw, cs->gh);
+    ph.epoch = g_epoch;
+    ph.dirty = false;
+    if (static const bool tr = std::getenv("HOTD3_TRACE_HUD_SMOOTH") != nullptr; tr && g_epoch % 120 == 0)
+        std::fprintf(stderr, "[hudsmooth] frame %llu kept surf %08x before a draw at %.0f,%.0f-%.0f,%.0f w %g tex %ux%u\n", (unsigned long long)g_epoch, base, d.bx0, d.by0, d.bx1, d.by1, d.bw0, d.tex[0].w, d.tex[0].h);
+    cs = bind_target(d.surf);
+}
+// The picture `pic` (w x h) composed into `out` (ow x oh). `scene`: the picture before its HUD, or none.
+bool compose_smooth_hud(dev::Tex pic, dev::Tex scene, dev::Tex out, int ow, int oh) {
+    static dev::Program prog;
+    if (!prog)
+        prog = g_dev->program(
+            "#version 450\n"
+            "void main() {\n"
+            "    vec2 p = vec2((VERTEX_ID << 1) & 2, VERTEX_ID & 2);\n"
+            "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+            "}\n",
+            "#version 450\n"
+            "layout(std140, binding = 0) uniform B { vec4 uOut; };\n"
+            "layout(binding = 4) uniform sampler2D pic;\n"
+            "layout(binding = 5) uniform sampler2D scene;\n"
+            "layout(location = 0) out vec4 oColor;\n"
+            "void main() {\n"
+            "    vec2 uv = gl_FragCoord.xy * uOut.xy;\n"
+            "    vec4 fl = texture(pic, uv);\n"
+            "    if (uOut.z < 0.5) { oColor = fl; return; }\n"
+            "    ivec2 sz = textureSize(pic, 0);\n"
+            "    ivec2 at = clamp(ivec2(uv * vec2(sz)), ivec2(0), sz - 1);\n"
+            "    vec4 fn = texelFetch(pic, at, 0);\n"
+            "    vec3 dd = abs(fl.rgb - texture(scene, uv).rgb) + abs(fn.rgb - texelFetch(scene, at, 0).rgb);\n"
+            "    oColor = dd.r + dd.g + dd.b > 0.004 ? mix(fl, vec4(1.0, 0.0, 1.0, 1.0), uOut.w) : fn;\n"
+            "}\n");
+    if (!prog) return false;
+    g_dev->set_target(out, dev::Tex{}, ow, oh);
+    dev::Slice ubo;
+    u8* p = g_dev->stream(16, g_dev->ubo_align(), ubo);
+    if (!p) return false;
+    static const float mark = std::getenv("HOTD3_HUD_SMOOTH_MARK") ? 0.5f : 0.0f;  // (a test aid: what is taken for HUD, tinted)
+    const float u[4] = {1.0f / float(ow), 1.0f / float(oh), scene ? 1.0f : 0.0f, mark};
+    std::memcpy(p, u, 16);
+    dev::DrawCall dc;
+    dc.prog = prog;
+    dc.ubo0 = ubo;
+    dc.tex[0] = pic;
+    dc.tex[1] = scene ? scene : pic;
+    for (int i = 0; i < 2; ++i) {
+        dc.samp[i].min = dc.samp[i].mag = dev::kLinear;
+        dc.samp[i].mip = dev::kMipNone;
+    }
+    dc.first = 0;
+    dc.count = 3;
+    g_dev->draw(dc);
+    if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);
+    return true;
+}
 
 void smaa_before_overlay(const DrawState& d, ColorSurface*& cs) {
     if (!smaa::enabled() || !d.overlay2d || g_3d_epoch != g_epoch || !g_smaa_dirty[d.surf.color_base]) return;
@@ -2928,6 +3183,34 @@ bool hidden_board_id(const DrawState& d) {
     return board_id_hiding() && bdid;
 }
 
+// Out of lives with one player, the game draws CONTINUE? and its countdown digit for one frame where a two player
+// game has that player's (at their side: player 1 x 56-240, the word at y 192-224, the digit under it at
+// y 224-288), and from the next frame on in the middle of the screen (Harry: "for one frame ... itll appear on the
+// left, then return back to the middle"; found with a trace of the 2D draws of a game over). The first frame a
+// side's CONTINUE? appears isn't drawn: with one player it is never seen at the side, with two it comes one frame
+// later.
+bool hidden_first_continue(const DrawState& d) {
+    if (!d.flat2d || d.full_screen_2d || d.surf.width != 640 || d.surf.height != 480) return false;
+    const float h = d.by1 - d.by0;
+    const bool word = d.by0 >= 188.0f && d.by0 <= 196.0f && h >= 28.0f && h <= 36.0f;
+    const bool digit = d.by0 >= 220.0f && d.by0 <= 228.0f && h >= 60.0f && h <= 68.0f;
+    if (!word && !digit) return false;
+    const int side = d.bx0 >= 56.0f && d.bx1 <= 240.0f ? 0 : d.bx0 >= 400.0f && d.bx1 <= 584.0f ? 1 : -1;
+    if (side < 0) return false;
+    static u64 first[2] = {~0ull, ~0ull}, last[2] = {~0ull, ~0ull};
+    if (digit && d.bx1 - d.bx0 <= 40.0f && last[side] == g_epoch) g_continue_digit[side] = g_epoch;  // (under its word, this frame)
+    if (digit && first[side] != g_epoch) return false;  // (the digit only with its word)
+    if (word) {
+        if (last[side] == ~0ull || last[side] + 1 < g_epoch) {
+            first[side] = g_epoch;
+            static int said = 0;
+            if (said < 4) ++said, std::fprintf(stderr, "[hud] CONTINUE? at player %d's side: its first frame not drawn\n", side + 1);
+        }
+        last[side] = g_epoch;
+    }
+    return first[side] == g_epoch;
+}
+
 // Zoomed cutscenes: the letterbox bars aren't drawn (the zoomed picture fills their place).
 bool hidden_bar(const DrawState& d) {
     if (!cutscene_bars_hidden() || d.surf.width != 640 || d.surf.height != 480 || d.bx1 - d.bx0 < 600.0f || d.by1 - d.by0 >= 100.0f ||
@@ -2966,6 +3249,28 @@ void trace_subt(const DrawState& d) {
 
 void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     if (tris.empty() || skip_stale_map(d_in, tris)) return;
+    // The game's picture shift: it draws each scene into a hidden 640x480 picture and copies that into the shown
+    // one a few pixels off (seen: x 2..642), differently from one play to the next -- it looks like burn-in
+    // protection for the cabinet's monitor, and leaves a thin black bar at one edge (Harry: "you notice the black
+    // bars on one of the sides of the image?"). The copy is moved back onto the picture, unless the Debug page's
+    // "Picture shift" is on (HOTD3_PIXEL_SHIFT=1).
+    if (static const bool keep = std::getenv("HOTD3_PIXEL_SHIFT") && !std::strcmp(std::getenv("HOTD3_PIXEL_SHIFT"), "1");
+        !keep && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 && d_in.tex_used && d_in.tex[0].w == 640 &&
+        d_in.tex[0].h == 480 && rendered_texture(d_in.tex[0])) {
+        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+        for (const Vertex& v : tris) {
+            x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
+            y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
+        }
+        const float ox = std::round(x0 + 0.5f) , oy = std::round(y0 + 0.5f);  // (vertices sit half a pixel in: -0.5 is no shift)
+        if (std::fabs(x1 - x0 - 640.0f) < 0.6f && std::fabs(y1 - y0 - 480.0f) < 0.6f && (ox != 0.0f || oy != 0.0f) && std::fabs(ox) <= 16.0f &&
+            std::fabs(oy) <= 16.0f) {
+            std::vector<Vertex> back = tris;
+            for (Vertex& v : back) { v.x -= ox; v.y -= oy; }
+            draw(d_in, back);
+            return;
+        }
+    }
     DrawState d = d_in;
     d.big_mesh = tris.size() >= 96;
     // Small draws (any target), and draws reading a widened target (screen effects).
@@ -2977,13 +3282,14 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // recognised in 4:3 and the crosshair never showed -- an F9 capture.)
     if (!tris.empty()) note_layer(tris.front().w, tris.front().z);
     if ((g_wide_k < 1.0 && (small || (d.tex_used && d.tex[0].enabled && samples_wide_target(d.tex[0])))) ||
-        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on))) {  // (netplay: the logo screen's board ID lines)
+        (smaa::enabled() && small) || (small && (board_id_hiding() || det::g_on || hud_filter_set()))) {  // (netplay: the logo screen's board ID lines)
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         bool flat = true;
         d.bw0 = d.bz0 = 1e30f;
         d.bw1 = d.bz1 = -1e30f;
+        const bool clock_layers = g_time_attack.load(std::memory_order_relaxed);
         for (const Vertex& v : tris) {
-            flat = flat && screen_layer_w(v.w, tris.front().w);
+            flat = flat && (screen_layer_w(v.w, tris.front().w) || (clock_layers && sprite_depth_layer_w(v.w, tris.front().w)));
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
             y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
             d.bw0 = std::min(d.bw0, v.w); d.bw1 = std::max(d.bw1, v.w);
@@ -3021,11 +3327,13 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     if (!cs) return;
     smaa_before_overlay(d, cs);
     if (!cs) return;
+    prehud_snapshot(d, cs);
+    if (!cs) return;
     std::optional<ProfScope> ps;
     ps.emplace(g_prof_prog);
     g_trace_path = "cpu";
     setup_draw(d, program_for(d));  // culled on the CPU: no face culling here
-    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d)) return;
+    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d) || hidden_first_continue(d)) return;
     trace_subt(d);
 
     ps.emplace(g_prof_vbo);
@@ -3699,6 +4007,7 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
     static dev::Tex tex[2];
     static int tw[2] = {}, th[2] = {};
     static uint64_t tver[2] = {};
+    static float tint[2][3] = {{1, 1, 1}, {1, 1, 1}};  // each image's own colour (for its glow)
     bool any = false;
     for (int p = 0; p < 2; ++p) {
         float ax, ay, size;
@@ -3709,17 +4018,33 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
         if (!rgba || sw <= 0 || sh <= 0) continue;
         if (!prog) {
             prog = g_dev->program(
-                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; };\n"
-                "layout(location = 0) out vec2 vTex;\n"
+                "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; vec4 uGlow; vec4 uWhite; };\n"
+                "layout(location = 0) out vec2 vTex;\nlayout(location = 1) out vec4 vGlow;\n"
+                "layout(location = 2) out float vWhite;\n"
                 "void main() {\n"
                 "    const vec2 c[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(0,1), vec2(1,0), vec2(1,1), vec2(0,1));\n"
                 "    vec2 q = c[VERTEX_ID];\n"
-                "    vTex = q;\n"
+                // (The quad is twice the image's size, so a glow has room around it.)
+                "    vTex = (q - 0.5) * 2.0 + 0.5;\n"
+                "    vGlow = uGlow;\n"
+                "    vWhite = uWhite.x;\n"
                 "    gl_Position = vec4(mix(uRect.xy, uRect.zw, q), 0.0, 1.0);\n"
                 "}\n",
                 "#version 450\nlayout(binding = 4) uniform sampler2D img;\n"
-                "layout(location = 0) in vec2 vTex;\nlayout(location = 0) out vec4 oColor;\n"
-                "void main() { oColor = texture(img, vTex); }\n");
+                "layout(location = 0) in vec2 vTex;\nlayout(location = 1) in vec4 vGlow;\n"
+                "layout(location = 2) in float vWhite;\n"
+                "layout(location = 0) out vec4 oColor;\n"
+                "vec4 px(vec2 t) { return all(greaterThanEqual(t, vec2(0.0))) && all(lessThanEqual(t, vec2(1.0))) ? texture(img, t) : vec4(0.0); }\n"
+                // Glow, as the PlayStation 3 version's looks in a video of it (the mark pulsing from orange to a pale
+                // yellow, its edges thicker and the faint fill brighter, a 20-frame cycle): the image added to
+                // itself -- vGlow.x more copies of it, added to the picture (premultiplied: alpha unchanged, so the
+                // extra light is purely added). vWhite also lifts it towards white.
+                "void main() {\n"
+                "    vec4 c = px(vTex);\n"
+                "    c.rgb = mix(c.rgb, vec3(c.a), vWhite);\n"
+                "    c.rgb *= 1.0 + vGlow.x * 2.0;\n"
+                "    oColor = c;\n"
+                "}\n");
             if (!prog) return;
         }
         if (!tex[p] || tw[p] != sw || th[p] != sh || tver[p] != ver) {
@@ -3732,6 +4057,16 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
                 px[i] = a << 24 | (q[0] * a / 255) << 16 | (q[1] * a / 255) << 8 | (q[2] * a / 255);
             }
             g_dev->upload(tex[p], 0, 0, 0, 0, sw, sh, px.data(), px.size() * 4);
+            // Its colour: the average of its coloured pixels (the grey and white ones say nothing), at full strength.
+            double sum[3] = {};
+            for (size_t i = 0; i < px.size(); ++i) {
+                const uint8_t* q = &(*rgba)[i * 4];
+                const int hi = std::max({q[0], q[1], q[2]}), lo = std::min({q[0], q[1], q[2]});
+                const double wgt = double(hi - lo) * q[3];
+                for (int c = 0; c < 3; ++c) sum[c] += q[c] * wgt;
+            }
+            const double top = std::max({sum[0], sum[1], sum[2]});
+            for (int c = 0; c < 3; ++c) tint[p][c] = top > 0 ? float(sum[c] / top) : 1.0f;
             tw[p] = sw;
             th[p] = sh;
             tver[p] = ver;
@@ -3754,12 +4089,23 @@ void draw_picture_crosshairs(dev::Tex target, int w, int h, int game_w, int game
             any = true;
         }
         dev::Slice ubo;
-        float* r = reinterpret_cast<float*>(g_dev->stream(16, g_dev->ubo_align(), ubo));
+        float* r = reinterpret_cast<float*>(g_dev->stream(48, g_dev->ubo_align(), ubo));
         if (!r) return;
-        r[0] = (cx - qw / 2) / float(w) * 2.0f - 1.0f;
-        r[1] = (cy - qh / 2) / float(h) * 2.0f - 1.0f;
-        r[2] = (cx + qw / 2) / float(w) * 2.0f - 1.0f;
-        r[3] = (cy + qh / 2) / float(h) * 2.0f - 1.0f;
+        // Glowing crosshair (setting crosshair_glow, as in the PlayStation 3 version): 10 frames up to a
+        // brighter mark, 10 frames back down, over and over.
+        static const bool glow = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_GLOW"); return e && !std::strcmp(e, "on"); }();
+        // (Harry's choices, by eye against a video of it: 45% strength -- 0.9 more copies of the mark added at the
+        // top -- and 10% towards white.)
+        const int gt = int(g_epoch % 20);
+        const float gk = glow ? float(gt < 10 ? gt : 20 - gt) / 10.0f : 0.0f;
+        r[4] = gk * 0.45f;
+        r[8] = gk * 0.10f;
+        r[9] = r[10] = r[11] = 0.0f;
+        for (int c = 0; c < 3; ++c) r[5 + c] = tint[p][c];
+        r[0] = (cx - qw) / float(w) * 2.0f - 1.0f;  // (twice the image's size: room for the glow)
+        r[1] = (cy - qh) / float(h) * 2.0f - 1.0f;
+        r[2] = (cx + qw) / float(w) * 2.0f - 1.0f;
+        r[3] = (cy + qh) / float(h) * 2.0f - 1.0f;
         dev::DrawCall dc;
         dc.prog = prog;
         dc.ubo0 = ubo;
@@ -3842,7 +4188,32 @@ void publish(const ColorSurface& cs) {
     Slot& sl = g_slots[g_slot_next];
     const int slot = g_slot_next;
     g_slot_next = (g_slot_next + 1) % kSlots;
-    const int w = cs.gw, h = cs.gh;
+    if (static const bool tr = std::getenv("HOTD3_TRACE_HUD_SMOOTH") != nullptr; tr && g_epoch % 120 == 0)
+        std::fprintf(stderr, "[hudsmooth] frame %llu publish surf %08x\n", (unsigned long long)g_epoch, cs.desc.color_base);
+    int w = cs.gw, h = cs.gh;
+    // Smooth HUD over a point sampled scene: the shown picture is made at the size it has in the window.
+    const bool scene_now = g_3d_epoch == g_epoch;
+    const auto pre = g_prehud.find(cs.desc.color_base);
+    const bool have_scene = scene_now && pre != g_prehud.end() && pre->second.tex && pre->second.epoch == g_epoch && pre->second.w == cs.gw &&
+                            pre->second.h == cs.gh;
+    bool smooth = false;
+    if (const u32 win = g_window_px.load(std::memory_order_relaxed); hud_smooth() && win && (have_scene || !scene_now)) {
+        const float ww = float(win >> 16), wh = float(win & 0xFFFF), aspect = float(cs.gw) / float(std::max(1, cs.gh));
+        const float sc = std::min(ww / aspect, wh);
+        const int ow = int(std::lround(aspect * sc)), oh = int(std::lround(sc));
+        if (ow >= 64 && oh >= 64 && ow <= 16384 && oh <= 16384) { smooth = true; w = ow; h = oh; }
+    }
+    // What HUD Scale Filtering did with this picture, a line every 10 seconds or so (at most 40): a report of
+    // "it does nothing" (Harry, 4K at 6x) can then be read from the log.
+    if (static int n = 0, lines = 0; hud_filter_set() && n++ % 600 == 0 && lines < 40) {
+        ++lines;
+        const u32 win = g_window_px.load(std::memory_order_relaxed);
+        const char* hf = std::getenv("HOTD3_HUD_FILTER");
+        const char* sf = std::getenv("HOTD3_SCALE_FILTER");
+        std::fprintf(stderr, "[hud-filter] hud %s scale %s: picture %dx%d shown %dx%d window %ux%u, 3D %d, scene kept %d, smooth %d, textures filtered %u\n",
+                     hf ? hf : "-", sf ? sf : "-", cs.gw, cs.gh, w, h, win >> 16, win & 0xFFFF, int(scene_now), int(have_scene), int(smooth), g_hud_forced);
+        g_hud_forced = 0;
+    }
     {
         std::lock_guard lk(g_display_m);
         if (sl.read_fence) {  // the window may still be copying the previous frame in it
@@ -3871,7 +4242,9 @@ void publish(const ColorSurface& cs) {
     const auto aa = g_smaa_done.find(cs.desc.color_base);
     const bool aa_done = aa != g_smaa_done.end() && aa->second == g_epoch && !g_smaa_dirty[cs.desc.color_base];
     const bool scene_3d = g_3d_epoch == g_epoch;  // movies, menus, transitions: left alone
-    if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
+    if (smooth) {
+        if (!compose_smooth_hud(cs.tex, have_scene ? pre->second.tex : dev::Tex{}, sl.tex, w, h)) g_dev->copy_region(cs.tex, sl.tex, 0, 0, std::min(w, cs.gw), std::min(h, cs.gh));
+    } else if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
     if (contrast_on()) apply_contrast(sl.tex, w, h);
     draw_picture_crosshairs(sl.tex, w, h, int(cs.desc.width), int(cs.desc.height));
     g_smaa_dirty[cs.desc.color_base] = false;
@@ -4070,11 +4443,14 @@ void configure() {
         g_wide_k = std::clamp((4.0 / 3.0) / a, 0.3, 1.0);
     }
     if (const char* e = std::getenv("HOTD3_RES_SCALE")) {
-        if (!std::strcmp(e, "auto")) {  // match the display: the scale nearest its height
+        if (!std::strcmp(e, "auto")) {  // match the display: the smallest scale at least as tall as it
             SDL_InitSubSystem(SDL_INIT_VIDEO);
             const SDL_DisplayMode* m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
-            g_scale = m ? std::clamp(int(std::lround(double(m->h) / 480.0)), 1, 8) : 1;
-            std::fprintf(stderr, "[gpu] resolution: %dx (display %dx%d)\n", g_scale, m ? m->w : 0, m ? m->h : 0);
+            // The mode is in desktop units; with Windows display scaling the real pixels are more.
+            const double dens = m && m->pixel_density > 0.0f ? double(m->pixel_density) : 1.0;
+            const double hpx = m ? double(m->h) * dens : 480.0;
+            g_scale = std::clamp(int(std::ceil(hpx / 480.0 - 0.01)), 1, 8);
+            std::fprintf(stderr, "[gpu] resolution: %dx (display %dx%d, %.0f pixels tall)\n", g_scale, m ? m->w : 0, m ? m->h : 0, hpx);
         } else {
             const int n = std::atoi(e);
             g_scale = n >= 1 && n <= 8 ? n : 1;
@@ -4167,6 +4543,7 @@ void note_scanout(u32 phys) {
 }  // namespace hotd3::gpu::pgraph::glb
 
 namespace hotd3::gpu::pgraph::glb {
+void set_time_attack(bool on) { g_time_attack.store(on, std::memory_order_relaxed); }
 bool shells_shown(int p) {
     // (Or its RELOAD prompt: the shells are gone while the shotgun is empty, and the crosshair went with them.)
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
@@ -4201,8 +4578,10 @@ bool instructions_shown(u64 start_ns) {
 }
 u64 board_id_draws() { return g_board_id_draws.load(std::memory_order_relaxed); }
 bool ranking_screen() {
-    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_four3_epoch.load(std::memory_order_relaxed);
-    return at != ~0ull && now <= at + 8;
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed);
+    for (const u64 at : {g_four3_epoch.load(std::memory_order_relaxed), g_rankings_epoch.load(std::memory_order_relaxed)})
+        if (at != ~0ull && now <= at + 8) return true;
+    return false;
 }
 bool choice_screen() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);

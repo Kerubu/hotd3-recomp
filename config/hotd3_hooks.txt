@@ -12,9 +12,12 @@ replace 0x000f9560  # dword copy (dst, src, n bytes)
 0x0007a480  # (load trace) loader worker: one pass over its jobs
 0x00117d10  # (load trace) decompress
 replace 0x00119070  # inflate (dst, dst size, src, src size): the loader's decompression, done natively (checked)
+replace 0x000118b0  # the kind of controller a player uses (player): always 2, a light gun; 0, a gamepad, for the gun view with "Show the gun" (hooks.cpp gun_kind)
 replace 0x000bbcd7  # heap free (heap, flags, block): a pointer outside RAM is refused and logged, not a crash
 0x00086450  # (model trace) an event object asks for a model by index (HOTD3_MODEL_TRACE)
 0x00109ab0  # (model trace) copy a loaded model for an object (HOTD3_MODEL_TRACE)
+0x00077bc0  # a new game's set-up, called as it begins (from fn 0x792B0, return 0x79310): the Game mode setting (Time Attack, hooks.cpp game_mode_start)
+0x00078810  # called every frame by each state of a game: Time Attack's own end (hooks.cpp time_attack_frame)
 0x000791e0  # (debug stage selection) a stage is set up and loaded (from a new game: the starting chapter, HOTD3_DEBUG_STAGE)
 0x000aa500  # (debug stage selection) called as an ending starts, right after it is picked (0x276400): the Ending choice
 0x000f9cd0  # the system font's print (format, ...): the Board ID lines' custom text (hooks.cpp board_id_text)
@@ -22,3 +25,17 @@ replace 0x000bbcd7  # heap free (heap, flags, block): a pointer outside RAM is r
 0x00084050  # the Japan region's start-up warning, each frame (this: ecx, its frame count at +8): skipped with HOTD3_JAPAN_WARNING=0
 0x000840b0  # the USA region's age rating screen, each frame (this: ecx, its frame count at +8): skipped with HOTD3_RATING_SCREEN=0
 0x000961f0  # a gun's aim to its player for the shot ([esp+8] the gun's block): widescreen shooting (aim in the side areas)
+replace 0x000af7a0  # (Chapter 4 crash, hooks.cpp model lists) (this: ecx) the loader resizes a model list: at the top priority, so the main thread can't cut in
+replace 0x000b0170  # (this: ecx, list) a model list is unloaded: its models are checked first, a broken one is left out
+0x0007a1d0  # (model list record) a loader job is posted (type, what, parameter, flag)
+0x0007a100  # (model list record) all waiting loader jobs are dropped
+0x000af5e0  # (model list record) a list's wanted entry count is set (list, count)
+0x000b0e80  # (model list record) the loader's update job for a list, one step
+0x000b0c40  # (model list record) the loader's load job for a list, one step
+replace 0x000b02e0  # (this: ecx, job) the loader's unload job for a list (checks no entry is in use, then unloads): at the top priority
+0x0003b2a0  # (Show the gun, hooks.cpp gun_pose) the gun view works out its pose from the aim: held still while the aim is off the screen
+0x000f7fa0  # (Show the gun, hooks.cpp gun_reload_lift) a move is added to the current matrix: the gun view's extra lift while it reloads is left out
+0x00094a60  # (Show the gun, hooks.cpp gun_draw) the gun view is drawn (this: ecx): Instant Reload draws it as at rest; else the console reload animation is put in for the drawing
+0x00085550  # (Show the gun, hooks.cpp gun_draw_end) a model is drawn: the last one of the gun view at rest ends the above
+0x000f8770  # (Show the gun, hooks.cpp gun_roll) a roll is added to the current matrix: the reloading gun's gets the Xbox's shape, back to level by the end of the pump
+0x000955a0  # (Slower reloading cheat, hooks.cpp gun_reload_speed) a gun view's update (this: ecx): its reload clock is slowed

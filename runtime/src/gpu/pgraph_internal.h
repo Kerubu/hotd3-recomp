@@ -152,9 +152,12 @@ struct DrawState {
     // A 2D overlay (HUD, text): a small draw of screen-space vertices (the CPU vertex path;
     // w = 1) not covering the whole target -- where SMAA stops (set with SMAA on).
     bool overlay2d = false;
+    // Flat (2D layer) vertices, whatever the draw covers -- classified for the HUD Scale Filtering setting too.
+    bool hud2d = false;
     void set_overlay2d(bool flat, float x0, float x1, float y0, float y1) {
         const bool full = x0 <= 2.0f && x1 >= float(surf.width) - 2.0f && y0 <= 2.0f && y1 >= float(surf.height) - 2.0f;
         overlay2d = flat && !full;
+        hud2d = flat;
     }
     float bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
     float bw0 = 0, bw1 = 0, bz0 = 0, bz1 = 0;

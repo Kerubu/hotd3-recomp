@@ -1,3 +1,4 @@
+#include "log.h"
 #include "io/input.h"
 
 #include <algorithm>
@@ -36,6 +37,8 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #include "io/jvs.h"
 #include "settings.h"
 #include "netplay.h"
+
+namespace hotd3 { bool player_in_game(int p); }  // hooks.cpp
 
 namespace hotd3::io::input {
 
@@ -662,6 +665,7 @@ struct Player {
     RawState* raw = nullptr;
     SDL_Joystick* joy = nullptr;  // the aim device's own joystick buttons (a lightgun's side buttons), paired by USB ids
     std::vector<Input> bind[6];
+    std::vector<Input> recenter;  // Aim with "Gamepad (motion)": held, the crosshair goes back to the middle
     float x = 320, y = 240;  // aim (game pixels)
     unsigned mouse_buttons = 0;  // system mouse (players aiming with it)
     int presses[6] = {};         // per action: presses since the last update()
@@ -674,15 +678,16 @@ std::vector<SDL_Scancode> g_keys_down;  // by place on the keyboard (AZERTY etc.
 std::vector<Input> g_test_bind, g_service_bind, g_service2_bind, g_ff_bind;  // cabinet buttons (keys; gamepad 1)
 std::vector<Input> g_pause_bind;                 // the pause menu (keys; any gamepad)
 Uint64 g_last_tick = 0;
+Uint64 g_feedback_ns = 0;     // the last update()'s controller feedback (rumble, DualSense triggers): its time
 Uint64 g_loop_gap_max_ns = 0;  // longest time between update() calls since the last report
 
-bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
+bool pad_aim(const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_motion" || p.aim == "pad_abs" || p.aim == "pad_left_abs"; }
 // The system mouse drives the players aiming with it; when none does, it also moves (and its
 // buttons fire for) the first player aiming with a gamepad, so mouse and stick both work.
 bool takes_system_mouse(int i) {
     if (g_p[i].aim == "mouse") return true;
     // (Not a stick that aims absolutely: it sets the place every update, so the mouse couldn't move it.)
-    const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left"; };
+    const auto rel = [](const Player& p) { return p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_motion"; };
     if (g_p[0].aim == "mouse" || g_p[1].aim == "mouse" || !rel(g_p[i])) return false;
     // (Not while the other player aims with a separate mouse or gun: on Windows it moves the system cursor too, so
     // its aim and clicks went to this player as well -- issue #7.)
@@ -962,6 +967,7 @@ void init() {
         pl.aim = setting(p, "aim");
         pl.pad = std::atoi(setting(p, "pad").c_str());
         for (int a = 0; a < 6; ++a) pl.bind[a] = parse(setting(p, kActions[a]));
+        pl.recenter = parse(setting(p, "recenter"));
         if (pl.aim.rfind("raw:", 0) == 0) pl.raw = open_raw(pl.aim.substr(4));
         std::fprintf(stderr, "[input] player %d: aim %s, gamepad %d\n", p + 1, pl.aim.c_str(), pl.pad);
     }
@@ -974,7 +980,7 @@ void init() {
     pair_joysticks();
     g_test_bind = parse(settings::get("test"));
     g_service_bind = parse(settings::get("service"));
-    g_service2_bind = parse(settings::get("service2"));
+    g_service2_bind.clear();  // player 2's SERVICE has no button any more (it did nothing useful)
     g_ff_bind = parse(settings::get("fast_forward"));
     g_pause_bind = parse(settings::get("pause"));
     for (SDL_Gamepad* g : g_pads) std::fprintf(stderr, "[input] gamepad: %s\n", SDL_GetGamepadName(g));
@@ -1073,12 +1079,13 @@ void handle_event(const SDL_Event& e) {
                 break;  // already open (connected before startup)
             if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) {
                 g_pads.push_back(g);
-                std::fprintf(stderr, "[input] gamepad connected: %s (slot %zu)\n", SDL_GetGamepadName(g), g_pads.size());
+                std::fprintf(stderr, "[input] %.1f s: gamepad connected: %s (slot %zu)\n", log::uptime(), SDL_GetGamepadName(g), g_pads.size());
             }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
             for (size_t i = 0; i < g_pads.size(); ++i)
                 if (SDL_GetGamepadID(g_pads[i]) == e.gdevice.which) {
+                    std::fprintf(stderr, "[input] %.1f s: gamepad disconnected: %s (slot %zu)\n", log::uptime(), SDL_GetGamepadName(g_pads[i]), i + 1);
                     SDL_CloseGamepad(g_pads[i]);
                     g_pads.erase(g_pads.begin() + long(i));
                     break;
@@ -1122,6 +1129,8 @@ void delay_local(Uint64 now, float& x, float& y, bool st[6], int pr[6]) {
     for (int a = 0; a < 6; ++a) st[a] = out_st[a];
 }
 
+Uint64 last_feedback_ns() { return g_feedback_ns; }
+
 void update() {
     if (io::scripted()) return;  // scripted test input drives the cabinet
     const Uint64 now = SDL_GetTicksNS();
@@ -1139,7 +1148,10 @@ void update() {
         }
 #endif
     // Controller feedback (asked for from the game's thread, done here on the window's).
+    const Uint64 fb_t0 = SDL_GetTicksNS();
+    struct FbTime { Uint64 t0; ~FbTime() { g_feedback_ns = SDL_GetTicksNS() - t0; } };
     {
+    FbTime fb_time{fb_t0};
         static const bool rumble = settings::get("pad_rumble") != "off";
         static Uint64 hit_until[2] = {};
         const Uint64 ms = SDL_GetTicks();
@@ -1182,7 +1194,7 @@ void update() {
                 p.x = std::clamp(320.0f + std::clamp(sx, -1.0f, 1.0f) * (320.0f + ext), -ext, 640.0f + ext);
                 p.y = std::clamp(240.0f + std::clamp(sy, -1.0f, 1.0f) * 240.0f, 0.0f, 480.0f);
             }
-        } else if (p.aim == "pad" || p.aim == "pad_left") {
+        } else if (p.aim == "pad" || p.aim == "pad_left" || p.aim == "pad_motion") {  // (pad_motion: the gyroscope, and the right stick)
             if (SDL_Gamepad* g = player_pad(p)) {
                 const bool left = p.aim == "pad_left";
                 auto axis = [&](SDL_GamepadAxis a) {
@@ -1195,9 +1207,66 @@ void update() {
                     return v > 0.05f ? v : 1.0f;
                 }();
                 const float kSpeed = 900.0f * sens;  // game pixels per second at full tilt (700 felt slow at 100%: Harry)
-                p.x = std::clamp(p.x + axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX) * kSpeed * dt, -io::aim_extent(),
-                                 640.0f + io::aim_extent());
-                p.y = std::clamp(p.y + axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY) * kSpeed * dt, 0.0f, 480.0f);
+                float dx = axis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX) * kSpeed * dt;
+                float dy = axis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY) * kSpeed * dt;
+                // Motion controls (Harry: "like for the dualsense or steam deck"): the gamepad's gyroscope moves the
+                // crosshair too, as far as the gamepad turns -- turning left or right moves it sideways, tilting up or
+                // down moves it up or down. 100%: the screen's width for about 40 degrees. (SDL: radians a second,
+                // x the pitch, positive tilting up; y the yaw, positive turning left.)
+                // (For a player whose Aim is "Gamepad (motion)". There was a separate On/Off setting for every
+                // stick-aiming player before that choice: Harry, "you should probably remove this".)
+                if (p.aim == "pad_motion") {
+                    static const auto pct = [](const char* k) {
+                        const float v = float(std::atof(settings::get(k).c_str()));
+                        return v > 0.05f ? v : 1.0f;
+                    };
+                    static const float gx = pct("pad_gyro_x"), gy = pct("pad_gyro_y");
+                    static SDL_JoystickID asked[2] = {0, 0};
+                    const SDL_JoystickID id = SDL_GetGamepadID(g);
+                    if (asked[i] != id) {
+                        asked[i] = id;
+                        const bool has = SDL_GamepadHasSensor(g, SDL_SENSOR_GYRO);
+                        const bool ok = has && SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_GYRO, true);
+                        std::fprintf(stderr, "[input] player %d: motion controls %s (%s)\n", i + 1,
+                                     ok ? "on" : has ? "couldn't be switched on" : "not available: this gamepad reports no gyroscope",
+                                     SDL_GetGamepadName(g));
+                    }
+                    float r[3] = {0, 0, 0};
+                    if (SDL_GamepadSensorEnabled(g, SDL_SENSOR_GYRO) && SDL_GetGamepadSensorData(g, SDL_SENSOR_GYRO, r, 3)) {
+                        const auto still = [](float v) { return std::fabs(v) < 0.02f ? 0.0f : v;  };  // (a resting gyro's drift)
+                        constexpr float kPerRadian = 920.0f;  // game pixels
+                        dx += -still(r[1]) * kPerRadian * gx * dt;
+                        dy += -still(r[0]) * kPerRadian * gy * dt;
+                    }
+                }
+                p.x = std::clamp(p.x + dx, -io::aim_extent(), 640.0f + io::aim_extent());
+                p.y = std::clamp(p.y + dy, 0.0f, 480.0f);
+                // Back to the middle when play begins (Harry): held there through a cutscene and the instructions,
+                // so it is there the moment the cutscene ends ("with no delays"), and put there by the start press
+                // that begins or continues a game. With both players aiming this way on one PC, player 1 a little
+                // to the left and player 2 a little to the right, so the two marks don't lie on each other.
+                {
+                    const bool both = pad_aim(g_p[0]) && pad_aim(g_p[1]) && g_p[0].aim.find("_abs") == std::string::npos &&
+                                      g_p[1].aim.find("_abs") == std::string::npos && netplay::game_role() == netplay::Role::None;
+                    const float cx = 320.0f + (both ? (i ? 48.0f : -48.0f) : 0.0f);
+                    namespace glb = gpu::pgraph::glb;
+                    const bool rescue_x = glb::rescue_shown() && glb::shells_shown(i);
+                    bool hold = (glb::cutscene_hides_crosshair(i) && !rescue_x) || glb::instructions_shown(last_start_ns(i));
+                    static Uint64 seen_start[2] = {0, 0};
+                    if (const Uint64 st = g_start_seen_ns[i]; st != seen_start[i]) {
+                        if (!hotd3::player_in_game(i) && st - seen_start[i] > 500'000'000ull) hold = true;  // (a new press, not one held)
+                        seen_start[i] = st;
+                    }
+                    // Recenter (Controls, with "Gamepad (motion)"): a gyroscope drifts and has no middle of its own,
+                    // so a button puts the crosshair back there (Harry).
+                    // With motion aiming only that button does it (Harry: "Dont reset the gamepad(s) crosshairs to the
+                    // middle if it is set to motion aiming"): the crosshair follows where the gamepad points.
+                    if (p.aim == "pad_motion") {
+                        hold = false;
+                        for (const Input& in : p.recenter) hold = hold || held(p, in);
+                    }
+                    if (hold) p.x = cx, p.y = 240.0f;
+                }
             }
         }
         bool st[6];
@@ -1307,6 +1376,7 @@ void swap_players() {
     std::swap(a.raw, b.raw);
     std::swap(a.joy, b.joy);
     for (int i = 0; i < 6; ++i) std::swap(a.bind[i], b.bind[i]);
+    std::swap(a.recenter, b.recenter);
     for (Player& p : g_p) {
         p.mouse_buttons = 0;
         for (int i = 0; i < 6; ++i) p.presses[i] = 0;
@@ -1358,7 +1428,7 @@ bool crosshair(int p, float& x, float& y) {
 
 std::vector<Device> aim_devices() {
     std::vector<Device> d = {{"mouse", "System mouse"}, {"pad", "Gamepad (right stick)"},
-                             {"pad_left", "Gamepad (left stick)"}, {"pad_abs", "Gamepad (right stick, absolute)"},
+                             {"pad_left", "Gamepad (left stick)"}, {"pad_motion", "Gamepad (motion)"}, {"pad_abs", "Gamepad (right stick, absolute)"},
                              {"pad_left_abs", "Gamepad (left stick, absolute)"}, {"none", "None"}};
     for (const std::string& n : raw_device_names()) d.push_back({"raw:" + n, n + " (raw)"});
 #ifdef __linux__

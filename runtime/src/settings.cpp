@@ -29,7 +29,7 @@ const std::vector<Option> kOptions = {
 #endif
     {"res_scale", "HOTD3_RES_SCALE", "Graphics", "Resolution",
      "Internal 3D resolution as a multiple of the original 640x480. Match display picks the "
-     "multiple closest to your screen's height (3x for 1440p, 2x for 1080p and the Steam Deck).",
+     "first multiple at least as tall as your screen (3x for 1440p and 1080p, 2x for the Steam Deck).",
      {{"auto", "Match display"}, {"1", "1x (640x480)"}, {"2", "2x (1280x960)"}, {"3", "3x (1920x1440)"}, {"4", "4x (2560x1920)"},
       {"6", "6x (3840x2880)"}, {"8", "8x (5120x3840)"}},
      "auto"},
@@ -38,6 +38,11 @@ const std::vector<Option> kOptions = {
      "much smaller than the screen). Point sampling: sharp, blocky pixels, like nearest-neighbour scaling (best with a "
      "low resolution such as 1x).",
      {{"linear", "Linear"}, {"point", "Point sampling"}}, "linear"},
+    {"hud_filter", "HOTD3_HUD_FILTER", "Graphics", "HUD Scale Filtering",
+     "How the HUD's pictures and text (lives, score, messages) and the crosshair are scaled. Point sampling: sharp, "
+     "blocky pixels. Linear: smooth, also when Scale Filtering is on Point sampling -- the 3D picture then keeps "
+     "its hard pixels and only the HUD is smoothed.",
+     {{"linear", "Linear"}, {"point", "Point sampling"}}, "point"},
     {"widescreen", "HOTD3_WIDESCREEN", "Graphics", "Aspect ratio",
      "Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display "
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
@@ -91,6 +96,11 @@ const std::vector<Option> kOptions = {
      "anti-aliasing, no anisotropic filtering, no added crosshair, original contrast. Your saved graphics settings "
      "are not changed. Useful to tell a problem of the recompilation's enhancements from one of the game itself.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_pixel_shift", nullptr, "Debug", "Picture shift",
+     "The arcade game places its picture a few pixels off centre, differently from one play to the next (it looks "
+     "like burn-in protection for the cabinet's monitor), which leaves a thin black bar at one edge. Off: the "
+     "picture is kept centred. On: as the arcade does it.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_fps", nullptr, "Debug", "FPS overlay",
      "Frames per second and frame time in the top left corner of the game window.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
@@ -120,6 +130,15 @@ const std::vector<Option> kOptions = {
     // HOTD3_ASYNC_SHADERS=0 turn those off for testing.)
     {"fullscreen", "HOTD3_FULLSCREEN", "Display", "Display mode",
      "Fullscreen or in a window. F11 or Alt+Enter switches while playing.", {{"1", "Fullscreen"}, {"0", "Windowed"}}, "1"},
+    // (Harry, issue #19: "Fullscreen (Desktop) and Fullscreen (Exclusive)". Desktop: a borderless window the size
+    // of the screen, shown by the desktop; on AMD the driver may not turn it into exclusive on its own. Exclusive:
+    // the screen to the game alone.)
+    {"fullscreen_mode", "HOTD3_FULLSCREEN_MODE", "Display", "Fullscreen type",
+     "Desktop: a borderless window that fills the screen; Alt+Tab is instant and the desktop stays reachable if "
+     "the game stops (recommended). Exclusive: the game takes the screen for itself (Windows only). It can "
+     "lower input delay on some PCs, but motion looked less smooth on others. If the picture stutters, flickers "
+     "or goes black on Exclusive, go back to Desktop.",
+     {{"desktop", "Fullscreen (Desktop)"}, {"exclusive", "Fullscreen (Exclusive)"}}, "desktop"},
     {"window_size", "HOTD3_WINDOW_SIZE", "Display", "Window size (windowed)",
      "Size of the game window when not fullscreen (it can also be resized by dragging). A size larger "
      "than the screen is scaled down to fit it.",
@@ -144,6 +163,13 @@ const std::vector<Option> kOptions = {
      "With the game's gun marks: while you reload, the mark shows an X in place of the centre dot "
      "(the game's own reload mark, as in the home versions), until you can shoot again.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
+    {"crosshair_glow", "HOTD3_CROSSHAIR_GLOW", "Display", "Glowing crosshair",
+     "The crosshair pulses brighter and back, as in the PlayStation 3 version.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"show_gun", "HOTD3_SHOW_GUN", "Display", "Show the gun",
+     "Keeps your shotgun on screen during play, following your aim, as the home versions do when you play with "
+     "a gamepad. Off: as in the arcade, it only comes up while you reload.",
+     {{"0", "Off"}, {"1", "On"}}, "0"},
     {"crosshair_menus", "HOTD3_CROSSHAIR_MENUS", "Display", "Crosshair on menu screens",
      "Also show it on the route and floor choices and the name entry, where you shoot to choose. "
      "In play it shows while your shotgun shells are on screen.",
@@ -207,6 +233,11 @@ const std::vector<Option> kOptions = {
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
      "saves stay as they are).",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"game_mode", "HOTD3_GAME_MODE", "Game", "Game mode",
+     "Arcade is the original game. Time Attack is the home versions' mode, found unused in the arcade game's own "
+     "files: a clock replaces the lives. It runs down as you play, each hit takes time off, and the game ends "
+     "when it reaches zero. In netplay the host picks the mode in the lobby.",
+     {{"arcade", "Arcade"}, {"time_attack", "Time Attack"}}, "arcade"},
     {"pause_key_action", "HOTD3_PAUSE_KEY_ACTION", "Game", "Pause key (Esc)",
      "What the pause key does during play: open the pause menu, or quit the game straight away.",
      {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
@@ -251,15 +282,23 @@ const std::vector<Option> kOptions = {
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
      {{"0", "Off"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}}, "8"},
-    {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
-     "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
+     "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_offscreen_reload", "HOTD3_CHEAT_OFFSCREEN_RELOAD", "Cheats", "Off Screen Reload",
      "Aiming at the edge of the screen reloads the shotgun, as shooting off screen does in other gun games. "
      "The crosshair hides while you aim there.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_slow_reload", "HOTD3_CHEAT_SLOW_RELOAD", "Cheats", "Slower reloading",
+     "A reload takes about half as long again as the arcade's (0.55 seconds against 0.35), nearer the pace of "
+     "the home versions. Does nothing with Instant Reload on.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
+     "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
      "Getting hit doesn't cost a life.", {{"0", "Off"}, {"1", "On"}}, "0"},
-    {"cheat_show_score", "HOTD3_CHEAT_SHOW_SCORE", "Cheats", "Show score",
-     "Always shows the score during play, as the attract-screen trigger code does.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_turbo", "HOTD3_CHEAT_TURBO", "Cheats", "Rapid Fire",
+     "Hold the trigger and the shotgun keeps firing, about 15 shots a second, until it is empty. With Infinite ammo "
+     "it never stops.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_instant_reload", "HOTD3_CHEAT_INSTANT_RELOAD", "Cheats", "Instant Reload",
+     "The shotgun is full again the moment you reload: no pump and no wait.", {{"0", "Off"}, {"1", "On"}}, "0"},
     // Stage Selection (moved here from the Debug page, Harry: for everyone). Its other choices -- the ending and
     // what happens when the chapter ends -- stay on the Debug page; without it they keep their values.
     {"debug_stage_select", nullptr, "Cheats", "Stage Selection",
@@ -287,6 +326,12 @@ const std::vector<Option> kOptions = {
     {"pad_sensitivity", nullptr, "Controls", "Gamepad aim speed",
      "How fast a gamepad stick moves the crosshair.",
      {{"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}}, "1"},
+    {"pad_gyro_x", nullptr, "Controls", "Motion sensitivity, left and right",
+     "Aim with \"Gamepad (motion)\": how far the crosshair moves sideways as you turn the gamepad.",
+     {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}, {"4", "400%"}}, "1"},
+    {"pad_gyro_y", nullptr, "Controls", "Motion sensitivity, up and down",
+     "Aim with \"Gamepad (motion)\": how far the crosshair moves up and down as you tilt the gamepad.",
+     {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"2", "200%"}, {"3", "300%"}, {"4", "400%"}}, "1"},
     {"pad_rumble", nullptr, "Controls", "Gamepad vibration",
      "A short click of vibration when your shotgun fires, and a heavy one when you take a hit.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
@@ -300,6 +345,19 @@ const std::vector<Option> kOptions = {
      "_LmpStart, under the game name \"hotd3\". Windows: MAME's window messages; all systems: TCP "
      "port 8000, reachable from this PC only.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    // How long the recoil and damage outputs stay on (issue #18: solenoids want different pulses, rumble motors
+    // longer ones). Counted in screen refreshes of the game (60 a second), so rounded to 1/60 s.
+    {"outputs_recoil_ms", "HOTD3_OUTPUTS_RECOIL_MS", "Controls", "Recoil output length",
+     "How long P1/P2_CtmRecoil stays on for each shot. Longer for rumble motors, shorter or longer to suit your "
+     "solenoid. (Shots closer together than this still give one pulse each.)",
+     {{"17", "17 ms"}, {"33", "33 ms"}, {"50", "50 ms (default)"}, {"67", "67 ms"}, {"83", "83 ms"}, {"100", "100 ms"},
+      {"150", "150 ms"}, {"200", "200 ms"}},
+     "50"},
+    {"outputs_damage_ms", "HOTD3_OUTPUTS_DAMAGE_MS", "Controls", "Damage output length",
+     "How long P1/P2_Damaged stays on when the player is hit.",
+     {{"100", "100 ms"}, {"250", "250 ms (default)"}, {"500", "500 ms"}, {"750", "750 ms"}, {"1000", "1 s"},
+      {"1500", "1.5 s"}, {"2000", "2 s"}},
+     "250"},
     {"p1_aim", nullptr, "Controls", "", "", {}, "mouse"},
     {"p1_pad", nullptr, "Controls", "", "", {}, "1"},
     {"p1_trigger", nullptr, "Controls", "", "", {}, "mouse:left"},
@@ -308,6 +366,7 @@ const std::vector<Option> kOptions = {
     {"p1_change", nullptr, "Controls", "", "", {}, "mouse:middle,key:E,pad:x"},
     {"p1_start", nullptr, "Controls", "", "", {}, "key:1"},
     {"p1_coin", nullptr, "Controls", "", "", {}, "key:5"},
+    {"p1_recenter", nullptr, "Controls", "", "", {}, "pad:rightstick"},  // (Aim with "Gamepad (motion)": the crosshair back to the middle)
     {"p2_aim", nullptr, "Controls", "", "", {}, "pad"},
     {"p2_pad", nullptr, "Controls", "", "", {}, "2"},
     {"p2_trigger", nullptr, "Controls", "", "", {}, "pad:righttrigger,pad:rightshoulder"},
@@ -316,6 +375,7 @@ const std::vector<Option> kOptions = {
     {"p2_change", nullptr, "Controls", "", "", {}, "mouse:middle,pad:x"},
     {"p2_start", nullptr, "Controls", "", "", {}, "pad:start"},
     {"p2_coin", nullptr, "Controls", "", "", {}, "pad:back"},
+    {"p2_recenter", nullptr, "Controls", "", "", {}, "pad:rightstick"},
     {"test", nullptr, "Controls", "", "", {}, "key:F2"},
     {"service", nullptr, "Controls", "", "", {}, "key:F1"},
     {"service2", nullptr, "Controls", "", "", {}, "key:F3"},  // player 2's SERVICE (individual coin chutes)
@@ -334,6 +394,9 @@ const std::vector<Option> kOptions = {
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
     {"launcher_fullscreen", nullptr, "Launcher", "Launcher window",
      "Show this launcher in a window or on the whole screen. F11 switches between them.", {{"0", "Window"}, {"1", "Fullscreen"}}, "0"},
+    {"launcher_ui_scale", nullptr, "Launcher", "Fullscreen UI Scale",
+     "How big the launcher's text and buttons are while it is fullscreen. On a small screen it stops at the biggest size that still fits.",
+     {{"1", "100%"}, {"1.25", "125%"}, {"1.5", "150%"}, {"1.75", "175%"}, {"2", "200%"}}, "1"},
 };
 
 std::string trim(const std::string& s) {

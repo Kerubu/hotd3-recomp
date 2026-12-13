@@ -45,7 +45,7 @@
 #include "netplay.h"
 #include "det.h"
 
-namespace hotd3 { uint64_t went_out_ns(int p); }  // hooks.cpp
+namespace hotd3 { uint64_t went_out_ns(int p); bool player_in_game(int p); bool player_ranking_screen(); bool name_entry_screen(); bool played_lately(int p); }  // hooks.cpp
 namespace hotd3::gpu {
 bool crosshair_wanted(int p);  // (below)
 void game_aim(int p, float& ax, float& ay);  // (below)
@@ -1471,6 +1471,7 @@ void draw_picture() {
     if (g_vulkan) return;  // vkp::present draws and presents in one go
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(g_window, &w, &h);
+    pgraph::glb::g_window_px.store(uint32_t(w) << 16 | uint32_t(h & 0xFFFF), std::memory_order_relaxed);
     float x, y, pw, ph;
     picture_rect(float(w), float(h), x, y, pw, ph);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -2001,6 +2002,7 @@ bool present() {
     if (g_vulkan) {
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(g_window, &w, &h);
+        pgraph::glb::g_window_px.store(uint32_t(w) << 16 | uint32_t(h & 0xFFFF), std::memory_order_relaxed);
         float x, y, pw, ph;
         picture_rect(float(w), float(h), x, y, pw, ph);
         std::vector<OverlayImage> images;
@@ -2124,9 +2126,24 @@ bool crosshair_wanted(int p) {
     const Uint64 st = io::input::last_start_ns(p);
     const bool started = st && SDL_GetTicksNS() - st < 60'000'000'000ull;
     // (Not in the first 3 s after the start press: the title screen counts as a screen with no shells, so the
-    // crosshair showed for a moment between the press and the instructions. Harry.)
-    const bool just_started = st && SDL_GetTicksNS() - st < 3'000'000'000ull;
-    const bool choice = menus && pgraph::glb::choice_screen() && !just_started;
+    // crosshair showed for a moment between the press and the instructions. Harry.) Only a press that starts
+    // (or continues) a game, made while the player has no lives: a press that skips a scene mid-game held the
+    // crosshair back on the menu after it for 3 s too ("appears later than expected ... after skipping a
+    // cutscene" -- Harry).
+    static Uint64 seen_st[2] = {}, join_st[2] = {};
+    if (st != seen_st[p & 1]) {
+        seen_st[p & 1] = st;
+        if (!hotd3::player_in_game(p)) join_st[p & 1] = st;
+    }
+    const Uint64 js = join_st[p & 1];
+    const bool just_started = js && SDL_GetTicksNS() - js < 3'000'000'000ull;
+    // The NAME ENTRY after a game: the letters are shot at, so whoever just played has a crosshair. (The rankings'
+    // banner ends the game for person_playing, and the start press is long past by then: there was none -- Harry:
+    // "it should be showing here".)
+    if (hotd3::name_entry_screen() && pgraph::glb::ranking_screen()) return menus && hotd3::played_lately(p);
+    // (Not on the PLAYER RANKING before it -- ranks, score and title, nothing to shoot at: it counted as a menu
+    // in the game, the lives still set after the ending. Harry: "the cursor shouldnt be showing here".)
+    const bool choice = menus && pgraph::glb::choice_screen() && !just_started && !hotd3::player_ranking_screen();
     if (pgraph::glb::instructions_shown(io::input::last_start_ns(p))) return false;
     // RESCUE! and the DANGER box after it: the player who is being rescued (the game hid their shells at HOLD
     // YOUR FIRE!) gets no crosshair until play resumes; the other player, shells still up, keeps theirs, shown

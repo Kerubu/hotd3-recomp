@@ -229,8 +229,16 @@ void make_x(const Source& s, Source& x) {
         }
         if (r > r0 && r < lim) { inner += r0; thick += r - r0; ++n; }
     }
-    if (!n || !cn) return;
-    const uint8_t col[3] = {uint8_t(cr / cn), uint8_t(cg / cn), uint8_t(cb / cn)};
+    // (No ring found -- the Wheel, Star and Brackets marks: the colour of the whole mark, its coloured pixels.)
+    if (!cn) {
+        for (size_t t = 0; t < size_t(w) * size_t(h); ++t) {
+            const uint8_t* q = &s.rgba[t * 4];
+            const int hi = std::max({q[0], q[1], q[2]}), lo = std::min({q[0], q[1], q[2]});
+            if (q[3] < 128 || hi - lo < 48) continue;
+            cr += q[0]; cg += q[1]; cb += q[2]; cn += 1;
+        }
+    }
+    const uint8_t col[3] = {uint8_t(cn ? cr / cn : 255), uint8_t(cn ? cg / cn : 255), uint8_t(cn ? cb / cn : 255)};
     // The game's own reload mark (SPR.AFS): the same 48x48 frame as the gun mark, so it is drawn in its
     // place as it is; the white one in the player's colour, turned to point the way their mark does.
     if (!s.batu.empty() && s.batu.size() == s.rgba.size()) {
@@ -246,6 +254,7 @@ void make_x(const Source& s, Source& x) {
         std::fprintf(stderr, "[crosshair] reload mark: the game's own (SPR.AFS)\n");
         return;
     }
+    if (!n) return;  // (the reload marks made below need the ring's place)
     // A picture of the reload mark (white, as the home versions keep it: tinted in the player's
     // colour), if one is set or sits in work/hdd: scaled to the gun mark's size.
     {
@@ -357,9 +366,11 @@ bool game_marks() {
 
 bool sharp(int player) {
     if (player < 0 || player > 1) return false;
-    // Scale Filtering set to point sampling: the crosshairs are drawn with nearest filtering too, as the game is.
+    // HUD Scale Filtering set to point sampling: the crosshairs are drawn with nearest filtering too, as the rest
+    // of the HUD is. (It went by the picture's Scale Filtering before -- Harry: "id rather that be set to whatever
+    // the hud scale filter is set to".)
     static const bool point = [] {
-        const char* e = std::getenv("HOTD3_SCALE_FILTER");
+        const char* e = std::getenv("HOTD3_HUD_FILTER");
         return e && !std::strcmp(e, "point");
     }();
     if (point) return true;

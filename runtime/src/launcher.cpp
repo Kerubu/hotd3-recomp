@@ -10,6 +10,7 @@
 #include <cstring>
 #include <SDL3/SDL.h>
 #include <imgui.h>
+#include <imgui_internal.h>  // (ClearActiveID: a text box closed from the controller)
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 #include <miniz.h>
@@ -275,11 +276,18 @@ void draw_background(SDL_Texture* t) {
 
 // ---------------------------------------------------------------- controls page
 // "Set" / "+": the next key, mouse button or gamepad button pressed becomes the binding.
+constexpr Uint64 kCaptureMs = 5000;  // a binding capture waits this long for an input, then gives up
 struct Capture {
     int player = -1, action = -1;
     bool append = false;
     Uint64 since = 0;  // ignore the click that started it
 } g_cap;
+// The capture button's text while it waits: what to press, and the seconds left.
+std::string capture_prompt(const char* what) {
+    const Uint64 waited = SDL_GetTicks() - g_cap.since;
+    const int left = int((kCaptureMs - std::min(waited, kCaptureMs) + 999) / 1000);
+    return std::string(what) + " (" + std::to_string(left) + " s)";
+}
 std::vector<SDL_Gamepad*> g_pads;
 // "Detect": the next trigger pull or button press, on any gun, mouse or gamepad, picks that player's device.
 struct Detect {
@@ -317,6 +325,10 @@ std::string pretty_list(const std::string& s) {
     return out.empty() ? "(none)" : out;
 }
 std::string key_of(int p, const char* what) { return "p" + std::to_string(p + 1) + "_" + what; }
+// A player's buttons on the Controls page: the game's six (io::input::kActions), then 6, Recenter -- the crosshair
+// back to the middle, for Aim with "Gamepad (motion)" (Harry), a control of this program's own.
+const char* action_key(int a) { return a == 6 ? "recenter" : io::input::kActions[a]; }
+const char* action_label(int a) { return a == 6 ? "Recenter crosshair" : io::input::kActionLabels[a]; }
 
 // An input event while capturing -> the binding text (empty: not a bindable input).
 std::string captured(const SDL_Event& e) {
@@ -452,18 +464,19 @@ void player_controls(int p, const char* title, float label_w) {
             ImGui::TextDisabled("%s (with this gun: bind its buttons below)", joy.c_str());
         }
         // Buttons
-        for (int a = 0; a < 6; ++a) {
+        for (int a = 0; a < 7; ++a) {
             if (a == 2 || a == 3) continue;  // pedal, change weapon: Virtua Cop 3 only (HOTD3's gun has neither)
+            if (a == 6 && aim != "pad_motion") continue;  // Recenter: only with motion aiming
             ImGui::PushID(a);
-            const std::string k = key_of(p, io::input::kActions[a]);
+            const std::string k = key_of(p, action_key(a));
             const bool cap = g_cap.player == p && g_cap.action == a;
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(io::input::kActionLabels[a]);
+            ImGui::TextUnformatted(action_label(a));
             ImGui::SameLine(label_w);
             const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
             const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-            ImGui::Button(cap ? "Press a key, mouse or gamepad button... (Esc cancels)" : pretty_list(settings::get(k.c_str())).c_str(),
+            ImGui::Button(cap ? capture_prompt("Press a key, mouse or gamepad button...").c_str() : pretty_list(settings::get(k.c_str())).c_str(),
                           ImVec2(tw, 0));
             ImGui::PopStyleVar();
             if (!cap && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("%s", pretty_list(settings::get(k.c_str())).c_str());
@@ -477,6 +490,7 @@ void player_controls(int p, const char* title, float label_w) {
         }
         if (ImGui::Button("Reset to defaults")) {
             for (int a = 0; a < 6; ++a) settings::set(key_of(p, io::input::kActions[a]).c_str(), io::input::default_binding(p, io::input::kActions[a]));
+            settings::set(key_of(p, "recenter").c_str(), "pad:rightstick");
             settings::set(key_of(p, "aim").c_str(), p == 0 ? "mouse" : "pad");
             settings::set(key_of(p, "pad").c_str(), p == 0 ? "1" : "2");
         }
@@ -567,19 +581,19 @@ void controls_page(float label_w) {
     // Cabinet buttons
     ImGui::Spacing();
     ImGui::SeparatorText("Cabinet");
-    for (const int c : {0, 1, 4, 2}) {  // (4: player 2's SERVICE, added after fast-forward took 3)
+    for (const int c : {0, 1, 2}) {  // (player 2's SERVICE, 4, is gone: Harry, "its non functional")
         const char* k = cabinet_key(c);
         ImGui::PushID(k);
         const bool cap = g_cap.player == 2 && g_cap.action == c;
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service (P1)" : c == 4 ? "Service (P2)" : "Pause menu");
+        ImGui::TextUnformatted(c == 0 ? "Test (operator menu)" : c == 1 ? "Service" : "Pause menu");
         if (c == 4 && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             tooltip("Player 2's SERVICE button: a credit on player 2's side with Individual coin chutes.");
         ImGui::SameLine(label_w);
         const float bw = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
         const float tw = ImGui::GetContentRegionAvail().x - 3 * (bw + ImGui::GetStyle().ItemSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-        ImGui::Button(cap ? "Press a key, mouse or gamepad button..." : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
+        ImGui::Button(cap ? capture_prompt("Press a key, mouse or gamepad button...").c_str() : pretty_list(settings::get(k)).c_str(), ImVec2(tw, 0));
         ImGui::PopStyleVar();
         ImGui::SameLine();
         if (ImGui::Button("Set", ImVec2(bw, 0))) g_cap = {2, c, false, SDL_GetTicks()};
@@ -588,7 +602,7 @@ void controls_page(float label_w) {
         ImGui::SameLine();
         if (c != 2) {
             if (ImGui::Button("Clear", ImVec2(bw, 0))) settings::set(k, "");
-        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (Esc can't be captured: it cancels)
+        } else if (ImGui::Button("Default", ImVec2(bw, 0))) {  // (back to Esc and the guide button)
             for (const auto& o : settings::options())
                 if (!std::strcmp(o.key, "pause")) settings::set(k, o.def);
         }
@@ -596,7 +610,7 @@ void controls_page(float label_w) {
     }
     ImGui::Spacing();
     ImGui::TextWrapped("Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen "
-                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1 / F3: test / service P1 / service P2. Pause menu: "
+                       "mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1: test / service. Pause menu: "
                        "Esc or the gamepad's guide button by default (any gamepad).");
 #ifdef _WIN32
     ImGui::TextWrapped("Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each "
@@ -715,6 +729,7 @@ int g_foot_focus = 0;  // focus next frame: 1 GitHub page, 2 Quit, 3 PLAY
 // From the settings, only PLAY can be reached: GitHub page and Quit take the D-pad only once it is on the bottom row
 // (down from the settings went to GitHub page, even for a frame -- Harry).
 bool g_foot_row = false, g_gh_focused = false;
+bool g_typing = false;  // a text box is being typed in (the controller is the on-screen keyboard's)
 bool pad_right() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, false); }
 bool pad_left() { return ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, false); }
 bool g_press_main = false;  // (testing: HOTD3_LAUNCHER_AUTOINSTALL presses the main button)
@@ -965,7 +980,22 @@ void update_window() {
     ImGui::TextDisabled("What's new:");
     const float buttons = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetTextLineHeightWithSpacing();
     ImGui::BeginChild("changelog", ImVec2(0, -buttons), ImGuiChildFlags_Borders);
-    ImGui::TextWrapped("%s", updater::changelog().c_str());
+    // (The release notes are Markdown: shown without its marks -- "### " before headings, "**" and "`".)
+    static std::string shown_src, shown;
+    if (const std::string cl = updater::changelog(); cl != shown_src) {
+        shown_src = cl;
+        shown.clear();
+        for (size_t i = 0; i < cl.size(); ++i) {
+            const bool line_start = i == 0 || cl[i - 1] == '\n';
+            if (line_start && cl[i] == '#') {
+                while (i < cl.size() && cl[i] == '#') ++i;
+                if (i < cl.size() && cl[i] == ' ') ++i;
+            }
+            if (i + 1 < cl.size() && cl[i] == '*' && cl[i + 1] == '*') { ++i; continue; }
+            if (i < cl.size() && cl[i] != '`') shown += cl[i];
+        }
+    }
+    ImGui::TextWrapped("%s", shown.c_str());
     ImGui::EndChild();
     const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
     auto later = [&] {
@@ -1036,6 +1066,137 @@ void debug_page_extras(float label_w) {
     ImGui::TextColored(kMuted, "In the game window: F6 depth test, F7 alpha test, F8 face culling (each on/off, shown in the "
                                "window title), F9 capture (work/captures). These keys only work in debug mode.");
     ImGui::PopTextWrapPos();
+}
+
+// Game page: reset either rankings table to the game's first one, after asking (issue #22; no editing: "high scores
+// have to be earnt" -- Harry).
+void game_page_extras() {
+    ImGui::Spacing();
+    ImGui::SeparatorText("Rankings");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kMuted, "%s", "Arcade and Time Attack each keep their own rankings. A game played with any cheat on "
+                                     "(the Heavy Cheats: Infinite ammo, Infinite lives, Rapid Fire, Instant Reload or Stage Selection) goes into separate "
+                                     "cheat rankings instead, so the real ones only hold scores earned without them.");
+    ImGui::PopTextWrapPos();
+    static int which = -1;  // the button the open question is about: 0 Arcade, 1 Time Attack, 2 both cheat tables
+    static std::string msg;
+    static const char* const kNames[3] = {"Arcade", "Time Attack", "cheat"};
+    static const char* const kButtons[3] = {"Reset Arcade Rankings", "Reset Time Attack Rankings", "Reset Cheat Rankings"};
+    for (int t = 0; t < 3; ++t) {
+        if (t) ImGui::SameLine();
+        if (ImGui::Button(kButtons[t])) {
+            which = t;
+            ImGui::OpenPopup("Reset rankings?");
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tooltip(t == 2 ? "Clears every score from both cheat rankings (Arcade and Time Attack) and puts back the game's original table."
+                           : "Clears every score from the %s rankings and puts back the game's original table.", kNames[t]);
+    }
+    if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());
+    if (ImGui::BeginPopupModal("Reset rankings?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text("Clear every score from the %s rankings? This can't be undone.", kNames[std::clamp(which, 0, 2)]);
+        ImGui::Spacing();
+        if (ImGui::Button("Yes", ImVec2(120, 0))) {
+            std::string why;
+            bool ok = true;
+            if (which == 2) ok = io::baseboard::reset_rankings(2, why) && io::baseboard::reset_rankings(3, why);
+            else ok = io::baseboard::reset_rankings(which, why);
+            msg = ok ? std::string(which == 2 ? "Cheat" : kNames[which]) + " rankings reset." : why;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("No", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+// Cheats page: the cheat rankings, edited by hand (never the real ones: io::baseboard refuses those).
+void cheats_page_extras() {
+    using io::baseboard::RankRow;
+    ImGui::Spacing();
+    ImGui::SeparatorText("Edit cheat rankings");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kMuted, "%s", "Type in your own scores, for example ones you set on the arcade machine or a home version. "
+                                     "They are saved to the cheat rankings only, which a game played with any Heavy Cheat on shows. "
+                                     "The real Arcade and Time Attack rankings can't be edited.");
+    ImGui::PopTextWrapPos();
+    static int table = 2, loaded = -1;
+    static RankRow rows[10];
+    static std::string msg;
+    static bool ok = false;
+    static const char* const kTables[2] = {"Arcade with cheats", "Time Attack with cheats"};
+    static const char* const kRanks[7] = {"SS", "S", "A", "B", "C", "D", "E"};
+    const float ui = ImGui::GetFontSize() / 17.0f;
+    ImGui::SetNextItemWidth(260 * ui);
+    if (ImGui::BeginCombo("##ranktable", kTables[table - 2])) {
+        for (int t = 2; t <= 3; ++t)
+            if (ImGui::Selectable(kTables[t - 2], t == table)) table = t;
+        ImGui::EndCombo();
+    }
+    if (loaded != table) {
+        std::string why;
+        ok = io::baseboard::read_cheat_rankings(table, rows, why);
+        msg = ok ? "" : why;
+        loaded = table;
+    }
+    if (ok && ImGui::BeginTable("##ranks", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("#");
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Rank");
+        ImGui::TableSetupColumn("Score");
+        ImGui::TableSetupColumn("Clear time (min : sec : 1/100)");
+        ImGui::TableHeadersRow();
+        for (int i = 0; i < 10; ++i) {
+            RankRow& r = rows[i];
+            ImGui::PushID(i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%d", i + 1);
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(70 * ui);
+            ImGui::InputText("##name", r.name, sizeof r.name, ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(70 * ui);
+            if (ImGui::BeginCombo("##rank", kRanks[std::clamp(r.rank, 0, 6)])) {
+                for (int k = 0; k < 7; ++k)
+                    if (ImGui::Selectable(kRanks[k], k == r.rank)) r.rank = k;
+                ImGui::EndCombo();
+            }
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(150 * ui);
+            int score = int(std::min<uint32_t>(r.score, 99999999u));
+            if (ImGui::InputInt("##score", &score, 0, 0)) r.score = uint32_t(std::clamp(score, 0, 99999999));
+            ImGui::TableNextColumn();
+            const auto part = [ui](const char* id, int& v, int hi) {
+                ImGui::SetNextItemWidth(48 * ui);
+                if (ImGui::InputInt(id, &v, 0, 0)) v = std::clamp(v, 0, hi);
+            };
+            part("##min", r.minutes, 99);
+            ImGui::SameLine(); ImGui::TextUnformatted(":"); ImGui::SameLine();
+            part("##sec", r.seconds, 59);
+            ImGui::SameLine(); ImGui::TextUnformatted(":"); ImGui::SameLine();
+            part("##cs", r.hundredths, 99);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (ImGui::Button("Save cheat rankings")) {
+            std::string why;
+            for (RankRow& r : rows)  // (three letters each: blanks and anything else become A)
+                for (int k = 0; k < 3; ++k)
+                    if (!((r.name[k] >= 'A' && r.name[k] <= 'Z') || (r.name[k] >= 'a' && r.name[k] <= 'z'))) r.name[k] = 'A';
+            if (io::baseboard::write_cheat_rankings(table, rows, why)) {
+                msg = std::string(kTables[table - 2]) + " rankings saved.";
+                loaded = -1;  // (read back: sorted, best first)
+            } else {
+                msg = why;
+            }
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip("Saves these ten rows, sorted by score with the best first.");
+        ImGui::SameLine();
+        if (ImGui::Button("Undo changes")) { loaded = -1; msg.clear(); }
+    }
+    if (!msg.empty()) ImGui::TextDisabled("%s", msg.c_str());
 }
 
 void netplay_page(float label_w) {
@@ -1284,6 +1445,23 @@ void lobby_screen(float ui) {
     }
     ImGui::EndDisabled();
 
+    ImGui::SeparatorText(host_only ? "Game mode (set by the host)" : "Game mode");
+    ImGui::BeginDisabled(host_only);
+    {
+        static const char* const kModes[2] = {"Arcade", "Time Attack"};
+        int m = std::min<int>(l.game_mode, 1);
+        ImGui::SetNextItemWidth(220 * ui);
+        if (ImGui::Combo("##game_mode", &m, kModes, 2) && m != l.game_mode) {
+            np::Lobby w2 = l;
+            w2.game_mode = uint8_t(m);
+            np::change_settings(w2);
+        }
+        ImGui::SameLine();
+        ImGui::TextColored(kMuted, "%s", m ? "One clock for both players: it runs down as you play, and hits take time off."
+                                           : "The original game, with lives.");
+    }
+    ImGui::EndDisabled();
+
     ImGui::SeparatorText(host_only ? "Game assignments (set by the host)" : "Game assignments");
     ImGui::BeginDisabled(host_only);
     {
@@ -1525,6 +1703,11 @@ bool run() {
 
     if (settings::get("check_updates") != "0") updater::start_check();  // (in the background)
     bool play = false, done = false;
+    // A text box being typed in (the last frame's answer). On a Steam Deck, A on a text box opens the on-screen
+    // keyboard, and A again -- picking a letter there -- reached the launcher too, as "done": the box closed on the
+    // first letter (Harry: "you cant edit the text for the ID text, IP address or Player Name"). While typing, the
+    // controller doesn't steer the launcher; Enter, B or START ends the typing.
+    bool typing = false, end_typing = false;
     while (!done) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -1552,7 +1735,7 @@ bool run() {
                             // (From the aim row, the gamepad aims too -- with the stick the player had, or the right one.)
                             if (!g_detect.pad_only) {
                                 const std::string a = settings::get(key_of(g_detect.player, "aim").c_str());
-                                if (a != "pad" && a != "pad_left" && a != "pad_abs" && a != "pad_left_abs") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                                if (a != "pad" && a != "pad_left" && a != "pad_motion" && a != "pad_abs" && a != "pad_left_abs") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
                             }
                             settings::set(key_of(g_detect.player, "pad").c_str(), std::to_string(i + 1));
                         }
@@ -1561,14 +1744,12 @@ bool run() {
                 }
             }
             if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > 250) {  // binding capture
-                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
-                    g_cap.player = -1;
-                    continue;
-                }
+                // (Esc is a key like any other here, so it can be bound: issue #17. Waiting ends by itself after
+                // kCaptureMs with nothing pressed.)
                 const std::string b = captured(e);
                 if (!b.empty()) {
                     const std::string k = g_cap.player == 2 ? std::string(cabinet_key(g_cap.action))
-                                                            : key_of(g_cap.player, io::input::kActions[g_cap.action]);
+                                                            : key_of(g_cap.player, action_key(g_cap.action));
                     std::string cur = settings::get(k.c_str());
                     settings::set(k.c_str(), g_cap.append && !cur.empty() ? cur + "," + b : b);
                     g_cap.player = -1;
@@ -1578,17 +1759,22 @@ bool run() {
                     e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN)
                     continue;  // keep it from the UI while capturing
             }
+            // Typing in a text box: B (or START) on the controller ends it (see below).
+            if (typing && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+                (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST || e.gbutton.button == SDL_GAMEPAD_BUTTON_START))
+                end_typing = true;
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) done = true;
         }
         // Binding a player's button while they aim with a separate gun or mouse: its own clicks, read with
         // Raw Input, count wherever it points. (A gun's off-screen reload jumps the cursor to a screen corner
         // and clicks there, outside this window, where the window never sees the click.)
+        if (g_cap.player >= 0 && SDL_GetTicks() - g_cap.since > kCaptureMs) g_cap.player = -1;  // nothing pressed: cancelled
         if (g_cap.player == 0 || g_cap.player == 1) {
             const int b = io::input::take_raw_press(settings::get(key_of(g_cap.player, "aim").c_str()));
             if (b >= 0 && b < 5 && SDL_GetTicks() - g_cap.since > 250) {
                 static const char* const kNames[5] = {"left", "right", "middle", "x1", "x2"};
-                const std::string k = key_of(g_cap.player, io::input::kActions[g_cap.action]), tok = std::string("mouse:") + kNames[b];
+                const std::string k = key_of(g_cap.player, action_key(g_cap.action)), tok = std::string("mouse:") + kNames[b];
                 const std::string cur = settings::get(k.c_str());
                 settings::set(k.c_str(), g_cap.append && !cur.empty() ? cur + "," + tok : tok);
                 g_cap.player = -1;
@@ -1603,7 +1789,29 @@ bool run() {
         // HOTD3_LAUNCHER_MOUSE=x,y (testing): the mouse rests there (tooltips for screenshots).
         if (const char* m = std::getenv("HOTD3_LAUNCHER_MOUSE"); m && std::strchr(m, ','))
             io.AddMousePosEvent(float(std::atof(m)), float(std::atof(std::strchr(m, ',') + 1)));
+        // Fullscreen UI Scale (Harry; the Launcher page): everything bigger while the launcher fills the screen.
+        {
+            static const float base_ui = ui;
+            float k = settings::get("launcher_fullscreen") == "1"
+                          ? std::clamp(float(std::atof(settings::get("launcher_ui_scale").c_str())), 1.0f, 2.0f) : 1.0f;
+            // (No bigger than leaves the launcher the room of an 800x600 screen, the least it is laid out for: past
+            // that its rows are cut short.)
+            if (io.DisplaySize.x > 0 && io.DisplaySize.y > 0)
+                k = std::max(1.0f, std::min({k, io.DisplaySize.x / (800.0f * base_ui), io.DisplaySize.y / (600.0f * base_ui)}));
+            if (const float want = base_ui * k; std::fabs(want - ui) > 0.001f) {
+                ui = want;
+                ImGui::GetStyle() = ImGuiStyle();  // (the sizes from scratch: scaling is on top of what is there)
+                style(ui);
+                ImGui::GetStyle().FontSizeBase = 17.0f * ui;
+            }
+        }
+        if (typing) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
         ImGui::NewFrame();
+        if (end_typing) ImGui::ClearActiveID();
+        g_typing = typing;  // (this frame: LB / RB and START are the keyboard's, not the launcher's)
+        typing = io.WantTextInput && !end_typing;
+        end_typing = false;
         // Fullscreen launcher (Harry): the Launcher page's choice, F11 switches it (kept when PLAY saves the settings).
         if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
             settings::set("launcher_fullscreen", settings::get("launcher_fullscreen") == "1" ? "0" : "1");
@@ -1642,8 +1850,9 @@ bool run() {
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const float rule_y = p.y + top + h * g_art.logo_body + 2 * ui, rw = ImGui::GetContentRegionAvail().x;
                 dl->AddRectFilled(ImVec2(p.x, rule_y), ImVec2(p.x + rw, rule_y + 2 * ui), ImGui::GetColorU32(kBloodDim));
-                ImGui::GetForegroundDrawList()->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top),
-                                                         ImVec2(p.x + 6 * ui + w, p.y + top + h));
+                // Part of the window, so the drip is always behind the Contents menu and any popup (Harry: "id like
+                // it to always be behind that").
+                dl->AddImage(ImTextureID(intptr_t(g_art.logo)), ImVec2(p.x + 6 * ui, p.y + top), ImVec2(p.x + 6 * ui + w, p.y + top + h));
                 ImGui::SetCursorScreenPos(ImVec2(p.x, rule_y + 2 * ui));
                 ImGui::Dummy(ImVec2(rw, 6 * ui));
             } else {
@@ -1729,8 +1938,8 @@ bool run() {
                 if (!std::strcmp(pages[size_t(i)], pg)) page = i;
         // Controller: LB / RB step through the pages (Harry: "I am unable to change the contents page using
         // controller ... on something like a steam deck").
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) page = (page + int(pages.size()) - 1) % int(pages.size());
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) page = (page + 1) % int(pages.size());
+        if (!g_typing && ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) page = (page + int(pages.size()) - 1) % int(pages.size());
+        if (!g_typing && ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) page = (page + 1) % int(pages.size());
         page = std::clamp(page, 0, int(pages.size()) - 1);
 
         const float footer = ImGui::GetFrameHeight() * 1.6f + ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3;
@@ -1805,8 +2014,21 @@ bool run() {
             netplay_page(label_w);
         } else {
         int row_i = 0;
+        // Cheats page: "Light Cheats" (they change nothing about the score) and "Heavy Cheats" (a game with any of
+        // them on goes into the cheat rankings), and a notice at the top while a heavy one is on (Harry).
+        const bool cheats_page = !std::strcmp(pages[size_t(page)], "Cheats");
+        if (cheats_page && (settings::get("cheat_ammo") != "0" || settings::get("cheat_turbo") != "0" || settings::get("cheat_instant_reload") != "0" ||
+                            settings::get("cheat_lives") != "0" || settings::get("debug_stage_select") == "on")) {
+            ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.15f, 1.0f), "%s", "Heavy Cheats Enabled - Using Cheated Rankings Table");
+            ImGui::Spacing();
+        }
         for (const auto& o : settings::options()) {
             if (o.choices.size() < 2 || std::strcmp(o.section, pages[size_t(page)]) || !settings::shown(o)) continue;
+            if (cheats_page && (!std::strcmp(o.key, "cheat_fast_forward") || !std::strcmp(o.key, "cheat_ammo"))) {
+                if (row_i) ImGui::Spacing();
+                ImGui::SeparatorText(!std::strcmp(o.key, "cheat_ammo") ? "Heavy Cheats" : "Light Cheats");
+                row_i = 0;  // (no hairline under the heading)
+            }
             if (row_i++ > 0) {  // a hairline between settings
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y - ImGui::GetStyle().ItemSpacing.y / 2 - 1),
@@ -1869,7 +2091,7 @@ bool run() {
                 const std::string bind = settings::get("fast_forward");
                 ImGui::SameLine();
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-                const std::string text = cap ? std::string("Press a key or button... (Esc cancels)")
+                const std::string text = cap ? capture_prompt("Press a key or button...")
                                              : "Hold: " + (bind.empty() ? std::string("(none)") : pretty_list(bind));
                 if (ImGui::Button((text + "##ffkey").c_str(), ImVec2(ImGui::GetContentRegionAvail().x - dw - st.ItemSpacing.x, 0)))
                     g_cap = {2, 3, false, SDL_GetTicks()};
@@ -1895,6 +2117,8 @@ bool run() {
             }
         }
         if (!std::strcmp(pages[size_t(page)], "Debug")) debug_page_extras(label_w);
+        if (!std::strcmp(pages[size_t(page)], "Game")) game_page_extras();
+        if (!std::strcmp(pages[size_t(page)], "Cheats")) cheats_page_extras();
         }
         {
             const float content = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y, room = ImGui::GetWindowHeight();
@@ -1957,7 +2181,7 @@ bool run() {
         // Controller: START goes to PLAY (Quit is one step left of it, the settings back up); START again plays.
         // (Harry: "You cant select the PLAY or Quit buttons with a controller".)
         static bool play_focused = false;
-        const bool pad_start = ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
+        const bool pad_start = !g_typing && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false);
         if (ImGui::IsWindowAppearing() || (pad_start && !play_focused) || g_foot_focus == 3) ImGui::SetKeyboardFocusHere(), g_foot_focus = 0;
         // One button: PLAY once the game is installed; before that INSTALL installs from the
         // picked files. It doesn't start the game: the launcher stays open on Settings so players
@@ -2079,7 +2303,8 @@ bool run() {
     ImGui::DestroyContext();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
-    if (play && !settings::save()) std::fprintf(stderr, "[launcher] could not save the settings file\n");
+    // Saved on every way out, Play, Quit and the window's X (Harry): changes made before quitting are kept.
+    if (!settings::save()) std::fprintf(stderr, "[launcher] could not save the settings file\n");
     return play;
 }
 
