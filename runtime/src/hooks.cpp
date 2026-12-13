@@ -1005,11 +1005,9 @@ static void model_list_event(Cpu& c, uint32_t entry) {
 // the reload's pump; for any other kind it clears "raised" once the pump is over, and the gun sinks to -3.7 and is
 // hidden. The Xbox version has the same code and a real answer here: the gun shows with a gamepad, not with a light
 // gun. With the setting on, that one caller is told 0; every other caller still gets 2.
-static void gun_clock_restore(uint32_t gun);
 static bool gun_kind(Cpu& c) {
     static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
     const bool view = show && rd<uint32_t>(c.esp) == 0x000956CCu;
-    if (rd<uint32_t>(c.esp) == 0x000956CCu) gun_clock_restore(c.esi);
     if (view) {
         static bool said = false;
         if (!said) std::fprintf(stderr, "[game] show the gun: the gun view is told the player uses a gamepad\n");
@@ -1057,12 +1055,13 @@ static void gun_pose(Cpu& c) {
     }
 }
 
-// Show the gun: the reload is drawn as the gun swinging up beside the player, pumped, and dropped back: the pump
-// animation (two animated parts, clock at +0x18, end at +0x1C) plus an extra move of (-1.0, -1.7, -2.4) eased in
-// and out. That is how the arcade brings the hidden gun into view, but with the gun always shown it jumps up and
-// back down (Harry: "the gun moves up, then back down after reloading"; "the gun still goes up by one frame").
-// So the gun is drawn standing still: the extra move is left out, and for the drawing the animation's clock reads
-// its end (the rest pose). The real clock is put back at the start of the next update, so the reload takes as long.
+// Show the gun: a reload is drawn with other models than the gun at rest -- an animated hand and gun (the pump),
+// rolled over further every frame, and moved by an extra (-1.0, -1.7, -2.4) eased in and out. The arcade only
+// shows the gun for those 21 frames, rising into view, so nothing joins the two up: with the gun always shown it
+// jumps to another place when the reload starts and back when it ends (Harry: "the gun moves up, then back down
+// after reloading"; "the gun still goes up by one frame"). So a reloading gun is drawn as the gun at rest: the
+// extra move is left out, and for the length of its drawing the gun says it isn't reloading. The reload itself
+// (its length, the shells, the sound) is untouched.
 static bool gun_still() {
     static const bool on = [] {
         const char* e = std::getenv("HOTD3_SHOW_GUN");
@@ -1070,31 +1069,24 @@ static bool gun_still() {
     }();
     return on;
 }
-static uint32_t g_gun_clock[2][2];
-static bool g_gun_clock_held[2] = {false, false};
-static void gun_clock_restore(uint32_t gun) {
-    const int p = int8_t(rd<uint8_t>(gun));
-    if (p < 0 || p > 1 || !g_gun_clock_held[p]) return;
-    g_gun_clock_held[p] = false;
-    for (int k = 0; k < 2; ++k)
-        if (const uint32_t part = rd<uint32_t>(gun + 0xA0 + 4 * k)) wr<uint32_t>(part + 0x18, g_gun_clock[p][k]);
-}
 static void gun_reload_lift(Cpu& c) {
     if (rd<uint32_t>(c.esp) != 0x00095CD4u || !gun_still()) return;
     wr<uint32_t>(c.esp + 4, 0);
     wr<uint32_t>(c.esp + 8, 0);
     wr<uint32_t>(c.esp + 12, 0);
-    const uint32_t gun = c.esi;
-    const int p = int8_t(rd<uint8_t>(gun));
-    // (Scene 6 doesn't pass the place the clock is put back, so it keeps its animation.)
-    if (p < 0 || p > 1 || g_gun_clock_held[p] || rd<uint32_t>(0x0027A410u) == 6) return;
-    const uint32_t a = rd<uint32_t>(gun + 0xA0), b = rd<uint32_t>(gun + 0xA4);
-    if (!a || !b) return;
-    g_gun_clock[p][0] = rd<uint32_t>(a + 0x18);
-    g_gun_clock[p][1] = rd<uint32_t>(b + 0x18);
-    g_gun_clock_held[p] = true;
-    wr<uint32_t>(a + 0x18, rd<uint32_t>(a + 0x1C));
-    wr<uint32_t>(b + 0x18, rd<uint32_t>(b + 0x1C));
+}
+static uint32_t g_gun_drawn_still = 0;  // the gun whose reload flag is down for its drawing
+static void gun_draw(Cpu& c) {
+    if (!gun_still()) return;
+    const uint32_t gun = c.ecx;
+    if (rd<uint8_t>(gun + 1) != 1 || !rd<uint8_t>(gun + 3) || rd<uint8_t>(gun + 4) != 1) return;
+    wr<uint8_t>(gun + 4, 0);
+    g_gun_drawn_still = gun;
+}
+static void gun_draw_end(Cpu& c) {
+    if (!g_gun_drawn_still || rd<uint32_t>(c.esp) != 0x00094B8Cu) return;
+    wr<uint8_t>(g_gun_drawn_still + 4, 1);
+    g_gun_drawn_still = 0;
 }
 
 bool guest_replace(Cpu& c, uint32_t entry) {
@@ -1286,6 +1278,8 @@ static void wide_aim(Cpu& c) {
 void guest_hook(Cpu& c, uint32_t entry) {
     if (entry == 0x0003b2a0) { gun_pose(c); return; }
     if (entry == 0x000f7fa0) { gun_reload_lift(c); return; }
+    if (entry == 0x00094a60) { gun_draw(c); return; }
+    if (entry == 0x00085550) { gun_draw_end(c); return; }
     switch (entry) {
         case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting
             wide_aim(c);

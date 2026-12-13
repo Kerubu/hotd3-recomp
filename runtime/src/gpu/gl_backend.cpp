@@ -2012,7 +2012,8 @@ bool hud_enabled_impl(const DrawState& d) {
         const float ch = d.by1 - d.by0;
         const bool word = d.by0 >= 188.0f && d.by0 <= 196.0f && ch >= 28.0f && ch <= 36.0f;
         const bool digit = d.by0 >= 220.0f && d.by0 <= 228.0f && ch >= 60.0f && ch <= 68.0f;
-        const int cs = d.bx0 >= 56.0f && d.bx1 <= 240.0f ? 0 : d.bx0 >= 400.0f && d.bx1 <= 584.0f ? 1 : -1;
+        // (A little room at each end: player 2's last two tiles, the question mark at x 560-584, stayed behind.)
+        const int cs = d.bx0 >= 54.0f && d.bx1 <= 242.0f ? 0 : d.bx0 >= 398.0f && d.bx1 <= 586.0f ? 1 : -1;
         if ((word || digit) && cs >= 0 && g_continue_digit[cs] != ~0ull && g_continue_digit[cs] + 30 >= g_epoch) {
             g_hud_sides.assign(g_draw_vertices, cs ? 1.0f : -1.0f);
             return true;
