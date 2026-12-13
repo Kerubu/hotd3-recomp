@@ -1259,8 +1259,12 @@ void update() {
                     }
                     // Recenter (Controls, with "Gamepad (motion)"): a gyroscope drifts and has no middle of its own,
                     // so a button puts the crosshair back there (Harry).
-                    if (p.aim == "pad_motion")
+                    // With motion aiming only that button does it (Harry: "Dont reset the gamepad(s) crosshairs to the
+                    // middle if it is set to motion aiming"): the crosshair follows where the gamepad points.
+                    if (p.aim == "pad_motion") {
+                        hold = false;
                         for (const Input& in : p.recenter) hold = hold || held(p, in);
+                    }
                     if (hold) p.x = cx, p.y = 240.0f;
                 }
             }

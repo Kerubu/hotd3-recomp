@@ -2303,7 +2303,8 @@ bool run() {
     ImGui::DestroyContext();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
-    if (play && !settings::save()) std::fprintf(stderr, "[launcher] could not save the settings file\n");
+    // Saved on every way out, Play, Quit and the window's X (Harry): changes made before quitting are kept.
+    if (!settings::save()) std::fprintf(stderr, "[launcher] could not save the settings file\n");
     return play;
 }
 
