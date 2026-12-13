@@ -1007,6 +1007,7 @@ static void model_list_event(Cpu& c, uint32_t entry) {
 // gun. With the setting on, that one caller is told 0; every other caller still gets 2.
 static void instant_reload(uint32_t gun);
 static bool cheat_instant_reload();
+static bool gun_pump_reshaped();
 static bool gun_kind(Cpu& c) {
     static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
     const bool view = show && rd<uint32_t>(c.esp) == 0x000956CCu;
@@ -1094,16 +1095,95 @@ static void instant_reload(uint32_t gun) {
         wr<uint32_t>(b + 0x18, rd<uint32_t>(b + 0x1C));
     }
 }
+// Show the gun, without the Instant Reload cheat: the pump, put right after the Xbox version (Harry's video of it:
+// the gun rises from where it rests, is pumped held at a slant, then turns level and sinks back to rest).
+// The animated gun on its own goes from the resting gun's place up to standing on end (by step 3), is pumped, and
+// swings back down to the resting gun's place over the last five steps. On top of that the game rolls it over,
+// which lays it at a slant for the pump, and shifts it sideways by up to 1.1. The Xbox code runs all of this on a
+// 45 step clock: shift and roll both ease in over 20 steps, hold to 30 and ease out by 45, so the pump starts and
+// ends as the gun at rest. The arcade cut the clock to 21 steps: it squeezed the shift (in by 7, out from 15 to
+// 20) but left the roll on the 45 step timeline, where it only ever grows -- a third of the way over in the middle
+// of the pump, and at its largest on the last step, with the animation already back at rest. That swings the gun
+// high up the screen for a frame before it snaps down (Harry: "it still appears higher for one frame, right before
+// ending its reloading animation"), and the gun stands nearly on end all through the pump instead of at the
+// Xbox's slant. The arcade never shows the end: its gun has dropped under the screen by then.
+// Here the roll has the Xbox's shape, fitted to the arcade animation's own swings: in over the first 4 steps, held,
+// and out from step 16 to the end at 21, eased at both ends.
+static float gun_env(const char* name, float none) {
+    const char* e = std::getenv(name);
+    return e && *e ? float(std::atof(e)) : none;
+}
+static bool gun_pump_reshaped() {
+    static const bool on = [] {
+        const char* e = std::getenv("HOTD3_SHOW_GUN");
+        return e && !std::strcmp(e, "1") && !std::getenv("HOTD3_GUN_PUMP_ORIGINAL");
+    }();
+    return on && !gun_still();
+}
+static float gun_clock(uint32_t gun) {
+    const uint32_t a = rd<uint32_t>(gun + 0xA0);
+    if (!a) return 0.0f;
+    float t; uint32_t u = rd<uint32_t>(a + 0x18);
+    std::memcpy(&t, &u, 4);
+    return t;
+}
 static void gun_reload_lift(Cpu& c) {
-    if (rd<uint32_t>(c.esp) != 0x00095CD4u || !gun_still()) return;
+    if (rd<uint32_t>(c.esp) != 0x00095CD4u) return;
+    if (static const bool trace = std::getenv("HOTD3_TRACE_GUN") != nullptr; trace) {
+        float v[3]; for (int k = 0; k < 3; ++k) { uint32_t u = rd<uint32_t>(c.esp + 4 + 4 * k); std::memcpy(&v[k], &u, 4); }
+        std::fprintf(stderr, "[gun] lift t=%.2f v=%.2f,%.2f,%.2f\n", gun_clock(c.esi), v[0], v[1], v[2]);
+    }
+    if (!gun_still()) return;
     wr<uint32_t>(c.esp + 4, 0);
     wr<uint32_t>(c.esp + 8, 0);
     wr<uint32_t>(c.esp + 12, 0);
 }
+static void gun_roll(Cpu& c) {
+    if (rd<uint32_t>(c.esp) != 0x00094B0Au || !gun_pump_reshaped()) return;
+    const float t = gun_clock(c.esi);
+    if (static const bool trace = std::getenv("HOTD3_TRACE_GUN") != nullptr; trace)
+        std::fprintf(stderr, "[gun] roll t=%.2f %d\n", t, int32_t(rd<uint32_t>(c.esp + 4)));
+    const float k = rd<uint8_t>(c.esi) == 0 ? -6144.0f : 6144.0f;  // (the game's own, for each player)
+    float sc = t < 4.0f ? t / 4.0f : t < 16.0f ? 1.0f : t < 21.0f ? (21.0f - t) / 5.0f : 0.0f;
+    sc = sc * sc * (3.0f - 2.0f * sc);
+    wr<uint32_t>(c.esp + 4, uint32_t(int32_t(k * sc)));
+}
+// Reload Speed (a light cheat; Harry: "Make it a multi selection box, with "Original", "PC and PS3" and "Xbox &
+// Wii""): a reload lasts as long as the pump animation's clock takes to reach its end -- 21 steps, one a frame, in
+// the arcade. The home versions take longer:
+//  - Xbox & Wii: the Xbox code's clock has 45 steps and moves 1.125 a frame: 40 frames.
+//  - PC and PS3: 33 frames. Measured, not read from code: in a side by side video of the three (Harry's link) the
+//    reloading gun is on screen for 10 video frames (of 30 a second) in the arcade and 16 to 17 on PC and PS3.
+// With either chosen the arcade's clock moves about 21/40 or 21/33 of a step a frame, so the pump, the shells going back
+// in and the wait before the next shot all take that version's time. Called at the start of each update of a gun
+// view, before the game moves the clock on by one. Not with Instant Reload.
+// (HOTD3_GUN_SLOW=N, a test aid: N times slower instead, to see every step of the pump.)
+static void gun_reload_speed(uint32_t gun) {
+    static const float n = [] {
+        const float aid = gun_env("HOTD3_GUN_SLOW", 0.0f);
+        if (aid > 1.0f) return aid;
+        const char* e = std::getenv("HOTD3_CHEAT_RELOAD_SPEED");
+        if (!e || cheat_instant_reload()) return 0.0f;
+        // (A quarter of a frame under, so that rounding can't add a frame: 40 and 33 frames exactly.)
+        return !std::strcmp(e, "xbox") ? 39.75f / 21.0f : !std::strcmp(e, "pc") ? 32.75f / 21.0f : 0.0f;
+    }();
+    if (n <= 1.0f || rd<uint8_t>(gun + 1) != 1 || rd<uint8_t>(gun + 4) != 1) return;
+    for (int k = 0; k < 2; ++k)
+        if (const uint32_t part = rd<uint32_t>(gun + 0xA0 + 4 * k)) {
+            float t, end; uint32_t u = rd<uint32_t>(part + 0x18), ub = rd<uint32_t>(part + 0x1C);
+            std::memcpy(&t, &u, 4);
+            std::memcpy(&end, &ub, 4);
+            if (t >= end - 0.001f) continue;  // (the game ends the reload on this update)
+            t -= 1.0f - 1.0f / n;
+            std::memcpy(&u, &t, 4);
+            wr<uint32_t>(part + 0x18, u);
+        }
+}
 static uint32_t g_gun_drawn_still = 0;  // the gun whose reload flag is down for its drawing
 static void gun_draw(Cpu& c) {
     const uint32_t gun = c.ecx;
-    if (!gun_still()) return;
+    // (Reshaped pump: the step the reload starts on has no move in its matrix yet -- drawn as the gun at rest.)
+    if (!gun_still() && !(gun_pump_reshaped() && gun_clock(gun) < 0.5f)) return;
     if (rd<uint8_t>(gun + 1) != 1 || !rd<uint8_t>(gun + 3) || rd<uint8_t>(gun + 4) != 1) return;
     wr<uint8_t>(gun + 4, 0);
     g_gun_drawn_still = gun;
@@ -1304,6 +1384,8 @@ void guest_hook(Cpu& c, uint32_t entry) {
     if (entry == 0x0003b2a0) { gun_pose(c); return; }
     if (entry == 0x000f7fa0) { gun_reload_lift(c); return; }
     if (entry == 0x00094a60) { gun_draw(c); return; }
+    if (entry == 0x000f8770) { gun_roll(c); return; }
+    if (entry == 0x000955a0) { gun_reload_speed(c.ecx); return; }
     if (entry == 0x00085550) { gun_draw_end(c); return; }
     switch (entry) {
         case 0x000961f0:  // a gun's aim to its player, for the shot: widescreen shooting

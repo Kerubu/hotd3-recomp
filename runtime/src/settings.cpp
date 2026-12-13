@@ -268,6 +268,11 @@ const std::vector<Option> kOptions = {
     {"cheat_offscreen_reload", "HOTD3_CHEAT_OFFSCREEN_RELOAD", "Cheats", "Off Screen Reload",
      "Aiming at the edge of the screen reloads the shotgun, as shooting off screen does in other gun games. "
      "The crosshair hides while you aim there.", {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"cheat_reload_speed", "HOTD3_CHEAT_RELOAD_SPEED", "Cheats", "Reload Speed",
+     "How long a reload takes. Original is the arcade's, the fastest (about a third of a second). The home "
+     "versions slowed it down: PC and PS3 to about half as long again, Xbox & Wii to nearly twice as long. Does "
+     "nothing with Instant Reload on.",
+     {{"0", "Original"}, {"pc", "PC and PS3"}, {"xbox", "Xbox & Wii"}}, "0"},
     {"cheat_ammo", "HOTD3_CHEAT_AMMO", "Cheats", "Infinite ammo",
      "The shotgun never runs out of shells (no reloading needed).", {{"0", "Off"}, {"1", "On"}}, "0"},
     {"cheat_lives", "HOTD3_CHEAT_LIVES", "Cheats", "Infinite lives",
