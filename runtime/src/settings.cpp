@@ -130,6 +130,15 @@ const std::vector<Option> kOptions = {
     // HOTD3_ASYNC_SHADERS=0 turn those off for testing.)
     {"fullscreen", "HOTD3_FULLSCREEN", "Display", "Display mode",
      "Fullscreen or in a window. F11 or Alt+Enter switches while playing.", {{"1", "Fullscreen"}, {"0", "Windowed"}}, "1"},
+    // (Harry, issue #19: "Fullscreen (Desktop) and Fullscreen (Exclusive)". Desktop: a borderless window the size
+    // of the screen, shown by the desktop; on AMD the driver may not turn it into exclusive on its own. Exclusive:
+    // the screen to the game alone.)
+    {"fullscreen_mode", "HOTD3_FULLSCREEN_MODE", "Display", "Fullscreen type",
+     "Desktop: a borderless window that fills the screen; Alt+Tab is instant and the desktop stays reachable if "
+     "the game stops (recommended). Exclusive: the game takes the screen for itself (Windows only). It can "
+     "lower input delay on some PCs, but motion looked less smooth on others. If the picture stutters, flickers "
+     "or goes black on Exclusive, go back to Desktop.",
+     {{"desktop", "Fullscreen (Desktop)"}, {"exclusive", "Fullscreen (Exclusive)"}}, "desktop"},
     {"window_size", "HOTD3_WINDOW_SIZE", "Display", "Window size (windowed)",
      "Size of the game window when not fullscreen (it can also be resized by dragging). A size larger "
      "than the screen is scaled down to fit it.",
