@@ -2388,6 +2388,14 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         sd.min = (mf == 1 || mf == 3 || mf == 5) ? dev::kNearest : dev::kLinear;
         sd.mip = mf == 3 || mf == 4 ? dev::kMipNearest : mf == 5 || mf == 6 ? dev::kMipLinear : dev::kMipNone;
         sd.mag = t.filter_linear ? dev::kLinear : dev::kNearest;
+        // HUD Scale Filtering (HOTD3_HUD_FILTER=point): the flat pictures and text the game lays over the scene are
+        // sampled nearest, for sharp, blocky pixels at a high resolution (Harry). Not pictures the game rendered
+        // itself (scene transitions) and not the movies.
+        if (static const bool hud_point = std::getenv("HOTD3_HUD_FILTER") && !std::strcmp(std::getenv("HOTD3_HUD_FILTER"), "point");
+            hud_point && d.flat2d && !t.cube && !(t.linear && t.fmt == 0x12) && !rendered_texture(t)) {
+            sd.min = sd.mag = dev::kNearest;
+            sd.mip = dev::kMipNone;
+        }
         sd.lod_bias = t.lod_bias;
         sd.min_lod = t.min_lod;
         sd.max_lod = t.max_lod;

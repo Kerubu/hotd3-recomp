@@ -366,9 +366,11 @@ bool game_marks() {
 
 bool sharp(int player) {
     if (player < 0 || player > 1) return false;
-    // Scale Filtering set to point sampling: the crosshairs are drawn with nearest filtering too, as the game is.
+    // HUD Scale Filtering set to point sampling: the crosshairs are drawn with nearest filtering too, as the rest
+    // of the HUD is. (It went by the picture's Scale Filtering before -- Harry: "id rather that be set to whatever
+    // the hud scale filter is set to".)
     static const bool point = [] {
-        const char* e = std::getenv("HOTD3_SCALE_FILTER");
+        const char* e = std::getenv("HOTD3_HUD_FILTER");
         return e && !std::strcmp(e, "point");
     }();
     if (point) return true;

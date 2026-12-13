@@ -1107,8 +1107,7 @@ static void instant_reload(uint32_t gun) {
 // high up the screen for a frame before it snaps down (Harry: "it still appears higher for one frame, right before
 // ending its reloading animation"), and the gun stands nearly on end all through the pump instead of at the
 // Xbox's slant. The arcade never shows the end: its gun has dropped under the screen by then.
-// Here the roll has the Xbox's shape, fitted to the arcade animation's own swings: in over the first 4 steps, held,
-// and out from step 16 to the end at 21, eased at both ends.
+// Here the roll has the Xbox's shape, fitted to the arcade animation's own swings (see gun_roll).
 static float gun_env(const char* name, float none) {
     const char* e = std::getenv(name);
     return e && *e ? float(std::atof(e)) : none;
@@ -1142,10 +1141,17 @@ static void gun_roll(Cpu& c) {
     if (rd<uint32_t>(c.esp) != 0x00094B0Au || !gun_pump_reshaped()) return;
     const float t = gun_clock(c.esi);
     if (static const bool trace = std::getenv("HOTD3_TRACE_GUN") != nullptr; trace)
-        std::fprintf(stderr, "[gun] roll t=%.2f %d\n", t, int32_t(rd<uint32_t>(c.esp + 4)));
+        std::fprintf(stderr, "[gun] roll t=%.2f %d vb=%lu\n", t, int32_t(rd<uint32_t>(c.esp + 4)), g_vblanks.load());
     const float k = rd<uint8_t>(c.esi) == 0 ? -6144.0f : 6144.0f;  // (the game's own, for each player)
-    float sc = t < 4.0f ? t / 4.0f : t < 16.0f ? 1.0f : t < 21.0f ? (21.0f - t) / 5.0f : 0.0f;
-    sc = sc * sc * (3.0f - 2.0f * sc);
+    // (In step with the animation's own swings, read off slowed-down runs with no roll at all: it has the gun on
+    // end by step 1, and brings it down again from step 17, back at rest by step 20. A roll that left earlier
+    // than that stood the gun up again on its way back -- Harry: "its like it reverses itself back to its default
+    // position".)
+    float sc;
+    if (t < 1.2f) sc = t / 1.2f;
+    else if (t < 17.0f) sc = 1.0f;
+    else if (t < 20.2f) sc = 1.0f - std::pow((t - 17.0f) / 3.2f, 1.2f);
+    else sc = 0.0f;
     wr<uint32_t>(c.esp + 4, uint32_t(int32_t(k * sc)));
 }
 // Slower reloading (a light cheat; Harry: "just have a checkbox like the other cheat settings named "Slower

@@ -38,6 +38,10 @@ const std::vector<Option> kOptions = {
      "much smaller than the screen). Point sampling: sharp, blocky pixels, like nearest-neighbour scaling (best with a "
      "low resolution such as 1x).",
      {{"linear", "Linear"}, {"point", "Point sampling"}}, "linear"},
+    {"hud_filter", "HOTD3_HUD_FILTER", "Graphics", "HUD Scale Filtering",
+     "How the HUD's pictures and text (lives, shells, score, messages) and the crosshair are scaled up. Linear: "
+     "smooth. Point sampling: sharp, blocky pixels.",
+     {{"linear", "Linear"}, {"point", "Point sampling"}}, "linear"},
     {"widescreen", "HOTD3_WIDESCREEN", "Graphics", "Aspect ratio",
      "Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display "
      "uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).",
