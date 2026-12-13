@@ -102,11 +102,6 @@ const std::vector<Option> kOptions = {
      "anti-aliasing, no anisotropic filtering, no added crosshair, original contrast. Your saved graphics settings "
      "are not changed. Useful to tell a problem of the recompilation's enhancements from one of the game itself.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
-    {"debug_pixel_shift", nullptr, "Debug", "Picture shift",
-     "The arcade game places its picture a few pixels off centre, differently from one play to the next (it looks "
-     "like burn-in protection for the cabinet's monitor), which leaves a thin black bar at one edge. Off: the "
-     "picture is kept centred. On: as the arcade does it.",
-     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_fps", nullptr, "Debug", "FPS overlay",
      "Frames per second and frame time in the top left corner of the game window.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
@@ -145,6 +140,11 @@ const std::vector<Option> kOptions = {
      "lower input delay on some PCs, but motion looked less smooth on others. If the picture stutters, flickers "
      "or goes black on Exclusive, go back to Desktop.",
      {{"desktop", "Fullscreen (Desktop)"}, {"exclusive", "Fullscreen (Exclusive)"}}, "desktop"},
+    {"pixel_shift", "HOTD3_PIXEL_SHIFT", "Display", "Picture shift",
+     "The arcade game places its picture a few pixels off centre, differently from one play to the next (it looks "
+     "like burn-in protection for the cabinet's monitor), which leaves a thin black bar at one edge. Off: the "
+     "picture is kept centred. On: as the arcade does it.",
+     {{"0", "Off"}, {"1", "On"}}, "0"},
     {"window_size", "HOTD3_WINDOW_SIZE", "Display", "Window size (windowed)",
      "Size of the game window when not fullscreen (it can also be resized by dragging). A size larger "
      "than the screen is scaled down to fit it.",

@@ -219,7 +219,6 @@ int main(int argc, char** argv) {
             if (!std::getenv("HOTD3_MODEL_TRACE")) platform::set_env("HOTD3_MODEL_TRACE", settings::get("debug_model_trace").c_str());
             platform::set_env("HOTD3_NETPLAY_TEST_LATENCY", settings::get("debug_net_lag").c_str());
             platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
-            platform::set_env("HOTD3_PIXEL_SHIFT", settings::get("debug_pixel_shift") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_OUTPUTS", settings::get("debug_outputs") == "on" ? "1" : "0");
             if (settings::get("debug_native") == "on") {
