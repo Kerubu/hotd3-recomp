@@ -1006,6 +1006,7 @@ static void model_list_event(Cpu& c, uint32_t entry) {
 // hidden. The Xbox version has the same code and a real answer here: the gun shows with a gamepad, not with a light
 // gun. With the setting on, that one caller is told 0; every other caller still gets 2.
 static void instant_reload(uint32_t gun);
+static bool cheat_instant_reload();
 static bool gun_kind(Cpu& c) {
     static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
     const bool view = show && rd<uint32_t>(c.esp) == 0x000956CCu;
@@ -1013,8 +1014,10 @@ static bool gun_kind(Cpu& c) {
         static bool said = false;
         if (!said) std::fprintf(stderr, "[game] show the gun: the gun view is told the player uses a gamepad\n");
         said = true;
-        // The gun swings to its middle-of-the-screen pose while it reloads. Keep it following the aim.
-        wr<uint8_t>(c.esi + 5, 0);
+        // (The gun swings to its middle-of-the-screen pose while it reloads, as the game does it for a gamepad. It
+        // was kept following the aim for a while, and the pump's last frames cut: both made the pump look wrong --
+        // Harry: "the reloading doesnt look normal". Only the Instant Reload cheat keeps the gun still.)
+        if (cheat_instant_reload()) wr<uint8_t>(c.esi + 5, 0);
     }
     if (rd<uint32_t>(c.esp) == 0x000956CCu) instant_reload(c.esi);
     c.eax = view ? 0u : 2u;
@@ -1042,6 +1045,7 @@ static void gun_pose(Cpu& c) {
     }
     static uint32_t good[2][4];  // the pose's two numbers and the gun's eased aim
     static bool have[2] = {false, false};
+    if (!cheat_instant_reload()) return;  // (the still gun only)
     const bool on_screen = rd<uint8_t>(0x002CB5E0u + uint32_t(p) * 0x34u + 0x10u) != 0;
     if (on_screen) {
         good[p][0] = rd<uint32_t>(c.esp + 4);
@@ -1090,22 +1094,8 @@ static void instant_reload(uint32_t gun) {
         wr<uint32_t>(b + 0x18, rd<uint32_t>(b + 0x1C));
     }
 }
-// Show the gun, without the cheat: the pump plays as the game draws it, but for its tail. Over frames 15 to 20
-// the game eases the extra move back out, which lifts the animated gun: for the last three frames (18, 19, 20) it
-// is level again and well above where the gun rests, and then the gun at rest takes over lower down (Harry: "it
-// still appears higher for one frame, right before ending its reloading animation"; counted in his 60 fps video).
-// Those three frames are drawn as the gun at rest.
-static bool gun_pump_tail(uint32_t gun) {
-    static const bool show = [] { const char* e = std::getenv("HOTD3_SHOW_GUN"); return e && !std::strcmp(e, "1"); }();
-    if (!show || rd<uint8_t>(gun + 4) != 1) return false;
-    const uint32_t a = rd<uint32_t>(gun + 0xA0);
-    if (!a) return false;
-    float t; uint32_t u = rd<uint32_t>(a + 0x18);
-    std::memcpy(&t, &u, 4);
-    return t >= 17.5f;
-}
 static void gun_reload_lift(Cpu& c) {
-    if (rd<uint32_t>(c.esp) != 0x00095CD4u || !(gun_still() || gun_pump_tail(c.esi))) return;
+    if (rd<uint32_t>(c.esp) != 0x00095CD4u || !gun_still()) return;
     wr<uint32_t>(c.esp + 4, 0);
     wr<uint32_t>(c.esp + 8, 0);
     wr<uint32_t>(c.esp + 12, 0);
@@ -1113,7 +1103,7 @@ static void gun_reload_lift(Cpu& c) {
 static uint32_t g_gun_drawn_still = 0;  // the gun whose reload flag is down for its drawing
 static void gun_draw(Cpu& c) {
     const uint32_t gun = c.ecx;
-    if (!gun_still() && !gun_pump_tail(gun)) return;
+    if (!gun_still()) return;
     if (rd<uint8_t>(gun + 1) != 1 || !rd<uint8_t>(gun + 3) || rd<uint8_t>(gun + 4) != 1) return;
     wr<uint8_t>(gun + 4, 0);
     g_gun_drawn_still = gun;
