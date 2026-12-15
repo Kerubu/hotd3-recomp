@@ -1729,6 +1729,7 @@ bool present() {
     };
     u32 pic = start_now;
     bool fresh;
+    static Clock::time_point last_fresh_present{};
     if (steady) {
         u32 q = 0;
         u64 pending = queued(q);
@@ -1740,7 +1741,6 @@ bool present() {
         auto due = tick_at + std::chrono::microseconds(due_us);
         // (And never sooner than 12 ms after the last new picture: a tick seen late put two presents 1 ms apart
         // now and then -- "new pictures every 1.2-33 ms" in Harry's test9 log.)
-        static Clock::time_point last_fresh_present{};
         if (last_fresh_present.time_since_epoch().count()) due = std::max(due, last_fresh_present + std::chrono::milliseconds(12));
         fresh = seq != shown_seq;
         static const bool tpace = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
@@ -1806,7 +1806,28 @@ bool present() {
             flips_taken = g_flip_n;  // (the queue starts empty when steady presents come back)
         }
     }
-    if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
+    // Variable refresh (G-Sync / FreeSync): each picture is shown a second time half a frame later, so the display
+    // runs at a steady 120 Hz. At 60 a second it sat on the bottom of the display's range, and the driver kept
+    // switching its frame doubling on and off -- the monitor's own counter jumping between 60 and 120, a stutter each
+    // time (Harry's 240 Hz G-Sync display; the game's own frame times were a steady 16.7 ms meanwhile). Where presents
+    // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. HOTD3_VRR_DOUBLE=0: off.
+    static const bool vrr_double = !(std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "0"));
+    static bool repeated = true;
+    if (fresh) repeated = false;
+    bool repeat = false;
+    if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2) &&
+        last_fresh_present.time_since_epoch().count()) {
+        const auto half = last_fresh_present + std::chrono::microseconds(8333);
+        if (now < half && half - now < std::chrono::milliseconds(2)) {
+            platform::sleep_until(half);
+            now = Clock::now();
+        }
+        if (now >= half) {
+            repeated = true;  // (once per picture, also when this pass came too late for it)
+            repeat = now - last_fresh_present < std::chrono::milliseconds(13) && g_display_seq.load(std::memory_order_acquire) == seq;
+        }
+    }
+    if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
     static u64 uploads = 0, skipped = 0;
     static const bool tp = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
