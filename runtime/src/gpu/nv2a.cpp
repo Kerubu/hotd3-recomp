@@ -584,7 +584,9 @@ std::atomic<u64> g_display_seq{0};
 // Every flip the game's vblank handler makes (NV_PCRTC_START written with a new buffer), in order: the presenter
 // shows them one per tick (present: the jitter buffer). Guarded by g.m.
 std::array<u32, 8> g_flip_ring{};
+std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
+u64 g_stale_drops = 0;  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
 double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
 u64 g_flip_late_hist[8] = {};  // (2 ms steps; the last one: 14 ms and later)
 std::atomic<double> g_due_ms{1.5};  // steady presents: how long after its tick each picture goes up
@@ -888,6 +890,7 @@ void reg_write_locked(void*, u32 addr, u32 v, unsigned size) {
         case PCRTC + 0x140: g.pcrtc_intr_en = v; update_irq(); break;
         case PCRTC + 0x800:
             if (v != g.pcrtc_start) {
+                g_flip_ring_ns[g_flip_n % g_flip_ring.size()] = to_ns(Clock::now());
                 g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
                 // (how long after its tick each flip comes: the presenter's minute line)
                 const double late = double(to_ns(Clock::now()) - g_tick_ns.load(std::memory_order_relaxed)) / 1e6;
@@ -1726,6 +1729,7 @@ bool present() {
     };
     u32 pic = start_now;
     bool fresh;
+    static Clock::time_point last_fresh_present{};
     if (steady) {
         u32 q = 0;
         u64 pending = queued(q);
@@ -1737,7 +1741,6 @@ bool present() {
         auto due = tick_at + std::chrono::microseconds(due_us);
         // (And never sooner than 12 ms after the last new picture: a tick seen late put two presents 1 ms apart
         // now and then -- "new pictures every 1.2-33 ms" in Harry's test9 log.)
-        static Clock::time_point last_fresh_present{};
         if (last_fresh_present.time_since_epoch().count()) due = std::max(due, last_fresh_present + std::chrono::milliseconds(12));
         fresh = seq != shown_seq;
         static const bool tpace = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
@@ -1765,6 +1768,24 @@ bool present() {
             now = Clock::now();
         }
         if (fresh) last_fresh_present = now;
+        // A queued flip whose buffer the game has drawn into again since the flip after it: the renderer keeps only
+        // the latest frame per buffer, so showing it put up that newer frame, and the next tick the older one queued
+        // after it -- pictures going back and forth ("like it's showing frames from before", Harry, on a fast PC whose
+        // game draws the next frame within a millisecond or two of each flip). Such a flip is dropped: one picture
+        // skipped instead. It happened while a backlog of two lasted (after a slow present), until a pause emptied it.
+        while (fresh && pending >= 2) {
+            s64 next_flip_ns;
+            {
+                std::lock_guard lk(g.m);
+                next_flip_ns = g_flip_ring_ns[(flips_taken + 1) % g_flip_ring.size()];
+            }
+            if (pgraph::glb::published_at_ns(q) <= next_flip_ns) break;
+            std::lock_guard lk(g.m);
+            ++flips_taken;
+            ++g_stale_drops;
+            pending = g_flip_n - flips_taken;
+            q = g_flip_ring[flips_taken % g_flip_ring.size()] & (mem::kRamSize - 1);
+        }
         if (fresh) {
             if (pending) {
                 pic = q;
@@ -1785,7 +1806,30 @@ bool present() {
             flips_taken = g_flip_n;  // (the queue starts empty when steady presents come back)
         }
     }
-    if ((!g_vs_k || g_fresh_only) && !fresh && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
+    // Variable refresh (G-Sync / FreeSync): each picture is shown a second time half a frame later, so the display
+    // runs at a steady 120 Hz. At 60 a second it sat on the bottom of the display's range, and the driver kept
+    // switching its frame doubling on and off -- the monitor's own counter jumping between 60 and 120, a stutter each
+    // time (Harry's 240 Hz G-Sync display; the game's own frame times were a steady 16.7 ms meanwhile). Where presents
+    // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. HOTD3_VRR_DOUBLE=0: off.
+    static const bool vrr_double = !(std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "0"));
+    static bool repeated = true;
+    if (fresh) repeated = false;
+    bool repeat = false;
+    if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2) &&
+        last_fresh_present.time_since_epoch().count()) {
+        const auto half = last_fresh_present + std::chrono::microseconds(8333);
+        // (Slept for here, not left to the window loop's next pass: its 1 ms wait between passes can last 8-15 ms on
+        // Windows, so a pass often came after the moment had gone -- 82-120 presents a second in build 49.)
+        if (now < half) {
+            platform::sleep_until(half);
+            now = Clock::now();
+        }
+        if (now >= half) {
+            repeated = true;  // (once per picture, also when this pass came too late for it)
+            repeat = now - last_fresh_present < std::chrono::milliseconds(14) && g_display_seq.load(std::memory_order_acquire) == seq;
+        }
+    }
+    if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     last_present = now;
     static u64 uploads = 0, skipped = 0;
     static const bool tp = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
@@ -1835,13 +1879,13 @@ bool present() {
                          (unsigned long long)m_int_off, flip_late_ms);
             {
                 std::lock_guard lk(g.m);
-                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick\n",
+                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick; %llu queued pictures dropped as already redrawn\n",
                              g_flip_late_min < 1e9 ? g_flip_late_min : 0.0, g_flip_late_max,
                              (unsigned long long)g_flip_late_hist[0], (unsigned long long)g_flip_late_hist[1], (unsigned long long)g_flip_late_hist[2],
                              (unsigned long long)g_flip_late_hist[3], (unsigned long long)g_flip_late_hist[4], (unsigned long long)g_flip_late_hist[5],
                              (unsigned long long)g_flip_late_hist[6], (unsigned long long)g_flip_late_hist[7], (unsigned long long)g_tick_waited,
-                             g_due_ms.load(std::memory_order_relaxed));
-                g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0;
+                             g_due_ms.load(std::memory_order_relaxed), (unsigned long long)g_stale_drops);
+                g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0; g_stale_drops = 0;
                 for (auto& h : g_flip_late_hist) h = 0;
             }
             m_int_off = 0;
