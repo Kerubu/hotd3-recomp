@@ -148,6 +148,11 @@ const std::vector<Option> kOptions = {
     {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
      "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"vrr_double", "HOTD3_VRR_DOUBLE", "Display", "G-Sync / FreeSync frame doubling",
+     "On a 120 Hz or faster G-Sync / FreeSync display, sends each of the game's 60 pictures a second to the screen "
+     "twice, so the display holds a steady 120 Hz (FPS counters read 120). Off: each picture once, a plain 60; some "
+     "displays then stutter as they switch between 60 and 120 Hz by themselves.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
