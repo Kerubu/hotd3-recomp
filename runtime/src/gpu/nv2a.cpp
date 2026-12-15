@@ -587,6 +587,7 @@ std::array<u32, 8> g_flip_ring{};
 std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
 u64 g_stale_drops = 0;
+bool g_repeat_present = false;            // this present shows the last picture again (variable refresh)
 u64 g_vrr_repeats = 0, g_vrr_missed = 0;  // variable refresh: second presents made / missed (presenter's minute line)
 double g_vrr_late_max = 0;               // the latest a second present came after its half-frame mark (ms)  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
 double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
@@ -1377,9 +1378,23 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
     const float s = float(wh) * size;
     const int arm = std::max(3, int(s * 0.0183f + 0.5f)), th = std::max(2, int(s * 0.0045f + 0.5f)),
               gap = std::max(2, int(s * 0.0067f + 0.5f));
+    // A variable-refresh second present (g_repeat_present) shows the crosshairs where the new picture put them: read
+    // afresh, they moved on the second present too, by however much input had come in the few ms between -- uneven
+    // steps against the picture's even 60, "the crosshair wasn't moving as smoothly" (Harry, build 64).
+    static float held_x[2], held_y[2];
+    static bool held_on[2];
     for (int p = 0; p < 2; ++p) {
         float ax, ay;
-        if (!io::input::crosshair(p, ax, ay) || !crosshair_wanted(p)) continue;
+        if (g_repeat_present) {
+            if (!held_on[p]) continue;
+            ax = held_x[p];
+            ay = held_y[p];
+        } else {
+            held_on[p] = io::input::crosshair(p, ax, ay) && crosshair_wanted(p);
+            held_x[p] = ax;
+            held_y[p] = ay;
+            if (!held_on[p]) continue;
+        }
         const int cx = int(gx0 + ax * gw / 640.0f), cy = int(y + ay * ph / 480.0f);
         // A custom image (HOTD3_CROSSHAIR_IMAGE_P1/_P2), centred on the aim, fitted into the built-in
         // crosshair's size (5% of the window height at 100%).
@@ -1835,6 +1850,7 @@ bool present() {
         }
     }
     if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
+    g_repeat_present = repeat;
     last_present = now;
     static u64 uploads = 0, skipped = 0;
     static const bool tp = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
