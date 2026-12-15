@@ -1654,7 +1654,7 @@ void report_dwm_timing() {
         if (!g_vrr_seen && (irr > 0.20 || mean_ms > 1.25 * mode_ms)) {
             g_vrr_seen = true;
             std::fprintf(stderr, "[present] variable refresh display (%.0f%% of its refreshes off the beat, %.2f ms apart on average for a %.2f ms mode): "
-                                 "timer on its own 60 Hz, each picture presented twice\n", irr * 100.0, mean_ms, mode_ms);
+                                 "timer on its own 60 Hz\n", irr * 100.0, mean_ms, mode_ms);
         } else if (g_vrr_seen && irr < 0.03 && mean_ms < 1.05 * mode_ms) {
             g_vrr_seen = false;
             std::fprintf(stderr, "[present] the display's refreshes are steady again: timer locked on them\n");
@@ -1859,8 +1859,9 @@ bool present() {
     // runs at a steady 120 Hz. At 60 a second it sat on the bottom of the display's range, and the driver kept
     // switching its frame doubling on and off -- the monitor's own counter jumping between 60 and 120, a stutter each
     // time (Harry's 240 Hz G-Sync display; the game's own frame times were a steady 16.7 ms meanwhile). Where presents
-    // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. HOTD3_VRR_DOUBLE=0: off.
-    static const bool vrr_double = !(std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "0"));
+    // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. Off unless HOTD3_VRR_DOUBLE=1 (the
+    // Display setting): that it was what cured his stutter is not proven -- a later run at a plain 60 was smooth too.
+    static const bool vrr_double = std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "1");
     static bool repeated = true;
     if (fresh && !repeated && vrr_double && steady && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen)) ++g_vrr_missed;  // (no pass came before the next picture)
     if (fresh) repeated = false;

@@ -152,7 +152,7 @@ const std::vector<Option> kOptions = {
      "On a 120 Hz or faster G-Sync / FreeSync display, sends each of the game's 60 pictures a second to the screen "
      "twice, so the display holds a steady 120 Hz (FPS counters read 120). Off: each picture once, a plain 60; some "
      "displays then stutter as they switch between 60 and 120 Hz by themselves.",
-     {{"1", "On"}, {"0", "Off"}}, "1"},
+     {{"1", "On"}, {"0", "Off"}}, "0"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
