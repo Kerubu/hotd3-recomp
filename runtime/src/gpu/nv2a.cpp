@@ -586,7 +586,9 @@ std::atomic<u64> g_display_seq{0};
 std::array<u32, 8> g_flip_ring{};
 std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
-u64 g_stale_drops = 0;  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
+u64 g_stale_drops = 0;
+u64 g_vrr_repeats = 0, g_vrr_missed = 0;  // variable refresh: second presents made / missed (presenter's minute line)
+double g_vrr_late_max = 0;               // the latest a second present came after its half-frame mark (ms)  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
 double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
 u64 g_flip_late_hist[8] = {};  // (2 ms steps; the last one: 14 ms and later)
 std::atomic<double> g_due_ms{1.5};  // steady presents: how long after its tick each picture goes up
@@ -1813,6 +1815,7 @@ bool present() {
     // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. HOTD3_VRR_DOUBLE=0: off.
     static const bool vrr_double = !(std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "0"));
     static bool repeated = true;
+    if (fresh && !repeated && vrr_double && steady && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2)) ++g_vrr_missed;  // (no pass came before the next picture)
     if (fresh) repeated = false;
     bool repeat = false;
     if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2) &&
@@ -1827,6 +1830,8 @@ bool present() {
         if (now >= half) {
             repeated = true;  // (once per picture, also when this pass came too late for it)
             repeat = now - last_fresh_present < std::chrono::milliseconds(14) && g_display_seq.load(std::memory_order_acquire) == seq;
+            ++(repeat ? g_vrr_repeats : g_vrr_missed);
+            if (repeat) g_vrr_late_max = std::max(g_vrr_late_max, std::chrono::duration<double, std::milli>(now - half).count());
         }
     }
     if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
@@ -1879,13 +1884,15 @@ bool present() {
                          (unsigned long long)m_int_off, flip_late_ms);
             {
                 std::lock_guard lk(g.m);
-                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick; %llu queued pictures dropped as already redrawn\n",
+                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick; %llu queued pictures dropped as already redrawn; second presents %llu made (up to %.1f ms late), %llu missed\n",
                              g_flip_late_min < 1e9 ? g_flip_late_min : 0.0, g_flip_late_max,
                              (unsigned long long)g_flip_late_hist[0], (unsigned long long)g_flip_late_hist[1], (unsigned long long)g_flip_late_hist[2],
                              (unsigned long long)g_flip_late_hist[3], (unsigned long long)g_flip_late_hist[4], (unsigned long long)g_flip_late_hist[5],
                              (unsigned long long)g_flip_late_hist[6], (unsigned long long)g_flip_late_hist[7], (unsigned long long)g_tick_waited,
-                             g_due_ms.load(std::memory_order_relaxed), (unsigned long long)g_stale_drops);
+                             g_due_ms.load(std::memory_order_relaxed), (unsigned long long)g_stale_drops,
+                             (unsigned long long)g_vrr_repeats, g_vrr_late_max, (unsigned long long)g_vrr_missed);
                 g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0; g_stale_drops = 0;
+                g_vrr_repeats = g_vrr_missed = 0; g_vrr_late_max = 0;
                 for (auto& h : g_flip_late_hist) h = 0;
             }
             m_int_off = 0;
