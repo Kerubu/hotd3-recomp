@@ -587,6 +587,7 @@ std::array<u32, 8> g_flip_ring{};
 std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
 u64 g_stale_drops = 0;
+std::atomic<s64> g_repeat_due_ns{0};      // when the second present of the picture on screen is due (0: none)
 bool g_repeat_present = false;            // this present shows the last picture again (variable refresh)
 u64 g_vrr_repeats = 0, g_vrr_missed = 0;  // variable refresh: second presents made / missed (presenter's minute line)
 double g_vrr_late_max = 0;               // the latest a second present came after its half-frame mark (ms)  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
@@ -976,6 +977,15 @@ unsigned long long wake_count() {
 // ran to its timeout -- which on Windows was 8-15 ms, not 1: "pass began 13-16 ms after its tick" dozens of times
 // a minute in Harry's logs, the tick's picture late or skipped.)
 void wait_for_picture(int max_ms, unsigned long long since) {
+    // A second present is due soon (variable refresh): a short, exact sleep instead -- the condition variable's
+    // 1 ms can last 8-15 ms on Windows, past its moment. (No tick or flip is expected before it.)
+    if (const s64 due = g_repeat_due_ns.load(std::memory_order_relaxed)) {
+        const s64 left = due - to_ns(Clock::now());
+        if (left > 0 && left < 12'000'000) {
+            platform::sleep_for(std::chrono::nanoseconds(std::min<s64>(left > 1'200'000 ? left - 1'000'000 : left, 1'000'000)));
+            return;
+        }
+    }
     std::unique_lock lk(g_wake_m);
     g_wake_cv.wait_for(lk, std::chrono::milliseconds(max_ms), [&] { return g_wake_n != since; });
 }
@@ -1854,17 +1864,24 @@ bool present() {
     static bool repeated = true;
     if (fresh && !repeated && vrr_double && steady && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen)) ++g_vrr_missed;  // (no pass came before the next picture)
     if (fresh) repeated = false;
+    if (fresh) g_repeat_due_ns.store(0, std::memory_order_relaxed);
     bool repeat = false;
     if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen) &&
         last_fresh_present.time_since_epoch().count()) {
         const auto half = last_fresh_present + std::chrono::microseconds(8333);
         // (Slept for here, not left to the window loop's next pass: its 1 ms wait between passes can last 8-15 ms on
         // Windows, so a pass often came after the moment had gone -- 82-120 presents a second in build 49.)
-        if (now < half) {
+        // Only the last millisecond is slept for here. Sleeping for all of it (build 50 on) kept the window loop,
+        // which reads the mouse and the guns, in this call for 7 ms of every frame: the aim reached the game in
+        // uneven lumps -- "the crosshair wasn't moving as smoothly" (Harry). The loop keeps turning until then, its
+        // waits kept to a millisecond by second_present_pending().
+        if (now < half) g_repeat_due_ns.store(to_ns(half), std::memory_order_relaxed);
+        if (now < half && half - now <= std::chrono::microseconds(1200)) {
             platform::sleep_until(half);
             now = Clock::now();
         }
         if (now >= half) {
+            g_repeat_due_ns.store(0, std::memory_order_relaxed);
             repeated = true;  // (once per picture, also when this pass came too late for it)
             repeat = now - last_fresh_present < std::chrono::milliseconds(14) && g_display_seq.load(std::memory_order_acquire) == seq;
             ++(repeat ? g_vrr_repeats : g_vrr_missed);
