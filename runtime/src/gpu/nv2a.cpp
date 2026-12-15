@@ -1818,13 +1818,15 @@ bool present() {
     if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2) &&
         last_fresh_present.time_since_epoch().count()) {
         const auto half = last_fresh_present + std::chrono::microseconds(8333);
-        if (now < half && half - now < std::chrono::milliseconds(2)) {
+        // (Slept for here, not left to the window loop's next pass: its 1 ms wait between passes can last 8-15 ms on
+        // Windows, so a pass often came after the moment had gone -- 82-120 presents a second in build 49.)
+        if (now < half) {
             platform::sleep_until(half);
             now = Clock::now();
         }
         if (now >= half) {
             repeated = true;  // (once per picture, also when this pass came too late for it)
-            repeat = now - last_fresh_present < std::chrono::milliseconds(13) && g_display_seq.load(std::memory_order_acquire) == seq;
+            repeat = now - last_fresh_present < std::chrono::milliseconds(14) && g_display_seq.load(std::memory_order_acquire) == seq;
         }
     }
     if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
