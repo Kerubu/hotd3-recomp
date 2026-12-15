@@ -587,7 +587,9 @@ std::atomic<u64> g_display_seq{0};
 // Every flip the game's vblank handler makes (NV_PCRTC_START written with a new buffer), in order: the presenter
 // shows them one per tick (present: the jitter buffer). Guarded by g.m.
 std::array<u32, 8> g_flip_ring{};
+std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
+u64 g_stale_drops = 0;  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
 double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
 u64 g_flip_late_hist[8] = {};  // (2 ms steps; the last one: 14 ms and later)
 std::atomic<double> g_due_ms{1.5};  // steady presents: how long after its tick each picture goes up
@@ -893,6 +895,7 @@ void reg_write_locked(void*, u32 addr, u32 v, unsigned size) {
         case PCRTC + 0x140: g.pcrtc_intr_en = v; update_irq(); break;
         case PCRTC + 0x800:
             if (v != g.pcrtc_start) {
+                g_flip_ring_ns[g_flip_n % g_flip_ring.size()] = to_ns(Clock::now());
                 g_flip_ring[g_flip_n++ % g_flip_ring.size()] = v;
                 // (how long after its tick each flip comes: the presenter's minute line)
                 const double late = double(to_ns(Clock::now()) - g_tick_ns.load(std::memory_order_relaxed)) / 1e6;
@@ -1788,6 +1791,24 @@ bool present() {
             now = Clock::now();
         }
         if (fresh) last_fresh_present = now;
+        // A queued flip whose buffer the game has drawn into again since the flip after it: the renderer keeps only
+        // the latest frame per buffer, so showing it put up that newer frame, and the next tick the older one queued
+        // after it -- pictures going back and forth ("like it's showing frames from before", Harry, on a fast PC whose
+        // game draws the next frame within a millisecond or two of each flip). Such a flip is dropped: one picture
+        // skipped instead. It happened while a backlog of two lasted (after a slow present), until a pause emptied it.
+        while (fresh && pending >= 2) {
+            s64 next_flip_ns;
+            {
+                std::lock_guard lk(g.m);
+                next_flip_ns = g_flip_ring_ns[(flips_taken + 1) % g_flip_ring.size()];
+            }
+            if (pgraph::glb::published_at_ns(q) <= next_flip_ns) break;
+            std::lock_guard lk(g.m);
+            ++flips_taken;
+            ++g_stale_drops;
+            pending = g_flip_n - flips_taken;
+            q = g_flip_ring[flips_taken % g_flip_ring.size()] & (mem::kRamSize - 1);
+        }
         if (fresh) {
             if (pending) {
                 pic = q;
@@ -1858,13 +1879,13 @@ bool present() {
                          (unsigned long long)m_int_off, flip_late_ms);
             {
                 std::lock_guard lk(g.m);
-                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick\n",
+                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick; %llu queued pictures dropped as already redrawn\n",
                              g_flip_late_min < 1e9 ? g_flip_late_min : 0.0, g_flip_late_max,
                              (unsigned long long)g_flip_late_hist[0], (unsigned long long)g_flip_late_hist[1], (unsigned long long)g_flip_late_hist[2],
                              (unsigned long long)g_flip_late_hist[3], (unsigned long long)g_flip_late_hist[4], (unsigned long long)g_flip_late_hist[5],
                              (unsigned long long)g_flip_late_hist[6], (unsigned long long)g_flip_late_hist[7], (unsigned long long)g_tick_waited,
-                             g_due_ms.load(std::memory_order_relaxed));
-                g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0;
+                             g_due_ms.load(std::memory_order_relaxed), (unsigned long long)g_stale_drops);
+                g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0; g_stale_drops = 0;
                 for (auto& h : g_flip_late_hist) h = 0;
             }
             m_int_off = 0;

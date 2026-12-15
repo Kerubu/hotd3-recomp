@@ -4253,6 +4253,7 @@ void publish(const ColorSurface& cs) {
     DisplayFrame& f = g_published[cs.desc.color_base & (mem::kRamSize - 1)];
     g_dev->release(f.fence);  // superseded before the window used it
     f = DisplayFrame{sl.tex, w, h, cs.desc.width, cs.desc.height, slot, fence, cs.bytes(), 0};
+    f.at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 // Stutter log (always on): a frame that took much longer than 1/60 s is written to the log with the
@@ -4514,6 +4515,12 @@ bool display_frame(u32 base, DisplayFrame& out) {
     out = it->second;
     it->second.fence = 0;  // the caller owns (waits on and releases) it now
     return true;
+}
+
+s64 published_at_ns(u32 base) {
+    std::lock_guard lk(g_display_m);
+    auto it = g_published.find(base & (mem::kRamSize - 1));
+    return it == g_published.end() ? 0 : it->second.at_ns;
 }
 
 void display_done(int slot, dev::Sync fence) {
