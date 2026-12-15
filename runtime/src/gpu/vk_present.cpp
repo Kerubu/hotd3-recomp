@@ -22,6 +22,7 @@ using dev::u64;
         const VkResult r_ = (x);                                                                    \
         if (r_ != VK_SUCCESS) {                                                                     \
             std::fprintf(stderr, "[vkp] %s failed: %d (%s:%d)\n", #x, int(r_), __FILE__, __LINE__); \
+            if (r_ == VK_ERROR_DEVICE_LOST) hotd3::gpu::dev::vk::device_lost();                     \
             std::abort();                                                                           \
         }                                                                                           \
     } while (0)

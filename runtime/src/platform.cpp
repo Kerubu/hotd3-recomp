@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 
 #include <cstdio>
 #include <thread>
@@ -246,6 +247,7 @@ struct VblankWatch {
     double period_ns = 0;       // smoothed interval
     unsigned long long count = 0;
     bool failed = false;
+    bool off = false;           // compatibility mode: never watched
     std::atomic<unsigned> gen{0};  // bumped to stop the thread for the old monitor
 };
 VblankWatch g_vbw;
@@ -302,6 +304,7 @@ bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsi
     if (!hwnd) return false;
     HMONITOR mon = MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST);
     std::lock_guard lk(g_vbw.m);
+    if (g_vbw.off) return false;
     if (mon != g_vbw.mon) {
         g_vbw.mon = mon;
         g_vbw.last_ns = 0;
@@ -321,9 +324,60 @@ bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsi
 void* monitor_of(void* hwnd) { return hwnd ? MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST) : nullptr; }
 bool monitor_timing_failed() {
     std::lock_guard lk(g_vbw.m);
-    return g_vbw.failed;
+    return g_vbw.failed || g_vbw.off;
 }
 #endif
+
+namespace {
+const char* const kLostNote = "work/gpu_lost.txt";
+std::string g_gpu_id;  // the GPU and driver, as the note names them
+}
+bool gpu_compat(const char* gpu_name, const char* driver, bool amd, bool integrated) {
+    g_gpu_id = std::string(gpu_name ? gpu_name : "?") + " driver " + (driver ? driver : "?");
+    const char* e = std::getenv("HOTD3_GPU_SAFE");
+    bool on = false;
+    const char* why = "";
+    if (e && !std::strcmp(e, "1")) on = true, why = "set in the launcher";
+    else if (e && !std::strcmp(e, "0")) why = "set in the launcher";
+    else {
+#ifdef _WIN32
+        // Issue #19 (Radeon 890M, Adrenalin 26.11.2): v1.0.0 ran; from v1.1.1 the GPU stopped finishing the Vulkan
+        // queue's work within seconds (Windows reset it: VK_ERROR_DEVICE_LOST) and OpenGL presents took 30-50 ms
+        // with next to nothing to draw. Not reproducible here (an RX 550 on the same driver family is fine), so
+        // on these GPUs what changed in that path goes back to how v1.0.0 did it.
+        if (amd && integrated) on = true, why = "AMD integrated graphics on Windows";
+#else
+        (void)amd; (void)integrated;
+#endif
+        if (std::FILE* f = std::fopen(kLostNote, "rb")) {
+            char was[400] = "";
+            const size_t n = std::fread(was, 1, sizeof was - 1, f);
+            std::fclose(f);
+            was[n] = 0;
+            if (g_gpu_id == was) {
+                if (!on) on = true, why = "an earlier run lost the graphics device";
+            } else {
+                std::remove(kLostNote);  // (another GPU or a new driver: tried afresh)
+            }
+        }
+    }
+    std::fprintf(stderr, "[gpu] compatibility mode: %s%s%s%s\n", on ? "on" : "off", *why ? " (" : "", why, *why ? ")" : "");
+#ifdef _WIN32
+    if (on) {
+        std::lock_guard lk(g_vbw.m);
+        g_vbw.off = true;
+        ++g_vbw.gen;  // (a watch already begun ends)
+    }
+#endif
+    return on;
+}
+void gpu_lost_note() {
+    if (g_gpu_id.empty()) return;
+    if (std::FILE* f = std::fopen(kLostNote, "wb")) {
+        std::fwrite(g_gpu_id.data(), 1, g_gpu_id.size(), f);
+        std::fclose(f);
+    }
+}
 
 void init_process() {
 #ifdef _WIN32

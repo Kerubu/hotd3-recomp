@@ -1098,6 +1098,18 @@ bool init(SDL_Window* window) {
     g_src_tex = g_ram_tex;
     std::fprintf(stderr, "[present] OpenGL %s on %s, vsync %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
                  SDL_GetCurrentVideoDriver(), g_vsync ? "on" : "off");
+    {
+        // Compatibility mode (platform.h): here it only turns the monitor's vblank watch off. (No device type in
+        // OpenGL: AMD's integrated ones are named "AMD Radeon(TM) 890M Graphics", the cards "Radeon RX ...".)
+        const char* rn = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        const char* vn = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
+        const char* dv = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        const std::string r = rn ? rn : "", v = vn ? vn : "";
+        const bool amd = v.find("ATI") != std::string::npos || v.find("AMD") != std::string::npos;
+        const bool integrated = r.find("Radeon") != std::string::npos && r.find("Graphics") != std::string::npos &&
+                                r.find(" RX") == std::string::npos && r.find(" Pro") == std::string::npos;
+        platform::gpu_compat(r.c_str(), dv, amd, integrated);
+    }
     // Let the GPU thread share this context's objects (it creates its context later).
 #ifdef _WIN32
     // WGL: the GPU thread's context is made here, sharing with this one, on a small hidden window
