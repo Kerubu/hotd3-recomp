@@ -998,6 +998,7 @@ bool g_dwm_mode = false;        // presents don't wait (mode 1)
 bool g_fresh_only = false;      // only new pictures are presented (modes 1, 2)
 bool g_dwm_lock = false;        // the lock follows the compositor's timing (modes 1, 2)
 bool g_dwm_failed = false;      // no compositor timing: mode 0 for good
+bool g_vrr_seen = false;        // the monitor's refreshes come unevenly: variable refresh (report_dwm_timing)
 
 void update_display_mode() {
     const SDL_DisplayMode* m = g_window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)) : nullptr;
@@ -1632,6 +1633,27 @@ void report_dwm_timing() {
     }
     if (!g_vs_k || cnt == last_cnt) return;
     last_cnt = cnt;
+    // A variable refresh (G-Sync / FreeSync) is no clock: its refreshes follow this program's own presents, and the
+    // timer locked on them wandered -- 61-62 pictures a second with V-Sync on in Harry's Afterburner, the lock taken
+    // and let go all through his build 46 log. Seen by the monitor's vblanks coming unevenly; then the timer runs
+    // free at 60 Hz and each picture is presented twice (see vrr_double in present()).
+    if (said_source) {
+        double mean_ns = 0;
+        const double irr = platform::monitor_irregular(mean_ns);
+        const double mean_ms = mean_ns / 1e6, mode_ms = 1000.0 / g_refresh;
+        if (!g_vrr_seen && (irr > 0.20 || mean_ms > 1.25 * mode_ms)) {
+            g_vrr_seen = true;
+            std::fprintf(stderr, "[present] variable refresh display (%.0f%% of its refreshes off the beat, %.2f ms apart on average for a %.2f ms mode): "
+                                 "timer on its own 60 Hz, each picture presented twice\n", irr * 100.0, mean_ms, mode_ms);
+        } else if (g_vrr_seen && irr < 0.03 && mean_ms < 1.05 * mode_ms) {
+            g_vrr_seen = false;
+            std::fprintf(stderr, "[present] the display's refreshes are steady again: timer locked on them\n");
+        }
+        if (g_vrr_seen) {
+            g_vs_locked = false;
+            return;
+        }
+    }
     // Lock only to a compositor running at the display's rate (0.5%), and report every k-th refresh
     // (one per guest vblank: 120 Hz -> every 2nd).
     const double per_ms = double(per) / 1e6, expected = 1000.0 / g_refresh;
@@ -1830,10 +1852,10 @@ bool present() {
     // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. HOTD3_VRR_DOUBLE=0: off.
     static const bool vrr_double = !(std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "0"));
     static bool repeated = true;
-    if (fresh && !repeated && vrr_double && steady && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2)) ++g_vrr_missed;  // (no pass came before the next picture)
+    if (fresh && !repeated && vrr_double && steady && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen)) ++g_vrr_missed;  // (no pass came before the next picture)
     if (fresh) repeated = false;
     bool repeat = false;
-    if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2) &&
+    if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen) &&
         last_fresh_present.time_since_epoch().count()) {
         const auto half = last_fresh_present + std::chrono::microseconds(8333);
         // (Slept for here, not left to the window loop's next pass: its 1 ms wait between passes can last 8-15 ms on
