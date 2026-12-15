@@ -572,9 +572,12 @@ void maybe_screenshot() {
 // after) races it -- jitter of a millisecond decided whether a picture was shown on this
 // refresh or the next, so pictures were shown twice and skipped at random: judder that
 // looks like ghosting with VSync on (issue #12). Missing
-// reports just leave the timer free-running. HOTD3_VSYNC=0 / HOTD3_VSYNC_LOCK=0 turn
-// this off.
+// reports just leave the timer free-running. HOTD3_VSYNC_LOCK=0 turns this off (and HOTD3_VSYNC=0 outside
+// Windows). With V-Sync off on Windows nothing waits for the refresh, so the tick goes just after one instead
+// (g_vs_tick_early): the picture, presented a millisecond or two later, then has most of a refresh to reach the
+// compositor -- halfway left it half a millisecond on a 240 Hz display.
 std::atomic<bool> g_vs_locked{false};
+std::atomic<bool> g_vs_tick_early{false};
 std::atomic<s64> g_vs_report_ns{0};  // time of the latest locked refresh (steady clock, ns)
 std::atomic<u64> g_vs_reports{0};
 std::atomic<int> g_vs_per_vblank{1};    // display refreshes per guest vblank while lockable
@@ -679,7 +682,9 @@ void vblank_thread() {
             if (r != seen_reports) {
                 seen_reports = r;
                 const double target = double(g_vs_report_ns.load(std::memory_order_relaxed)) +
-                                      period / double(g_vs_per_vblank.load(std::memory_order_relaxed)) / 2;
+                                      (g_vs_tick_early.load(std::memory_order_relaxed)
+                                           ? 250'000.0
+                                           : period / double(g_vs_per_vblank.load(std::memory_order_relaxed)) / 2);
                 double err = std::fmod(target - double(to_ns(next)), period);  // where the next tick should move
                 if (err > period / 2) err -= period;
                 if (err < -period / 2) err += period;
@@ -1004,7 +1009,16 @@ void update_display_mode() {
     // refreshes picked by an accumulator, averaging exactly 60 Hz (e.g. 144 Hz: 2,3,2,3,2...),
     // so the cadence is fixed instead of depending on how two free clocks line up.
     static const bool no_lock = std::getenv("HOTD3_VSYNC_LOCK") && !std::strcmp(std::getenv("HOTD3_VSYNC_LOCK"), "0");
-    g_vs_k = g_vsync && !no_lock && k >= 1 && k <= 4 && std::fabs(r / double(k) - 60.0) < 1.0 ? int(k) : 0;
+    // With V-Sync off the timer is still locked on Windows, to the monitor's (or the compositor's) own refresh
+    // times, which need no waiting presents (mode 3 in choose_pacing). Left free, its 60 Hz drifted against the
+    // display's: on Harry's 240 Hz screen with V-Sync off each picture stayed up 3, 4 or 5 refreshes as the two
+    // clocks slid past each other, an uneven frame time all game long ("stuttering for a few days").
+#ifdef _WIN32
+    const bool lock_ok = g_vsync || !g_dwm_failed;
+#else
+    const bool lock_ok = g_vsync;
+#endif
+    g_vs_k = lock_ok && !no_lock && k >= 1 && k <= 4 && std::fabs(r / double(k) - 60.0) < 1.0 ? int(k) : 0;
     g_vs_per_vblank = std::max(1, g_vs_k);
     // Presents wait for vsync only where that is needed: to measure the refresh for
     // the lock, or on platforms whose windows could tear. A Wayland compositor never
@@ -1020,7 +1034,8 @@ void update_display_mode() {
         SDL_GL_SetSwapInterval(block ? 1 : 0);
     g_pacing = -1;
     std::fprintf(stderr, "[present] display %dx%d @ %.2f Hz: %s, %s presents\n", m ? m->w : 0, m ? m->h : 0, r,
-                 g_vs_k ? "game timer phase-locked to vsync when presents keep pace" : "game on its own 60 Hz timer",
+                 g_vs_k ? (g_vsync ? "game timer phase-locked to vsync when presents keep pace" : "game timer locked to the display's refreshes")
+                        : "game on its own 60 Hz timer",
                  block ? "vsync-paced" : "non-blocking");
     if (!g_vs_k) g_vs_locked = false;
 }
@@ -1568,20 +1583,24 @@ void choose_pacing() {
     if (g_present_blocks && !g_dwm_failed) {
         if (fullscreen) mode = fs_repeat || (!g_vulkan && gl_swap) ? 0 : 2;
         else if (g_vulkan ? !vk_fifo : !gl_swap) mode = 1;
+    } else if (!g_present_blocks && g_vs_k && !g_dwm_failed) {
+        mode = 3;  // V-Sync off: each new picture once, not waiting; timer on the monitor's refreshes
     }
     if (mode == g_pacing) return;
     g_pacing = mode;
     g_dwm_mode = mode == 1;
     g_fresh_only = g_dwm_lock = mode != 0;
     g_vs_locked = false;  // lock again from the new timing source
+    g_vs_tick_early = mode == 3;
     if (!g_vulkan) SDL_GL_SetSwapInterval(mode == 1 ? 0 : (g_present_blocks ? 1 : 0));
 #ifdef HOTD3_HAVE_VULKAN
     else vkp::set_vsync(mode != 1 && g_present_blocks, !g_vsync);  // mode 1: mailbox (the compositor takes the newest)
 #endif
-    if (g_present_blocks)
+    if (g_present_blocks || mode == 3)
         std::fprintf(stderr, "[present] pacing: %s (%s, %s)\n",
                      mode == 1   ? "each new picture once, not waiting; timer on the desktop compositor's refreshes"
                      : mode == 2 ? "each new picture once, vsync'd; timer on the desktop compositor's refreshes"
+                     : mode == 3 ? "V-Sync off: each new picture once, not waiting; timer on the display's refreshes"
                                  : "vsync'd present every refresh",
                      g_vulkan ? "Vulkan" : "OpenGL", fullscreen ? "fullscreen" : "window");
 #endif
@@ -1607,6 +1626,10 @@ void report_dwm_timing() {
         g_pacing = -1;
         g_dwm_mode = g_fresh_only = g_dwm_lock = false;
         g_vs_locked = false;
+        if (!g_present_blocks) {  // (V-Sync off: nothing else to lock on -- the free 60 Hz timer)
+            g_vs_k = 0;
+            g_vs_per_vblank = 1;
+        }
         std::fprintf(stderr, "[present] no desktop compositor timing: vsync'd presents every refresh\n");
         return;
     }
