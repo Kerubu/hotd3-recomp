@@ -312,8 +312,23 @@ KEXPORT(KeDelayExecutionThread) {
     // HOTD3_FAST_MEDIA=0: off.
     static const bool fast_media = !(std::getenv("HOTD3_FAST_MEDIA") && !std::strcmp(std::getenv("HOTD3_FAST_MEDIA"), "0"));
     s64 wait = rel;
-    if (current_caller3() == 0x0007B020u)  // (the main thread waiting for its loads: see objects.cpp)
-        g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000, std::memory_order_relaxed);
+    if (current_caller3() == 0x0007B020u) {  // (the main thread waiting for its loads: see objects.cpp)
+        const s64 now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        g_loading_until_ns.store(now_ns + 20'000'000, std::memory_order_relaxed);
+        // How long each load took (load times that vary run to run): a load is a run of these
+        // waits less than 100 ms apart; its line is written when the next one begins.
+        static s64 load_start = 0, load_last = 0, load_first_ever = now_ns;
+        static u32 load_sleeps = 0;
+        if (now_ns - load_last > 100'000'000) {
+            if (load_start && load_last - load_start >= 50'000'000)
+                std::fprintf(stderr, "[load] the load %.1f s after the first one took %.0f ms (%u waits of %.1f ms asked)\n",
+                             double(load_start - load_first_ever) / 1e9, double(load_last - load_start) / 1e6, load_sleeps, double(rel) / 1e4);
+            load_start = now_ns;
+            load_sleeps = 0;
+        }
+        load_last = now_ns;
+        ++load_sleeps;
+    }
     if (fast_media && current_caller3() == 0x0011C9ABu && wait > 10000) wait = 10000;
     if (det::g_on) {  // a wait on nothing, on the virtual clock
         wait_for_objects({}, false, s64(-wait));
