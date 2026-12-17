@@ -587,6 +587,7 @@ std::array<u32, 8> g_flip_ring{};
 std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
 u64 g_stale_drops = 0;
+u64 g_back_steps = 0, g_same_again = 0;  // new pictures older than / the same as the one before (see present())
 std::atomic<s64> g_phase_nudge_ns{0};     // the vblank timer's next tick is moved by this much, once (phase_guard)
 u64 g_phase_hist[4] = {}, g_phase_none = 0, g_phase_nudges = 0;  // where in a refresh new pictures went up (minute line)
 std::atomic<s64> g_repeat_due_ns{0};      // when the second present of the picture on screen is due (0: none)
@@ -1929,6 +1930,26 @@ bool present() {
     if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
     g_repeat_present = repeat;
     last_present = now;
+    // Is an older picture ever shown after a newer one, or the same one twice? ("like it's showing frames from
+    // earlier", Harry, while the game's own frame times stay even.) Each new picture's publish time against the
+    // one shown before it: counted each minute, and the first 40 written with their time.
+    if (fresh && steady) {
+        static s64 shown_at_ns = 0;
+        static u32 shown_pic = 0;
+        static int said = 0;
+        const s64 at = pgraph::glb::published_at_ns(pic);
+        if (at && shown_at_ns) {
+            if (at < shown_at_ns) {
+                ++g_back_steps;
+                if (said < 40 && ++said)
+                    std::fprintf(stderr, "[present] an older picture went up after a newer one: %.1f ms older (buffer %08x after %08x, flip %llu)\n",
+                                 double(shown_at_ns - at) / 1e6, pic, shown_pic, (unsigned long long)g_flip_n);
+            } else if (at == shown_at_ns) {
+                ++g_same_again;
+            }
+        }
+        if (at) shown_at_ns = at, shown_pic = pic;
+    }
     static u64 uploads = 0, skipped = 0;
     static const bool tp = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
     static double last_upload_ms = 0, last_present_ms = 0;
@@ -1987,6 +2008,9 @@ bool present() {
                              (unsigned long long)g_vrr_repeats, g_vrr_late_max, (unsigned long long)g_vrr_missed,
                              (unsigned long long)g_phase_hist[0], (unsigned long long)g_phase_hist[1], (unsigned long long)g_phase_hist[2],
                              (unsigned long long)g_phase_hist[3], (unsigned long long)g_phase_none, (unsigned long long)g_phase_nudges);
+                std::fprintf(stderr, "[present] picture order: %llu older pictures shown after a newer one, %llu shown twice as new\n",
+                             (unsigned long long)g_back_steps, (unsigned long long)g_same_again);
+                g_back_steps = g_same_again = 0;
                 for (auto& h : g_phase_hist) h = 0;
                 g_phase_none = 0;
                 g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0; g_stale_drops = 0;
