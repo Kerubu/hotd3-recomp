@@ -2926,6 +2926,10 @@ void trace_draw() {
             std::fprintf(log, "]");
         }
     }
+    // Depth: w-buffer or z-buffer, the polygon offset (decals), the vertices' z and w range and skinning
+    // (the floor lights drawn over the zombies' legs: how each side's depth is made).
+    std::fprintf(log, " wbuf%d poff%d %g %g z%.0f-%.0f w%.0f-%.0f skin%d%s", int(d.w_buffer), int(d.poly_offset), d.poly_offset_scale,
+                 d.poly_offset_bias, d.bz0, d.bz1, d.bw0, d.bw1, detail::g_ff.skin_count, detail::g_ff.skin_mix ? "g" : "");
     // Widescreen HUD: how many of this draw's vertices moved left / right / stayed clipped.
     if (g_draw_ubo.wide_shift > 0.5f && !g_hud_sides.empty()) {
         int l = 0, r = 0, c = 0;
