@@ -587,6 +587,7 @@ std::array<u32, 8> g_flip_ring{};
 std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
 u64 g_stale_drops = 0;
+u64 g_late_drops = 0;  // queued flips dropped as older than the picture just shown (see present())
 u64 g_back_steps = 0, g_same_again = 0;  // new pictures older than / the same as the one before (see present())
 std::atomic<s64> g_phase_nudge_ns{0};     // the vblank timer's next tick is moved by this much, once (phase_guard)
 u64 g_phase_hist[4] = {}, g_phase_none = 0, g_phase_nudges = 0;  // where in a refresh new pictures went up (minute line)
@@ -1301,14 +1302,17 @@ namespace {
 // Pick the picture for scan-out address `start`: the GPU's published frame if there
 // is one and the CPU hasn't overwritten that memory since; else guest RAM.
 u64 g_pics_gpu = 0, g_pics_ram = 0, g_pics_cpu_wrote = 0, g_pics_none = 0;
+s64 g_taken_at_ns = 0;  // when the picture just taken was published (0: none, or from guest RAM)
 void select_picture(u32 start) {
     pgraph::glb::DisplayFrame f;
+    g_taken_at_ns = 0;
 #ifdef HOTD3_HAVE_VULKAN
     if (g_vulkan) {
         if (pgraph::glb::display_frame(start, f)) {
             const bool cpu_wrote = f.ram_sparse && pgraph::glb::sparse_ram_hash(start, f.bytes) != f.ram_sparse;
             if (!cpu_wrote) {
                 pgraph::glb::display_done(f.slot, vkp::take_texture(f.tex, f.w, f.h, f.fence));
+                g_taken_at_ns = f.at_ns;
                 g_src_w = f.w;
                 g_src_h = f.h;
                 g_src_from_ram = false;
@@ -1339,6 +1343,7 @@ void select_picture(u32 start) {
         }
         const bool cpu_wrote = f.ram_sparse && pgraph::glb::sparse_ram_hash(start, f.bytes) != f.ram_sparse;
         if (!cpu_wrote) {
+            g_taken_at_ns = f.at_ns;
             if (g_cur_w != f.w || g_cur_h != f.h) {
                 if (g_cur_tex) glDeleteTextures(1, &g_cur_tex);
                 glCreateTextures(GL_TEXTURE_2D, 1, &g_cur_tex);
@@ -2008,9 +2013,9 @@ bool present() {
                              (unsigned long long)g_vrr_repeats, g_vrr_late_max, (unsigned long long)g_vrr_missed,
                              (unsigned long long)g_phase_hist[0], (unsigned long long)g_phase_hist[1], (unsigned long long)g_phase_hist[2],
                              (unsigned long long)g_phase_hist[3], (unsigned long long)g_phase_none, (unsigned long long)g_phase_nudges);
-                std::fprintf(stderr, "[present] picture order: %llu older pictures shown after a newer one, %llu shown twice as new\n",
-                             (unsigned long long)g_back_steps, (unsigned long long)g_same_again);
-                g_back_steps = g_same_again = 0;
+                std::fprintf(stderr, "[present] picture order: %llu older pictures shown after a newer one, %llu shown twice as new, %llu queued ones dropped as older than the one shown\n",
+                             (unsigned long long)g_back_steps, (unsigned long long)g_same_again, (unsigned long long)g_late_drops);
+                g_back_steps = g_same_again = g_late_drops = 0;
                 for (auto& h : g_phase_hist) h = 0;
                 g_phase_none = 0;
                 g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0; g_stale_drops = 0;
@@ -2029,6 +2034,19 @@ bool present() {
         shown_seq = seq;
         shown_start = pic;
         select_picture(pic);
+        // The picture taken is the latest one published for that buffer, and on a fast PC the game can have drawn
+        // into the buffer again between the stale check above and here (it finishes the next frame a millisecond
+        // or two after each flip, right when this runs). Then what just went up is two frames newer than the flip
+        // meant, and the flip queued after it holds an older picture: shown next, it is a step back in time, and
+        // that repeats every frame while the timing holds -- "showing frames from before", cured by a pause (which
+        // empties the queue). Any queued flip that came before this picture was published is older than it: dropped.
+        if (steady && g_taken_at_ns) {
+            std::lock_guard lk(g.m);
+            while (g_flip_n > flips_taken && g_flip_ring_ns[flips_taken % g_flip_ring.size()] < g_taken_at_ns) {
+                ++flips_taken;
+                ++g_late_drops;
+            }
+        }
         ++uploads;
     }
     const auto t_pr = Clock::now();
