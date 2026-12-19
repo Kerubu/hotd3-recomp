@@ -4290,6 +4290,10 @@ void log_slow_frame() {
     u32 irq_isr = 0;
     take_gpu_frame_stats(gpu_busy, flip_stall);
     kernel::ke::take_irq_latency(irq_lat, irq_isr);
+    // (Draws that waited for a shader or pipeline met for the first time: ShaderWait, device.h. Issue 32: frames of
+    // 100-480 ms with "renderer 380 ms: nothing big" all through a first playthrough on an AMD card.)
+    const double shader_wait_ms = double(dev::g_shader_wait_ns.exchange(0, std::memory_order_relaxed)) / 1e6;
+    const unsigned shader_waits = dev::g_shader_waits.exchange(0, std::memory_order_relaxed);
     // (Not the first frames, while everything starts up.)
     // (HOTD3_TRACE_HITCH: every frame over 20 ms -- the game's slowdown is frames of 33 ms, two refreshes.)
     static const bool trace = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
@@ -4304,6 +4308,11 @@ void log_slow_frame() {
             std::snprintf(b, sizeof b, " %s %.0f ms", ps[i]->name, d[i]);
             r += b;
         }
+    }
+    if (shader_wait_ms >= 2.0) {
+        char b[96];
+        std::snprintf(b, sizeof b, " waiting for %u new shader%s to build %.0f ms", shader_waits, shader_waits == 1 ? "" : "s", shader_wait_ms);
+        r += b;
     }
     // Outside the renderer: the game's file reads (host time), and the longest single hold of the guest lock
     // (one guest thread running without a break: the game's own work, or a host call made under the lock).
@@ -4402,20 +4411,35 @@ void flush() {
     // (loads of several seconds, then VK_ERROR_OUT_OF_DEVICE_MEMORY -- Harry's 24 h log on a Radeon RX 550).
     // HOTD3_TEX_KEEP=frames changes the two minutes (0: keep everything, as before).
     static const u64 keep = [] { const char* e = std::getenv("HOTD3_TEX_KEEP"); return e ? u64(std::atoll(e)) : 7200ull; }();
-    if (keep && g_epoch % 600 == 0) {
+    // A few entries a frame, at most one freed: freeing all of them at once every 600 frames put a 35-50 ms renderer
+    // hitch exactly every 10 seconds in a busy scene (frames 15601, 16201, 17401 in Harry's build 53 log), each
+    // freed texture waiting on the draw thread (destroy_texture drains it). A full pass over a few thousand entries
+    // still takes well under the two minutes.
+    if (keep && !g_textures.empty()) {
+        static std::array<u32, 7> resume{};
+        static bool have_resume = false;
         static u64 freed_total = 0, last_log = 0;
-        size_t live = 0, freed = 0;
-        for (auto& [key, c] : g_textures) {
-            if (!c.tex) continue;
-            if (c.epoch != ~0ull && c.epoch + keep < g_epoch) {
+        auto it = have_resume ? g_textures.lower_bound(resume) : g_textures.begin();
+        bool freed = false;
+        for (int n = 0; n < 32; ++n) {
+            if (it == g_textures.end()) it = g_textures.begin();
+            auto& c = it->second;
+            if (c.tex && c.epoch != ~0ull && c.epoch + keep < g_epoch) {
                 g_dev->destroy_texture(c.tex);
                 c.tex = {};
-                ++freed;
-            } else ++live;
+                ++freed_total;
+                freed = true;
+                ++it;
+                break;
+            }
+            ++it;
         }
-        freed_total += freed;
+        have_resume = it != g_textures.end();
+        if (have_resume) resume = it->first;
         if (freed && (!last_log || g_epoch - last_log >= 36000)) {  // (at most a line every ten minutes)
             last_log = g_epoch;
+            size_t live = 0;
+            for (const auto& [key, c] : g_textures) live += c.tex ? 1 : 0;
             std::fprintf(stderr, "[tex] %zu textures in use, %llu unused ones freed so far (%zu places seen)\n", live,
                          (unsigned long long)freed_total, g_textures.size());
         }

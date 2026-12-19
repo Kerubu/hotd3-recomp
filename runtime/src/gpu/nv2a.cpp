@@ -586,7 +586,14 @@ std::atomic<u64> g_display_seq{0};
 std::array<u32, 8> g_flip_ring{};
 std::array<s64, 8> g_flip_ring_ns{};  // when each flip came (steady clock, ns)
 u64 g_flip_n = 0;
-u64 g_stale_drops = 0;  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
+u64 g_stale_drops = 0;
+u64 g_back_steps = 0, g_same_again = 0;  // new pictures older than / the same as the one before (see present())
+std::atomic<s64> g_phase_nudge_ns{0};     // the vblank timer's next tick is moved by this much, once (phase_guard)
+u64 g_phase_hist[4] = {}, g_phase_none = 0, g_phase_nudges = 0;  // where in a refresh new pictures went up (minute line)
+std::atomic<s64> g_repeat_due_ns{0};      // when the second present of the picture on screen is due (0: none)
+bool g_repeat_present = false;            // this present shows the last picture again (variable refresh)
+u64 g_vrr_repeats = 0, g_vrr_missed = 0;  // variable refresh: second presents made / missed (presenter's minute line)
+double g_vrr_late_max = 0;               // the latest a second present came after its half-frame mark (ms)  // queued flips dropped: their buffer already held a newer frame (presenter's minute line)
 double g_flip_late_min = 1e9, g_flip_late_max = 0;  // (under g.m)
 u64 g_flip_late_hist[8] = {};  // (2 ms steps; the last one: 14 ms and later)
 std::atomic<double> g_due_ms{1.5};  // steady presents: how long after its tick each picture goes up
@@ -703,6 +710,7 @@ void vblank_thread() {
         next += std::chrono::nanoseconds(s64(hold ? period / std::min(hold_factor, 16.0) : fast ? period / fast_factor : period));
         const auto now = Clock::now();
         if (now > next + std::chrono::milliseconds(50)) next = now;  // fell far behind: resync
+        if (const s64 nudge = g_phase_nudge_ns.exchange(0, std::memory_order_relaxed)) next += std::chrono::nanoseconds(nudge);
         platform::sleep_until(next);
         vblank_tick();
     }
@@ -973,6 +981,15 @@ unsigned long long wake_count() {
 // ran to its timeout -- which on Windows was 8-15 ms, not 1: "pass began 13-16 ms after its tick" dozens of times
 // a minute in Harry's logs, the tick's picture late or skipped.)
 void wait_for_picture(int max_ms, unsigned long long since) {
+    // A second present is due soon (variable refresh): a short, exact sleep instead -- the condition variable's
+    // 1 ms can last 8-15 ms on Windows, past its moment. (No tick or flip is expected before it.)
+    if (const s64 due = g_repeat_due_ns.load(std::memory_order_relaxed)) {
+        const s64 left = due - to_ns(Clock::now());
+        if (left > 0 && left < 12'000'000) {
+            platform::sleep_for(std::chrono::nanoseconds(std::min<s64>(left > 1'200'000 ? left - 1'000'000 : left, 1'000'000)));
+            return;
+        }
+    }
     std::unique_lock lk(g_wake_m);
     g_wake_cv.wait_for(lk, std::chrono::milliseconds(max_ms), [&] { return g_wake_n != since; });
 }
@@ -995,6 +1012,7 @@ bool g_dwm_mode = false;        // presents don't wait (mode 1)
 bool g_fresh_only = false;      // only new pictures are presented (modes 1, 2)
 bool g_dwm_lock = false;        // the lock follows the compositor's timing (modes 1, 2)
 bool g_dwm_failed = false;      // no compositor timing: mode 0 for good
+bool g_vrr_seen = false;        // the monitor's refreshes come unevenly: variable refresh (report_dwm_timing)
 
 void update_display_mode() {
     const SDL_DisplayMode* m = g_window ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_window)) : nullptr;
@@ -1375,9 +1393,23 @@ std::vector<OverlayRect> crosshair_rects(int wh, float x, float y, float pw, flo
     const float s = float(wh) * size;
     const int arm = std::max(3, int(s * 0.0183f + 0.5f)), th = std::max(2, int(s * 0.0045f + 0.5f)),
               gap = std::max(2, int(s * 0.0067f + 0.5f));
+    // A variable-refresh second present (g_repeat_present) shows the crosshairs where the new picture put them: read
+    // afresh, they moved on the second present too, by however much input had come in the few ms between -- uneven
+    // steps against the picture's even 60, "the crosshair wasn't moving as smoothly" (Harry, build 64).
+    static float held_x[2], held_y[2];
+    static bool held_on[2];
     for (int p = 0; p < 2; ++p) {
         float ax, ay;
-        if (!io::input::crosshair(p, ax, ay) || !crosshair_wanted(p)) continue;
+        if (g_repeat_present) {
+            if (!held_on[p]) continue;
+            ax = held_x[p];
+            ay = held_y[p];
+        } else {
+            held_on[p] = io::input::crosshair(p, ax, ay) && crosshair_wanted(p);
+            held_x[p] = ax;
+            held_y[p] = ay;
+            if (!held_on[p]) continue;
+        }
         const int cx = int(gx0 + ax * gw / 640.0f), cy = int(y + ay * ph / 480.0f);
         // A custom image (HOTD3_CROSSHAIR_IMAGE_P1/_P2), centred on the aim, fitted into the built-in
         // crosshair's size (5% of the window height at 100%).
@@ -1591,6 +1623,41 @@ void choose_pacing() {
 }
 
 #ifdef _WIN32
+// Free timer on a display refreshing faster than the game (no lock: V-Sync off, or a variable refresh display that
+// mostly keeps its full rate): each new picture should go up clear of a refresh. One that goes up right at a refresh
+// is taken by this refresh or the next as a fraction of a millisecond decides, so pictures stay up 3, 4 or 5
+// refreshes at random until the timer has drifted on -- the stutter that came and went on Harry's 240 Hz display, and
+// that pausing cured (a pause restarts the timer at a new place between the refreshes). When eight pictures in a row
+// go up within 15% of a refresh, the timer is moved half a refresh, once. HOTD3_PHASE_GUARD=0: off.
+void phase_guard(Clock::time_point presented) {
+    static const bool off = std::getenv("HOTD3_PHASE_GUARD") && !std::strcmp(std::getenv("HOTD3_PHASE_GUARD"), "0");
+    if (off || g_refresh < 70.0 || g_vs_locked.load(std::memory_order_relaxed)) return;
+    void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(g_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    long long vb = 0, per = 0;
+    unsigned long long cnt = 0;
+    if (!platform::monitor_timing(hwnd, vb, per, cnt)) return;
+    static int run = 0;
+    static Clock::time_point last_nudge{};
+    const double p = 1e9 / g_refresh;
+    const double since = double(to_ns(presented) - vb);
+    if (since < 0 || since > 2.5 * p) {  // (no refresh lately: the display is following the presents themselves)
+        ++g_phase_none;
+        run = 0;
+        return;
+    }
+    const double ph = std::fmod(since, p);
+    ++g_phase_hist[std::min(3, int(ph / p * 4.0))];
+    run = ph < 0.15 * p || ph > 0.85 * p ? run + 1 : 0;
+    if (run >= 8 && presented - last_nudge > std::chrono::seconds(1)) {
+        run = 0;
+        last_nudge = presented;
+        g_phase_nudge_ns.store(s64(p / 2), std::memory_order_relaxed);
+        if (g_phase_nudges++ < 30)
+            std::fprintf(stderr, "[present] %.1f s: new pictures were going up right at the display's refreshes (%.2f ms after one): timer moved %.2f ms\n",
+                         log::uptime(), ph / 1e6, p / 2e6);
+    }
+}
+
 // Report the compositor's latest refresh to the vblank timer's lock (modes 1 and 2).
 void report_dwm_timing() {
     long long vb = 0, per = 0;
@@ -1615,6 +1682,26 @@ void report_dwm_timing() {
     }
     if (!g_vs_k || cnt == last_cnt) return;
     last_cnt = cnt;
+    // A variable refresh (G-Sync / FreeSync) is no clock: its refreshes follow this program's own presents, and the
+    // timer locked on them wandered -- 61-62 pictures a second with V-Sync on in Harry's Afterburner, the lock taken
+    // and let go all through his build 46 log. Seen by the monitor's vblanks coming unevenly; then the timer runs
+    // free at 60 Hz and each picture is presented twice (see vrr_double in present()).
+    if (said_source) {
+        double mean_ns = 0;
+        const double irr = platform::monitor_irregular(mean_ns);
+        const double mean_ms = mean_ns / 1e6, mode_ms = 1000.0 / g_refresh;
+        if (!g_vrr_seen && (irr > 0.20 || mean_ms > 1.25 * mode_ms)) {
+            g_vrr_seen = true;
+            std::fprintf(stderr, "[present] variable refresh display (%.0f%% of its refreshes off the beat, %.2f ms apart on average for a %.2f ms mode): "
+                                 "timer on its own 60 Hz\n", irr * 100.0, mean_ms, mode_ms);
+        }
+        // (Kept for the rest of the run: the pause menu presents on every refresh, the refreshes came evenly while
+        // it was up, and the lock was taken at each pause and dropped again seconds after -- Harry's build 77 log.)
+        if (g_vrr_seen) {
+            g_vs_locked = false;
+            return;
+        }
+    }
     // Lock only to a compositor running at the display's rate (0.5%), and report every k-th refresh
     // (one per guest vblank: 120 Hz -> every 2nd).
     const double per_ms = double(per) / 1e6, expected = 1000.0 / g_refresh;
@@ -1810,27 +1897,59 @@ bool present() {
     // runs at a steady 120 Hz. At 60 a second it sat on the bottom of the display's range, and the driver kept
     // switching its frame doubling on and off -- the monitor's own counter jumping between 60 and 120, a stutter each
     // time (Harry's 240 Hz G-Sync display; the game's own frame times were a steady 16.7 ms meanwhile). Where presents
-    // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. HOTD3_VRR_DOUBLE=0: off.
-    static const bool vrr_double = !(std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "0"));
+    // wait for vsync on a fixed refresh (mode 0) every refresh is presented anyway. Off unless HOTD3_VRR_DOUBLE=1 (the
+    // Display setting): that it was what cured his stutter is not proven -- a later run at a plain 60 was smooth too.
+    static const bool vrr_double = std::getenv("HOTD3_VRR_DOUBLE") && !std::strcmp(std::getenv("HOTD3_VRR_DOUBLE"), "1");
     static bool repeated = true;
+    if (fresh && !repeated && vrr_double && steady && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen)) ++g_vrr_missed;  // (no pass came before the next picture)
     if (fresh) repeated = false;
+    if (fresh) g_repeat_due_ns.store(0, std::memory_order_relaxed);
     bool repeat = false;
-    if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2) &&
+    if (vrr_double && steady && !fresh && !repeated && g_refresh >= 119.0 && (!g_present_blocks || g_pacing == 2 || g_vrr_seen) &&
         last_fresh_present.time_since_epoch().count()) {
         const auto half = last_fresh_present + std::chrono::microseconds(8333);
         // (Slept for here, not left to the window loop's next pass: its 1 ms wait between passes can last 8-15 ms on
         // Windows, so a pass often came after the moment had gone -- 82-120 presents a second in build 49.)
-        if (now < half) {
+        // Only the last millisecond is slept for here. Sleeping for all of it (build 50 on) kept the window loop,
+        // which reads the mouse and the guns, in this call for 7 ms of every frame: the aim reached the game in
+        // uneven lumps -- "the crosshair wasn't moving as smoothly" (Harry). The loop keeps turning until then, its
+        // waits kept to a millisecond by second_present_pending().
+        if (now < half) g_repeat_due_ns.store(to_ns(half), std::memory_order_relaxed);
+        if (now < half && half - now <= std::chrono::microseconds(1200)) {
             platform::sleep_until(half);
             now = Clock::now();
         }
         if (now >= half) {
+            g_repeat_due_ns.store(0, std::memory_order_relaxed);
             repeated = true;  // (once per picture, also when this pass came too late for it)
             repeat = now - last_fresh_present < std::chrono::milliseconds(14) && g_display_seq.load(std::memory_order_acquire) == seq;
+            ++(repeat ? g_vrr_repeats : g_vrr_missed);
+            if (repeat) g_vrr_late_max = std::max(g_vrr_late_max, std::chrono::duration<double, std::milli>(now - half).count());
         }
     }
     if ((!g_vs_k || g_fresh_only) && !fresh && !repeat && !pause::active() && now - last_present < std::chrono::milliseconds(100)) return false;
+    g_repeat_present = repeat;
     last_present = now;
+    // Is an older picture ever shown after a newer one, or the same one twice? ("like it's showing frames from
+    // earlier", Harry, while the game's own frame times stay even.) Each new picture's publish time against the
+    // one shown before it: counted each minute, and the first 40 written with their time.
+    if (fresh && steady) {
+        static s64 shown_at_ns = 0;
+        static u32 shown_pic = 0;
+        static int said = 0;
+        const s64 at = pgraph::glb::published_at_ns(pic);
+        if (at && shown_at_ns) {
+            if (at < shown_at_ns) {
+                ++g_back_steps;
+                if (said < 40 && ++said)
+                    std::fprintf(stderr, "[present] an older picture went up after a newer one: %.1f ms older (buffer %08x after %08x, flip %llu)\n",
+                                 double(shown_at_ns - at) / 1e6, pic, shown_pic, (unsigned long long)g_flip_n);
+            } else if (at == shown_at_ns) {
+                ++g_same_again;
+            }
+        }
+        if (at) shown_at_ns = at, shown_pic = pic;
+    }
     static u64 uploads = 0, skipped = 0;
     static const bool tp = std::getenv("HOTD3_TRACE_PRESENT") != nullptr;
     static double last_upload_ms = 0, last_present_ms = 0;
@@ -1879,13 +1998,23 @@ bool present() {
                          (unsigned long long)m_int_off, flip_late_ms);
             {
                 std::lock_guard lk(g.m);
-                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick; %llu queued pictures dropped as already redrawn\n",
+                std::fprintf(stderr, "[present] flips came %.2f-%.2f ms after the tick (per 2 ms: %llu %llu %llu %llu %llu %llu %llu %llu); %llu ticks had none queued %.1f ms after the tick; %llu queued pictures dropped as already redrawn; second presents %llu made (up to %.1f ms late), %llu missed; "
+                                     "new pictures by quarter of a refresh: %llu %llu %llu %llu (%llu with no refresh lately), timer moved %llu times\n",
                              g_flip_late_min < 1e9 ? g_flip_late_min : 0.0, g_flip_late_max,
                              (unsigned long long)g_flip_late_hist[0], (unsigned long long)g_flip_late_hist[1], (unsigned long long)g_flip_late_hist[2],
                              (unsigned long long)g_flip_late_hist[3], (unsigned long long)g_flip_late_hist[4], (unsigned long long)g_flip_late_hist[5],
                              (unsigned long long)g_flip_late_hist[6], (unsigned long long)g_flip_late_hist[7], (unsigned long long)g_tick_waited,
-                             g_due_ms.load(std::memory_order_relaxed), (unsigned long long)g_stale_drops);
+                             g_due_ms.load(std::memory_order_relaxed), (unsigned long long)g_stale_drops,
+                             (unsigned long long)g_vrr_repeats, g_vrr_late_max, (unsigned long long)g_vrr_missed,
+                             (unsigned long long)g_phase_hist[0], (unsigned long long)g_phase_hist[1], (unsigned long long)g_phase_hist[2],
+                             (unsigned long long)g_phase_hist[3], (unsigned long long)g_phase_none, (unsigned long long)g_phase_nudges);
+                std::fprintf(stderr, "[present] picture order: %llu older pictures shown after a newer one, %llu shown twice as new\n",
+                             (unsigned long long)g_back_steps, (unsigned long long)g_same_again);
+                g_back_steps = g_same_again = 0;
+                for (auto& h : g_phase_hist) h = 0;
+                g_phase_none = 0;
                 g_flip_late_min = 1e9; g_flip_late_max = 0; g_tick_waited = 0; g_stale_drops = 0;
+                g_vrr_repeats = g_vrr_missed = 0; g_vrr_late_max = 0;
                 for (auto& h : g_flip_late_hist) h = 0;
             }
             m_int_off = 0;
@@ -2086,6 +2215,7 @@ bool present() {
     last_present_ms = std::chrono::duration<double, std::milli>(last_done - t_pr).count();
 #ifdef _WIN32
     if (g_dwm_lock) report_dwm_timing();
+    if (fresh && (!g_vs_k || g_fresh_only) && !pause::active()) phase_guard(t_pr);
 #endif
     if (g_vs_k && !g_dwm_lock) on_refresh(last_done);
     if (tp) {

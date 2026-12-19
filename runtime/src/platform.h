@@ -75,6 +75,10 @@ bool dwm_timing(long long& vblank_ns, long long& period_ns, unsigned long long& 
 // seen (the first call for a monitor starts watching it); monitor_timing_failed: the driver can't say.
 bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsigned long long& count);
 bool monitor_timing_failed();
+// The share (0-1) of that monitor's recent vblanks that came more than 10% off its usual interval: near 0 on a
+// fixed refresh, high on a variable one (G-Sync / FreeSync), whose refreshes follow the presents.
+// mean_ns: the average interval between them, every one counted (well above the mode's own on a variable refresh).
+double monitor_irregular(double& mean_ns);
 // The monitor (HMONITOR) a window (HWND) is mostly on.
 void* monitor_of(void* hwnd);
 #endif
