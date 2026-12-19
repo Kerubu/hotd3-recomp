@@ -4290,6 +4290,10 @@ void log_slow_frame() {
     u32 irq_isr = 0;
     take_gpu_frame_stats(gpu_busy, flip_stall);
     kernel::ke::take_irq_latency(irq_lat, irq_isr);
+    // (Draws that waited for a shader or pipeline met for the first time: ShaderWait, device.h. Issue 32: frames of
+    // 100-480 ms with "renderer 380 ms: nothing big" all through a first playthrough on an AMD card.)
+    const double shader_wait_ms = double(dev::g_shader_wait_ns.exchange(0, std::memory_order_relaxed)) / 1e6;
+    const unsigned shader_waits = dev::g_shader_waits.exchange(0, std::memory_order_relaxed);
     // (Not the first frames, while everything starts up.)
     // (HOTD3_TRACE_HITCH: every frame over 20 ms -- the game's slowdown is frames of 33 ms, two refreshes.)
     static const bool trace = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
@@ -4304,6 +4308,11 @@ void log_slow_frame() {
             std::snprintf(b, sizeof b, " %s %.0f ms", ps[i]->name, d[i]);
             r += b;
         }
+    }
+    if (shader_wait_ms >= 2.0) {
+        char b[96];
+        std::snprintf(b, sizeof b, " waiting for %u new shader%s to build %.0f ms", shader_waits, shader_waits == 1 ? "" : "s", shader_wait_ms);
+        r += b;
     }
     // Outside the renderer: the game's file reads (host time), and the longest single hold of the guest lock
     // (one guest thread running without a break: the game's own work, or a host call made under the lock).

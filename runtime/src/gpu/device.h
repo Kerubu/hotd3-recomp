@@ -15,6 +15,7 @@
 //    defines it). The Vulkan backend compiles the same source.
 #pragma once
 #include <chrono>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -29,6 +30,9 @@ namespace hotd3::gpu::dev {
 // one, see shader_seed). A draw that needs one still building waits until it is ready,
 // so nothing ever pops in; that can cost one frame once, the first time a shader not in
 // the cache shows up. HOTD3_SHADER_WAIT_MS=N caps the wait per guest frame (testing).
+// (For the stutter log: time draws spent in these waits and how many waited, since the log last took them.)
+inline std::atomic<long long> g_shader_wait_ns{0};
+inline std::atomic<unsigned> g_shader_waits{0};
 class ShaderWait {
 public:
     void new_frame() { left_ns_ = budget_ns(); }
@@ -45,7 +49,10 @@ public:
             if (spent >= left_ns_) break;
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
-        left_ns_ -= std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+        const long long took = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+        left_ns_ -= took;
+        g_shader_wait_ns.fetch_add(took, std::memory_order_relaxed);
+        g_shader_waits.fetch_add(1, std::memory_order_relaxed);
         return ok;
     }
 
