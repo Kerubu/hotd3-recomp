@@ -14,14 +14,18 @@ On top of the original arcade game, this port adds:
 * **Online netplay**: two players over the internet, with peer-to-peer lockstep play, a lobby with ready-up and auto start, and automatic input delay tuned to the connection.
 * **Upscaling**: render at up to 8x the arcade's 640x480 (as high as 5120x3840), or match your display, with SMAA anti-aliasing and up to 16x anisotropic filtering.
 * **Vulkan and OpenGL renderers**, with a shader cache to avoid stutters.
-* **Smooth 60 FPS frame pacing**, including on G-Sync / FreeSync displays.
+* **Smooth 60 FPS frame pacing**, including on G-Sync / FreeSync displays, and a Compatibility mode for AMD integrated graphics.
 * **Lightgun support**: two guns at once through Raw Input (tested with AimTrak), plus mouse and gamepad. Gun recoil, rumble and lamp outputs for MAMEHooker and QMamehook, and an optional Sinden border.
 * **Crosshairs**: built-in gun marks or your own image per player, with adjustable size and an optional reload mark.
 * **Cutscene options**: widescreen or bordered cutscenes, zoom-to-fill movies, and optional subtitles.
 * **Built-in launcher**: install from your own dump, change settings (works with a controller), host or join netplay, and check for updates.
-* **Arcade settings without the Test Menu**: free play, shared or per-player coin chutes, and game assignments.
-* **Cheats**: infinite ammo and lives, off-screen reload, an on-screen score and fast-forward.
-* **Separate volume controls** for music and sound effects.
+* **Arcade settings without the Test Menu**: free play, credits, shared or per-player coin chutes, difficulty, lives, blood colour and game assignments.
+* **Time Attack and HOTD2 Elevator modes**: the home versions' Time Attack, found unused in the arcade game's own files, with rankings of its own.
+* **AI Partner**: play with the computer on the other side, with its own lines and subtitles.
+* **Six languages** for the launcher, pause menu and subtitles: English, Deutsch, Français, Español, Italiano and 日本語.
+* **Cheats**: infinite ammo and lives, off-screen reload, instant reload, rapid fire, an on-screen score and fast-forward. Scores made with cheats go to rankings of their own.
+* **Audio**: separate volume controls for music and sound effects, your own music for any track, and game sounds from a DualSense or DualShock 4 speaker.
+* **Home version extras**: the on-screen gun with its reload pump, motion aiming with a gamepad's gyroscope, and a glowing crosshair.
 
 ## Your game files
 
@@ -42,7 +46,7 @@ the one the code was recompiled from.
 
 ## Playing
 
-1. Put the `.exe` (Windows) or AppImage (Linux) in a folder with your dump files.
+1. Put the `.exe` (Windows), or the files from the Linux `.tar.gz`, in a folder with your dump files (on Linux, start `HouseOfTheDead3-recomp.sh`).
 2. Start it. The launcher finds the files on **Game files** (or pick them with Browse) and offers
    **INSTALL**; then **PLAY**.
 
