@@ -1,0 +1,1310 @@
+# The AI partner's lines (runtime/src/hooks.cpp) in the game's other languages, for its subtitles: "= ID English"
+# (the voice line's number in VOICE_US.AFS), then the translations. tools/ai_lines_gen.py turns this into
+# runtime/src/gpu/ai_lines_i18n.inc. Only letters the game's own subtitle lettering has (see that script).
+# Who speaks: 88 Daniel; 178-327 G; 435-574 Lisa; 669-681 Dan Taylor; 749-766 Thomas Rogan.
+
+= 88 So they mean to attack me too?
+de: Die greifen also auch mich an?
+fr: Alors ils s'en prennent aussi à moi ?
+es: ¿Así que también vienen a por mí?
+it: Quindi vogliono attaccare anche me?
+ja: おれまで ねらうつもりか?
+
+= 178 Watch out!
+de: Vorsicht!
+fr: Attention !
+es: ¡Cuidado!
+it: Attenta!
+ja: あぶない!
+
+= 187 Hm... What do you think, Rogan?
+de: Hm... Was meinst du, Rogan?
+fr: Hm... Qu'en penses-tu, Rogan ?
+es: Hm... ¿Qué opinas, Rogan?
+it: Hm... Tu che ne pensi, Rogan?
+ja: うーむ... どう思う、ローガン?
+
+= 190 Lisa! Are you okay?
+de: Lisa! Alles in Ordnung?
+fr: Lisa ! Ça va ?
+es: ¡Lisa! ¿Estás bien?
+it: Lisa! Stai bene?
+ja: リサ! 大丈夫か?
+
+= 191 Lisa! Get a hold of yourself!
+de: Lisa! Reiß dich zusammen!
+fr: Lisa ! Ressaisis-toi !
+es: ¡Lisa! ¡Contrólate!
+it: Lisa! Controllati!
+ja: リサ! しっかりしろ!
+
+= 192 Ohh, that's going to leave a mark...
+de: Ohh, das gibt einen blauen Fleck...
+fr: Ohh, ça va laisser une marque...
+es: Ohh, eso va a dejar marca...
+it: Ohh, questo lascerà il segno...
+ja: うう、これは あとが のこるな...
+
+= 193 Got to be more careful.
+de: Ich muss vorsichtiger sein.
+fr: Je dois être plus prudent.
+es: Tengo que tener más cuidado.
+it: Devo stare più attento.
+ja: もっと 気をつけねば。
+
+= 194 Alright, let's keep this up.
+de: Gut, weiter so.
+fr: Bien, continuons comme ça.
+es: Bien, sigamos así.
+it: Bene, continuiamo così.
+ja: よし、この ちょうしで いこう。
+
+= 195 Should've stayed out of my own way.
+de: Ich hätte mir nicht selbst im Weg stehen sollen.
+fr: J'aurais dû éviter de me gêner moi-même.
+es: No debí estorbarme a mí mismo.
+it: Non avrei dovuto intralciarmi da solo.
+ja: 自分で 自分の じゃまを してしまったな。
+
+= 196 Reminds me of my younger days...\nGuess I'm not too old just yet.
+de: Das erinnert mich an früher...\nSo alt bin ich wohl doch noch nicht.
+fr: Ça me rappelle ma jeunesse...\nJe ne suis pas encore trop vieux.
+es: Me recuerda a mis años mozos...\nParece que aún no soy tan viejo.
+it: Mi ricorda quando ero giovane...\nForse non sono ancora così vecchio.
+ja: わかいころを 思い出すな...\nまだまだ 年では ないようだ。
+
+= 200 I know we can do this faster!
+de: Ich weiß, dass wir schneller sein können!
+fr: Je sais qu'on peut faire plus vite !
+es: ¡Sé que podemos ir más rápido!
+it: So che possiamo fare più in fretta!
+ja: もっと はやく できるはずだ!
+
+= 201 Looks like we managed to save a little bit of time...
+de: Sieht aus, als hätten wir etwas Zeit gespart...
+fr: On dirait qu'on a gagné un peu de temps...
+es: Parece que hemos ahorrado un poco de tiempo...
+it: Sembra che abbiamo risparmiato un po' di tempo...
+ja: 少しは じかんを かせげたようだ...
+
+= 202 Hm... Good enough for government work...
+de: Hm... Für den Staatsdienst reicht's...
+fr: Hm... Suffisant pour un fonctionnaire...
+es: Hm... Suficiente para un trabajo del gobierno...
+it: Hm... Per un lavoro statale può bastare...
+ja: うむ... まあ、こんなものだろう...
+
+= 203 Rogan probably could have done this\nabout 5 seconds faster...
+de: Rogan hätte das wohl\netwa 5 Sekunden schneller geschafft...
+fr: Rogan aurait sûrement fait ça\nenviron 5 secondes plus vite...
+es: Rogan seguramente lo habría hecho\nunos 5 segundos más rápido...
+it: Rogan probabilmente ce l'avrebbe fatta\ncirca 5 secondi prima...
+ja: ローガンなら\n5びょうは はやかっただろうな...
+
+= 205 They're tougher than I thought!\nI need to take this more seriously...
+de: Die sind zäher, als ich dachte!\nIch muss das ernster nehmen...
+fr: Ils sont plus coriaces que prévu !\nJe dois prendre ça plus au sérieux...
+es: ¡Son más duros de lo que pensaba!\nTengo que tomármelo más en serio...
+it: Sono più tosti di quanto pensassi!\nDevo prenderla più seriamente...
+ja: 思ったより 手ごわい!\nもっと しんけんに やらねば...
+
+= 206 Damn. They're tougher than I thought...
+de: Verdammt. Die sind zäher, als ich dachte...
+fr: Bon sang. Ils sont plus coriaces que prévu...
+es: Maldición. Son más duros de lo que pensaba...
+it: Dannazione. Sono più tosti di quanto pensassi...
+ja: くそっ。思ったより 手ごわい...
+
+= 207 We won't make it at this rate!
+de: So schaffen wir es nicht!
+fr: À ce rythme, on n'y arrivera pas !
+es: ¡A este ritmo no lo lograremos!
+it: Di questo passo non ce la faremo!
+ja: このままでは まにあわない!
+
+= 208 Rogan would laugh if he saw me like this...
+de: Rogan würde lachen, wenn er mich so sähe...
+fr: Rogan rirait s'il me voyait comme ça...
+es: Rogan se reiría si me viera así...
+it: Rogan riderebbe se mi vedesse così...
+ja: こんな すがた、ローガンに 見られたら 笑われるな...
+
+= 209 We're moving too slowly!\nI'm getting too old for this...
+de: Wir sind zu langsam!\nIch werde zu alt für so etwas...
+fr: On avance trop lentement !\nJe deviens trop vieux pour ça...
+es: ¡Vamos demasiado lento!\nYa estoy mayor para esto...
+it: Siamo troppo lenti!\nSto diventando troppo vecchio per questo...
+ja: おそすぎる!\nこんなことをするには 年を とりすぎたか...
+
+= 211 We should be able to do this faster!
+de: Das sollten wir schneller schaffen!
+fr: On devrait pouvoir aller plus vite !
+es: ¡Deberíamos poder hacerlo más rápido!
+it: Dovremmo riuscire a fare più in fretta!
+ja: もっと はやく できるはずだ!
+
+= 212 Hurry! There's no time!
+de: Schnell! Wir haben keine Zeit!
+fr: Vite ! Il n'y a pas de temps !
+es: ¡Rápido! ¡No hay tiempo!
+it: Presto! Non c'è tempo!
+ja: いそげ! じかんが ない!
+
+= 213 Damn! There's not enough time!
+de: Verdammt! Die Zeit reicht nicht!
+fr: Bon sang ! On manque de temps !
+es: ¡Maldición! ¡No hay tiempo suficiente!
+it: Dannazione! Non c'è abbastanza tempo!
+ja: くそっ! じかんが たりない!
+
+= 214 Oh no...
+de: Oh nein...
+fr: Oh non...
+es: Oh, no...
+it: Oh no...
+ja: しまった...
+
+= 219 Die!
+de: Stirb!
+fr: Crève !
+es: ¡Muere!
+it: Muori!
+ja: しね!
+
+= 247 Oh no you don't!
+de: Oh nein, das wirst du nicht!
+fr: Oh que non !
+es: ¡Ni lo sueñes!
+it: Oh no, non ci provare!
+ja: そうは させるか!
+
+= 252 That's enough!
+de: Das reicht!
+fr: Ça suffit !
+es: ¡Ya basta!
+it: Adesso basta!
+ja: もう たくさんだ!
+
+= 254 Hey, no pushing!
+de: Hey, nicht drängeln!
+fr: Hé, on ne pousse pas !
+es: ¡Eh, sin empujar!
+it: Ehi, niente spinte!
+ja: おい、おすな!
+
+= 259 Good job!
+de: Gute Arbeit!
+fr: Beau travail !
+es: ¡Buen trabajo!
+it: Ottimo lavoro!
+ja: よくやった!
+
+= 262 I'm glad Rogan wasn't here to see that...
+de: Gut, dass Rogan das nicht gesehen hat...
+fr: Heureusement que Rogan n'a pas vu ça...
+es: Menos mal que Rogan no ha visto eso...
+it: Meno male che Rogan non l'ha visto...
+ja: ローガンに 見られなくて よかった...
+
+= 263 Ugh... Damn!
+de: Ugh... Verdammt!
+fr: Argh... Bon sang !
+es: Agh... ¡Maldición!
+it: Ugh... Dannazione!
+ja: うっ... くそっ!
+
+= 265 Damn! We lost time there! Let's hurry!
+de: Verdammt! Das hat Zeit gekostet! Beeilen wir uns!
+fr: Bon sang ! On a perdu du temps ! Dépêchons-nous !
+es: ¡Maldición! ¡Hemos perdido tiempo! ¡Démonos prisa!
+it: Dannazione! Abbiamo perso tempo! Sbrighiamoci!
+ja: くそっ! じかんを ロスした! いそごう!
+
+= 266 That was embarrassing...
+de: Das war peinlich...
+fr: C'était gênant...
+es: Qué vergüenza...
+it: Che figuraccia...
+ja: はずかしいところを 見せたな...
+
+= 273 Shooting the body isn't doing it! Take out the ends of its arms and legs!
+de: Auf den Körper zu schießen bringt nichts! Ziel auf die Enden der Arme und Beine!
+fr: Tirer sur le corps ne sert à rien ! Vise le bout des bras et des jambes !
+es: ¡Disparar al cuerpo no sirve! ¡Apunta a los extremos de brazos y piernas!
+it: Sparare al corpo non serve! Colpisci le estremità di braccia e gambe!
+ja: どうたいを うっても だめだ! 手足の 先を ねらえ!
+
+= 274 Oh he's a tough one! We got to drop him in that hole!
+de: Oh, der ist zäh! Wir müssen ihn in das Loch werfen!
+fr: Oh, il est coriace ! Il faut le faire tomber dans ce trou !
+es: ¡Oh, es duro de pelar! ¡Hay que tirarlo a ese agujero!
+it: Oh, è un osso duro! Dobbiamo farlo cadere in quel buco!
+ja: 手ごわいやつだ! あの あなに おとすぞ!
+
+= 289 Figure out where we're going.
+de: Überleg du, wohin wir gehen.
+fr: À toi de choisir où on va.
+es: Decide tú adónde vamos.
+it: Decidi tu dove andiamo.
+ja: どこへ 行くか きめてくれ。
+
+= 290 Where are we going?
+de: Wohin gehen wir?
+fr: Où allons-nous ?
+es: ¿Adónde vamos?
+it: Dove andiamo?
+ja: どこへ 行く?
+
+= 291 I'll leave it up to you.
+de: Ich überlasse es dir.
+fr: Je te laisse décider.
+es: Lo dejo en tus manos.
+it: Lascio decidere a te.
+ja: きみに まかせる。
+
+= 293 Let's move!
+de: Los geht's!
+fr: Allons-y !
+es: ¡Vamos!
+it: Andiamo!
+ja: 行くぞ!
+
+= 301 Are you okay?
+de: Alles in Ordnung?
+fr: Ça va ?
+es: ¿Estás bien?
+it: Stai bene?
+ja: 大丈夫か?
+
+= 302 Unbelievable...
+de: Unglaublich...
+fr: Incroyable...
+es: Increíble...
+it: Incredibile...
+ja: しんじられん...
+
+= 304 No...
+de: Nein...
+fr: Non...
+es: No...
+it: No...
+ja: ばかな...
+
+= 306 Which way?
+de: Welcher Weg?
+fr: Par où ?
+es: ¿Por dónde?
+it: Da che parte?
+ja: どっちだ?
+
+= 307 We can't go down!
+de: Nach unten kommen wir nicht!
+fr: On ne peut pas descendre !
+es: ¡No podemos bajar!
+it: Non possiamo scendere!
+ja: 下へは 行けない!
+
+= 318 Stay focused. Let's keep moving!
+de: Konzentrier dich. Gehen wir weiter!
+fr: Reste concentrée. Continuons !
+es: Concéntrate. ¡Sigamos!
+it: Resta concentrata. Andiamo avanti!
+ja: 気を ぬくな。先へ すすもう!
+
+= 320 Damn!
+de: Verdammt!
+fr: Bon sang !
+es: ¡Maldición!
+it: Dannazione!
+ja: くそっ!
+
+= 267 Hmm... That's a big one.
+de: Hmm... Das ist ein großer.
+fr: Hmm... Il est énorme.
+es: Hmm... Es enorme.
+it: Mmh... È enorme.
+ja: ふむ... でかいな。
+
+= 269 Lisa! Go for the head!
+de: Lisa! Ziel auf den Kopf!
+fr: Lisa ! Vise la tête !
+es: ¡Lisa! ¡Apunta a la cabeza!
+it: Lisa! Mira alla testa!
+ja: リサ! あたまを ねらえ!
+
+= 277 The Face! Aim for the face on the surface!
+de: Das Gesicht! Ziel auf das Gesicht an der Oberfläche!
+fr: Le visage ! Vise le visage à la surface !
+es: ¡La cara! ¡Apunta a la cara de la superficie!
+it: La faccia! Mira alla faccia sulla superficie!
+ja: かおだ! ひょうめんの かおを ねらえ!
+
+= 278 Watch out for the tentacles!
+de: Vorsicht vor den Tentakeln!
+fr: Attention aux tentacules !
+es: ¡Cuidado con los tentáculos!
+it: Attento ai tentacoli!
+ja: しょくしゅに きをつけろ!
+
+= 287 Looks like this is the heart of this place...
+de: Sieht aus, als wäre das hier das Herz dieses Ortes...
+fr: On dirait que c'est le cœur de cet endroit...
+es: Parece que este es el corazón de este lugar...
+it: Sembra che questo sia il cuore di questo posto...
+ja: ここが この ばしょの しんぞうぶの ようだな...
+
+= 321 Aim for its weak point!
+de: Ziel auf seine Schwachstelle!
+fr: Vise son point faible !
+es: ¡Apunta a su punto débil!
+it: Mira al suo punto debole!
+ja: じゃくてんを ねらえ!
+
+= 322 So this is our only choice...
+de: Das ist also unsere einzige Wahl...
+fr: C'est donc notre seul choix...
+es: Así que esta es nuestra única opción...
+it: Quindi è la nostra unica scelta...
+ja: これしか ないか...
+
+= 327 Looks like we have no choice...
+de: Wir haben wohl keine Wahl...
+fr: On dirait qu'on n'a pas le choix...
+es: Parece que no tenemos elección...
+it: Sembra che non abbiamo scelta...
+ja: しかたない ようだな...
+
+= 435 G! Watch out!
+de: G! Vorsicht!
+fr: G ! Attention !
+es: ¡G! ¡Cuidado!
+it: G! Attento!
+ja: G! あぶない!
+
+= 436 Are you okay?
+de: Alles in Ordnung?
+fr: Ça va ?
+es: ¿Estás bien?
+it: Stai bene?
+ja: 大丈夫?
+
+= 437 This is tough!
+de: Das ist hart!
+fr: C'est dur !
+es: ¡Esto es duro!
+it: È dura!
+ja: きびしいわね!
+
+= 438 Can't give up!
+de: Ich darf nicht aufgeben!
+fr: Je ne dois pas abandonner !
+es: ¡No puedo rendirme!
+it: Non posso arrendermi!
+ja: あきらめない!
+
+= 439 Daniel! Are you okay?
+de: Daniel! Alles in Ordnung?
+fr: Daniel ! Ça va ?
+es: ¡Daniel! ¿Estás bien?
+it: Daniel! Stai bene?
+ja: ダニエル! 大丈夫?
+
+= 443 Yeah! I'm pretty good at this!
+de: Ja! Ich bin ziemlich gut darin!
+fr: Ouais ! Je suis plutôt douée !
+es: ¡Sí! ¡Se me da bastante bien!
+it: Sì! Sono proprio brava!
+ja: やった! わたし けっこう うまいかも!
+
+= 445 Maybe we should've asked one of them for directions?
+de: Vielleicht hätten wir einen von denen nach dem Weg fragen sollen?
+fr: On aurait peut-être dû demander notre chemin à l'un d'eux ?
+es: ¿Y si le hubiéramos preguntado el camino a uno de ellos?
+it: Forse avremmo dovuto chiedere la strada a uno di loro?
+ja: あいつらに 道を きけば よかったかしら?
+
+= 446 I guess finding Dad took the weight off my shoulders!
+de: Seit ich Dad gefunden habe, ist mir ein Stein vom Herzen gefallen!
+fr: Retrouver papa m'a enlevé un poids des épaules !
+es: ¡Encontrar a papá me ha quitado un peso de encima!
+it: Trovare papà mi ha tolto un peso dalle spalle!
+ja: パパが 見つかって 気が 楽に なったみたい!
+
+= 447 I'm on a roll!
+de: Ich bin in Topform!
+fr: Je suis en pleine forme !
+es: ¡Estoy en racha!
+it: Sono in gran forma!
+ja: ちょうしが いいわ!
+
+= 448 This is getting kind of fun!
+de: Das macht langsam richtig Spaß!
+fr: Ça devient presque amusant !
+es: ¡Esto empieza a ser divertido!
+it: Comincia a essere divertente!
+ja: なんだか 楽しく なってきた!
+
+= 449 We can still make it! Just barely!
+de: Wir schaffen es noch! Gerade so!
+fr: On peut encore y arriver ! De justesse !
+es: ¡Aún podemos lograrlo! ¡Por los pelos!
+it: Possiamo ancora farcela! Per un pelo!
+ja: まだ まにあう! ぎりぎりだけど!
+
+= 450 We've still got some time, but we better hurry!
+de: Wir haben noch etwas Zeit, aber wir sollten uns beeilen!
+fr: Il nous reste un peu de temps, mais dépêchons-nous !
+es: Aún tenemos algo de tiempo, ¡pero hay que darse prisa!
+it: Abbiamo ancora un po' di tempo, ma meglio sbrigarsi!
+ja: まだ じかんは あるけど、いそいだ ほうが いいわ!
+
+= 453 I can do this faster! I know I can...
+de: Ich kann das schneller! Ich weiß es...
+fr: Je peux faire plus vite ! J'en suis sûre...
+es: ¡Puedo hacerlo más rápido! Sé que puedo...
+it: Posso fare più in fretta! Lo so...
+ja: もっと はやく できる! ぜったい...
+
+= 454 G's so good, I know I can do better!
+de: G ist so gut, ich weiß, ich kann es besser!
+fr: G est si fort, je sais que je peux mieux faire !
+es: ¡G es muy bueno, sé que puedo hacerlo mejor!
+it: G è così bravo, so che posso fare di meglio!
+ja: G は すごい。わたしだって もっと やれる!
+
+= 457 Okay, this isn't a bad pace!
+de: Okay, das ist kein schlechtes Tempo!
+fr: Bon, ce n'est pas un mauvais rythme !
+es: ¡Vale, no es mal ritmo!
+it: Ok, non è un brutto ritmo!
+ja: うん、わるくない ペースね!
+
+= 458 Okay, this isn't a bad pace.
+de: Okay, das ist kein schlechtes Tempo.
+fr: Bon, ce n'est pas un mauvais rythme.
+es: Vale, no es mal ritmo.
+it: Ok, non è un brutto ritmo.
+ja: うん、わるくない ペースね。
+
+= 459 Okay, this isn't a bad pace!
+de: Okay, das ist kein schlechtes Tempo!
+fr: Bon, ce n'est pas un mauvais rythme !
+es: ¡Vale, no es mal ritmo!
+it: Ok, non è un brutto ritmo!
+ja: うん、わるくない ペースね!
+
+= 461 I can't afford to slow down! I need to find Dad!
+de: Ich darf nicht langsamer werden! Ich muss Dad finden!
+fr: Je ne peux pas ralentir ! Je dois retrouver papa !
+es: ¡No puedo ir más despacio! ¡Tengo que encontrar a papá!
+it: Non posso rallentare! Devo trovare papà!
+ja: おくれる わけには いかない! パパを さがさなきゃ!
+
+= 462 Hmph, maybe I should've practiced some more...
+de: Hmpf, vielleicht hätte ich mehr üben sollen...
+fr: Pff, j'aurais peut-être dû m'entraîner davantage...
+es: Hmpf, quizá debería haber practicado más...
+it: Uff, forse avrei dovuto allenarmi di più...
+ja: もっと れんしゅう しておけば よかったかな...
+
+= 463 What will I tell Mom if I can't find Dad on time?
+de: Was sage ich Mom, wenn ich Dad nicht rechtzeitig finde?
+fr: Que dirai-je à maman si je ne retrouve pas papa à temps ?
+es: ¿Qué le diré a mamá si no encuentro a papá a tiempo?
+it: Cosa dirò alla mamma se non trovo papà in tempo?
+ja: パパを 見つけられなかったら、ママに なんて 言えば...
+
+= 464 That took too long,\nbut we can still make up for it!
+de: Das hat zu lange gedauert,\naber wir können es noch aufholen!
+fr: Ça a pris trop de temps,\nmais on peut encore rattraper ça !
+es: Eso ha tardado demasiado,\n¡pero aún podemos recuperarlo!
+it: Ci abbiamo messo troppo,\nma possiamo ancora recuperare!
+ja: じかんが かかりすぎたけど、\nまだ とりもどせるわ!
+
+= 466 We're taking too much time.
+de: Wir brauchen zu lange.
+fr: On met trop de temps.
+es: Estamos tardando demasiado.
+it: Ci stiamo mettendo troppo.
+ja: じかんを かけすぎてるわ。
+
+= 467 We need to pick up the pace\nif we're going to survive this!
+de: Wir müssen schneller werden,\nwenn wir das überleben wollen!
+fr: Il faut accélérer\nsi on veut survivre !
+es: ¡Hay que acelerar el paso\nsi queremos sobrevivir!
+it: Dobbiamo accelerare\nse vogliamo sopravvivere!
+ja: 生きのびたいなら\nペースを あげなきゃ!
+
+= 468 We can't get slowed down here!
+de: Hier dürfen wir nicht aufgehalten werden!
+fr: On ne doit pas ralentir ici !
+es: ¡No podemos frenar aquí!
+it: Non possiamo rallentare qui!
+ja: ここで もたもた していられない!
+
+= 469 I can't let it end here!
+de: Hier darf es nicht enden!
+fr: Ça ne peut pas finir ici !
+es: ¡No puede acabar aquí!
+it: Non può finire qui!
+ja: ここで おわる わけには いかない!
+
+= 470 I guess I wasn't ready for this...
+de: Wohl war ich dafür nicht bereit...
+fr: Je n'étais pas prête pour ça...
+es: Supongo que no estaba preparada...
+it: Forse non ero pronta per questo...
+ja: わたしには まだ はやかったのかな...
+
+= 471 But I made it this far...
+de: Dabei bin ich so weit gekommen...
+fr: Pourtant, je suis allée si loin...
+es: Pero si he llegado hasta aquí...
+it: Eppure sono arrivata fin qui...
+ja: ここまで 来たのに...
+
+= 472 Oh no...
+de: Oh nein...
+fr: Oh non...
+es: Oh, no...
+it: Oh no...
+ja: そんな...
+
+= 473 You must be kidding me!
+de: Das ist doch ein Witz!
+fr: Tu plaisantes !
+es: ¡No puede ser!
+it: Mi prendi in giro!
+ja: うそでしょ!
+
+= 474 No way...
+de: Unmöglich...
+fr: C'est pas vrai...
+es: No puede ser...
+it: Non è possibile...
+ja: うそ...
+
+= 507 No! Get off me!
+de: Nein! Lass mich los!
+fr: Non ! Lâche-moi !
+es: ¡No! ¡Suéltame!
+it: No! Lasciami!
+ja: いや! はなして!
+
+= 511 No, my gun!
+de: Nein, meine Waffe!
+fr: Non, mon arme !
+es: ¡No, mi pistola!
+it: No, la mia pistola!
+ja: ああ、じゅうが!
+
+= 512 Hey! Watch it!
+de: Hey! Pass auf!
+fr: Hé ! Fais gaffe !
+es: ¡Eh! ¡Cuidado!
+it: Ehi! Attento!
+ja: ちょっと! 気を つけて!
+
+= 516 Thanks! I can see how you and Dad made a good team!
+de: Danke! Ich verstehe, warum du und Dad ein gutes Team wart!
+fr: Merci ! Je comprends pourquoi papa et toi faisiez équipe !
+es: ¡Gracias! ¡Ya veo por qué papá y tú hacíais buen equipo!
+it: Grazie! Capisco perché tu e papà eravate una bella squadra!
+ja: ありがとう! パパと いい コンビだったのも なっとくね!
+
+= 517 Hey! That was sexual harassment!
+de: Hey! Das war sexuelle Belästigung!
+fr: Hé ! C'est du harcèlement !
+es: ¡Eh! ¡Eso ha sido acoso!
+it: Ehi! Questa è molestia!
+ja: ちょっと! セクハラよ!
+
+= 518 I can't die yet!
+de: Ich darf noch nicht sterben!
+fr: Je ne peux pas encore mourir !
+es: ¡Aún no puedo morir!
+it: Non posso ancora morire!
+ja: まだ しねない!
+
+= 519 Now THAT was scary!
+de: DAS war jetzt gruselig!
+fr: Ça, c'était flippant !
+es: ¡Eso sí que ha dado miedo!
+it: Questo sì che faceva paura!
+ja: 今のは こわかった!
+
+= 521 I won't make the same mistake next time!
+de: Den Fehler mache ich nicht noch einmal!
+fr: Je ne referai pas la même erreur !
+es: ¡No volveré a cometer el mismo error!
+it: La prossima volta non farò lo stesso errore!
+ja: つぎは 同じ ミスは しない!
+
+= 522 I let my guard down...
+de: Ich war unachtsam...
+fr: J'ai baissé ma garde...
+es: Bajé la guardia...
+it: Ho abbassato la guardia...
+ja: ゆだん しちゃった...
+
+= 524 I have to pull it together!
+de: Ich muss mich zusammenreißen!
+fr: Je dois me ressaisir !
+es: ¡Tengo que recomponerme!
+it: Devo riprendermi!
+ja: しっかり しなきゃ!
+
+= 529 That button...
+de: Dieser Knopf...
+fr: Ce bouton...
+es: Ese botón...
+it: Quel pulsante...
+ja: あの ボタン...
+
+= 531 We need to pull him away from the netting!
+de: Wir müssen ihn vom Netz wegziehen!
+fr: Il faut l'éloigner du filet !
+es: ¡Hay que apartarlo de la red!
+it: Dobbiamo allontanarlo dalla rete!
+ja: あみから ひきはなさなきゃ!
+
+= 532 Ngh, I can't take this smell anymore!
+de: Ngh, ich halte diesen Gestank nicht mehr aus!
+fr: Beurk, je ne supporte plus cette odeur !
+es: ¡Agh, no aguanto más este olor!
+it: Bleah, non sopporto più questa puzza!
+ja: うっ、もう この においは たえられない!
+
+= 541 We don't have time to be playing tag!
+de: Wir haben keine Zeit für Fangen spielen!
+fr: On n'a pas le temps de jouer à chat !
+es: ¡No tenemos tiempo para jugar al pilla pilla!
+it: Non abbiamo tempo per giocare ad acchiapparella!
+ja: おにごっこ してる ひまは ないわ!
+
+= 542 Dad! Where are you!?
+de: Dad! Wo bist du!?
+fr: Papa ! Où es-tu ?!
+es: ¡Papá! ¡¿Dónde estás?!
+it: Papà! Dove sei!?
+ja: パパ! どこなの!?
+
+= 546 Okay, we'll go here.
+de: Okay, wir gehen hier lang.
+fr: Bon, on passe par là.
+es: Vale, iremos por aquí.
+it: Ok, andiamo di qua.
+ja: よし、ここに しましょう。
+
+= 547 Okay... here!
+de: Okay... hier!
+fr: Bon... par ici !
+es: Vale... ¡aquí!
+it: Ok... di qua!
+ja: えっと... ここ!
+
+= 548 Okay, let's try this...
+de: Okay, versuchen wir das...
+fr: Bon, essayons ça...
+es: Vale, probemos esto...
+it: Ok, proviamo questa...
+ja: じゃあ、これに してみよう...
+
+= 549 Watch out!
+de: Vorsicht!
+fr: Attention !
+es: ¡Cuidado!
+it: Attento!
+ja: あぶない!
+
+= 551 Okay!
+de: Okay!
+fr: D'accord !
+es: ¡Vale!
+it: Ok!
+ja: オッケー!
+
+= 554 G, over there!
+de: G, da drüben!
+fr: G, là-bas !
+es: ¡G, por allí!
+it: G, laggiù!
+ja: G、あそこ!
+
+= 560 This is the only floor that we can get to.
+de: Nur in dieses Stockwerk kommen wir.
+fr: C'est le seul étage où on peut aller.
+es: Esta es la única planta a la que podemos ir.
+it: È l'unico piano a cui possiamo arrivare.
+ja: 行けるのは この かいだけね。
+
+= 561 This place gives me the creeps!
+de: Hier ist es mir unheimlich!
+fr: Cet endroit me donne la chair de poule !
+es: ¡Este sitio me pone los pelos de punta!
+it: Questo posto mi mette i brividi!
+ja: ここ、なんだか 気味が わるい!
+
+= 570 Now THAT was the low point of my life.
+de: DAS war der Tiefpunkt meines Lebens.
+fr: Ça, c'était le pire moment de ma vie.
+es: Eso sí que ha sido lo peor de mi vida.
+it: Quello sì che è stato il momento peggiore della mia vita.
+ja: 今のは 人生 さいあくの しゅんかんだわ。
+
+= 574 This place is depressing...
+de: Dieser Ort ist deprimierend...
+fr: Cet endroit est déprimant...
+es: Este sitio es deprimente...
+it: Questo posto è deprimente...
+ja: ここ、気が めいるわ...
+
+= 669 Watch out!
+de: Vorsicht!
+fr: Attention !
+es: ¡Cuidado!
+it: Attento!
+ja: あぶない!
+
+= 676 This is just embarrassing...
+de: Das ist einfach nur peinlich...
+fr: C'est vraiment gênant...
+es: Esto es vergonzoso...
+it: Che imbarazzo...
+ja: なさけない...
+
+= 677 Damn... If only the rest of the squad were here.
+de: Verdammt... Wäre nur der Rest der Truppe hier.
+fr: Bon sang... Si seulement le reste de l'équipe était là.
+es: Maldición... Ojalá estuviera aquí el resto del equipo.
+it: Dannazione... Se solo il resto della squadra fosse qui.
+ja: くそっ... ほかの なかまが いてくれたら。
+
+= 679 We're running out of time, let's hurry!
+de: Uns läuft die Zeit davon, beeilen wir uns!
+fr: Le temps presse, dépêchons-nous !
+es: ¡Se nos acaba el tiempo, démonos prisa!
+it: Il tempo stringe, sbrighiamoci!
+ja: じかんが ない、いそごう!
+
+= 681 What are they trying to stop us from getting to?
+de: Wovon wollen die uns fernhalten?
+fr: Qu'est-ce qu'ils nous empêchent d'atteindre ?
+es: ¿Adónde intentan impedir que lleguemos?
+it: Cosa stanno cercando di impedirci di raggiungere?
+ja: やつら、なにを まもっているんだ?
+
+= 749 Watch it!
+de: Pass auf!
+fr: Fais gaffe !
+es: ¡Cuidado!
+it: Attento!
+ja: 気を つけろ!
+
+= 754 These guys never change.
+de: Die ändern sich nie.
+fr: Ces types ne changent jamais.
+es: Estos tipos nunca cambian.
+it: Questi tizi non cambiano mai.
+ja: こいつらは あいかわらずだな。
+
+= 757 This used to be so easy... I must be getting old.
+de: Früher war das so einfach... Ich werde wohl alt.
+fr: Avant, c'était si facile... Je dois vieillir.
+es: Antes era muy fácil... Me estaré haciendo viejo.
+it: Una volta era così facile... Sto invecchiando.
+ja: むかしは かんたんだったのに... 年かな。
+
+= 759 We can't let everyone's death be in vain.
+de: Der Tod all dieser Menschen darf nicht umsonst sein.
+fr: On ne peut pas laisser tous ces morts être vains.
+es: No podemos dejar que todas esas muertes sean en vano.
+it: Non possiamo lasciare che tutte quelle morti siano vane.
+ja: みんなの しを むだには できない。
+
+= 766 Don't let your guard down.
+de: Sei nicht unachtsam.
+fr: Ne baisse pas ta garde.
+es: No bajes la guardia.
+it: Non abbassare la guardia.
+ja: ゆだん するな。
+
+# The "Yes!" on a LIFE BONUS (hooks.cpp): Daniel 113-115, G 233-238, Lisa 488-490, Rogan 782-786.
+
+= 113 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 114 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 115 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 233 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 234 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 235 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 236 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 237 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 238 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 488 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 489 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 490 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 782 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 783 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 784 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 785 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 786 Yes!
+de: Ja!
+fr: Oui !
+es: ¡Sí!
+it: Sì!
+ja: よし!
+
+= 395 Remember, even the prettiest of roses has its thorns.
+de: Vergiss nicht, auch die schönste Rose hat Dornen.
+fr: N'oublie pas, même la plus belle des roses a des épines.
+es: Recuerda, hasta la rosa más bonita tiene espinas.
+it: Ricorda, anche la rosa più bella ha le sue spine.
+ja: どんなに きれいな バラにも トゲが あるのよ。
+
+= 480 Just, stay, away, from me!
+de: Bleib, mir, bloß, vom Leib!
+fr: Reste, loin, de, moi !
+es: ¡Aléjate, de, mí!
+it: Stai, lontano, da, me!
+ja: こっちに、こないで!
+
+= 552 G, above you!
+de: G, über dir!
+fr: G, au-dessus de toi !
+es: ¡G, encima de ti!
+it: G, sopra di te!
+ja: G、うえよ!
+
+# The "Yeah!" on a TWIN SHOT (hooks.cpp): Daniel 110-112, G 229-232, Lisa 485-487, Rogan 777-781.
+
+= 110 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 111 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 112 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 229 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 230 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 231 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 232 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 485 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 486 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 487 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 777 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 778 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 779 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 780 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 781 Yeah!
+de: Jawohl!
+fr: Ouais !
+es: ¡Sí!
+it: Sì!
+ja: よっしゃ!
+
+= 122 They were built with 3 orders imprinted in their brains.
+de: Ihnen wurden 3 Befehle ins Gehirn eingeprägt.
+fr: Ils ont été conçus avec 3 ordres gravés dans leur cerveau.
+es: Fueron creados con 3 órdenes grabadas en el cerebro.
+it: Sono stati creati con 3 ordini impressi nel cervello.
+ja: かれらの のうには 3つの めいれいが きざまれている。
+
+= 123 The first is self-defence...
+de: Der erste ist Selbstverteidigung...
+fr: Le premier, c'est l'autodéfense...
+es: El primero es la defensa propia...
+it: Il primo è l'autodifesa...
+ja: ひとつめは じこぼうえい...
+
+= 124 ...the second was don't let anyone come near this building...
+de: ...der zweite, niemanden in die Nähe dieses Gebäudes zu lassen...
+fr: ...le deuxième, ne laisser personne approcher de ce bâtiment...
+es: ...el segundo, no dejar que nadie se acerque a este edificio...
+it: ...il secondo, non lasciare avvicinare nessuno a questo edificio...
+ja: ...ふたつめは だれも この たてものに ちかづけるな...
+
+= 125 ...and finally, don't attack me.
+de: ...und schließlich, greift mich nicht an.
+fr: ...et enfin, ne pas m'attaquer.
+es: ...y por último, no atacarme.
+it: ...e infine, non attaccare me.
+ja: ...そして さいごに、ぼくを おそうな。
+
+= 126 I guess I'm not very high on their priorities though...
+de: Aber ich stehe wohl nicht sehr weit oben auf ihrer Liste...
+fr: Mais je ne dois pas être très haut dans leurs priorités...
+es: Aunque supongo que no estoy muy arriba en sus prioridades...
+it: Ma credo di non essere molto in alto tra le loro priorità...
+ja: でも、ぼくは あまり ゆうせん されてない みたいだ...
+
+= 90 Don't you recognise me!?
+de: Erkennst du mich denn nicht!?
+fr: Tu ne me reconnais pas !?
+es: ¿¡No me reconoces!?
+it: Non mi riconosci!?
+ja: ぼくが わからないのか!?
+
+= 76 We've got to keep going!
+de: Wir müssen weiter!
+fr: Il faut continuer !
+es: ¡Tenemos que seguir!
+it: Dobbiamo andare avanti!
+ja: すすみつづけるんだ!
+
+= 80 This isn't fast enough! We need more time!
+de: Das ist nicht schnell genug! Wir brauchen mehr Zeit!
+fr: Ce n'est pas assez rapide ! Il nous faut plus de temps !
+es: ¡No es lo bastante rápido! ¡Necesitamos más tiempo!
+it: Non è abbastanza veloce! Ci serve più tempo!
+ja: これじゃ まにあわない! じかんが たりない!
+
+= 84 We need more time!
+de: Wir brauchen mehr Zeit!
+fr: Il nous faut plus de temps !
+es: ¡Necesitamos más tiempo!
+it: Ci serve più tempo!
+ja: じかんが たりない!
+
+= 85 This is taking more time than I planned...
+de: Das dauert länger als geplant...
+fr: Ça prend plus de temps que prévu...
+es: Esto está llevando más tiempo del previsto...
+it: Ci sta volendo più tempo del previsto...
+ja: よていより じかんが かかってる...
+
+= 87 So, I guess you win, father...
+de: Du hast also gewonnen, Vater...
+fr: Alors, tu as gagné, père...
+es: Así que has ganado, padre...
+it: Quindi hai vinto tu, padre...
+ja: けっきょく あなたの かちか、とうさん...
+
+= 81 I wish father hadn't made them quite so strong.
+de: Hätte Vater sie doch nicht ganz so stark gemacht.
+fr: Si seulement père ne les avait pas rendus si forts.
+es: Ojalá padre no los hubiera hecho tan fuertes.
+it: Vorrei che mio padre non li avesse resi così forti.
+ja: とうさんが ここまで つよく しなければ よかったのに。
+
+= 83 This isn't good enough! We can't defeat him like this!
+de: Das reicht nicht! So können wir ihn nicht besiegen!
+fr: Ce n'est pas suffisant ! On ne le vaincra pas comme ça !
+es: ¡No es suficiente! ¡Así no podremos derrotarlo!
+it: Non basta! Così non lo sconfiggeremo!
+ja: これじゃ だめだ! このままじゃ やつを たおせない!
+
+= 86 I need to stop the wheel of fate!
+de: Ich muss das Rad des Schicksals aufhalten!
+fr: Je dois arrêter la roue du destin !
+es: ¡Tengo que detener la rueda del destino!
+it: Devo fermare la ruota del destino!
+ja: うんめいの わを とめなければ!
+
+= 89 I didn't realise there were so many of them now...
+de: Mir war nicht klar, dass es inzwischen so viele sind...
+fr: Je ne pensais pas qu'ils étaient si nombreux maintenant...
+es: No sabía que ahora hubiera tantos...
+it: Non pensavo che ormai fossero così tanti...
+ja: いまは こんなに たくさん いるとは...
+
+= 314 Stay on him!
+de: Bleib an ihm dran!
+fr: Ne le lâche pas !
+es: ¡No lo pierdas de vista!
+it: Stagli addosso!
+ja: にがすな!
+
+= 218 Oh no, it's you guys again...
+de: Oh nein, nicht ihr schon wieder...
+fr: Oh non, encore vous...
+es: Oh no, otra vez vosotros...
+it: Oh no, ancora voi...
+ja: うわ、またおまえらか...
+
+= 281 He's got an overdeveloped sense of responsibility.
+de: Er hat ein übertriebenes Verantwortungsgefühl.
+fr: Il a un sens des responsabilités trop développé.
+es: Tiene un sentido de la responsabilidad exagerado.
+it: Ha un senso del dovere fin troppo sviluppato.
+ja: あいつは せきにんかんが つよすぎるんだ。
+
+= 553 G, behind you!
+de: G, hinter dir!
+fr: G, derrière toi !
+es: ¡G, detrás de ti!
+it: G, dietro di te!
+ja: G、うしろ!
+
+= 556 Let's keep after him!
+de: Bleiben wir an ihm dran!
+fr: On ne le lâche pas !
+es: ¡Sigamos tras él!
+it: Continuiamo a inseguirlo!
+ja: おいつづけよう!
+
+= 444 Don't underestimate me just because I'm a girl!
+de: Unterschätz mich nicht, nur weil ich ein Mädchen bin!
+fr: Ne me sous-estime pas parce que je suis une fille !
+es: ¡No me subestimes solo porque soy una chica!
+it: Non sottovalutarmi solo perché sono una ragazza!
+ja: おんなだからって あまくみないで!
+= 386 Dinner time is over!
+de: Die Essenszeit ist vorbei!
+fr: Le dîner est terminé !
+es: ¡Se acabó la hora de la cena!
+it: L'ora di cena è finita!
+ja: ごはんのじかんは おしまいよ!
+
+= 272 You know, eating people isn't a very good habit.
+de: Weißt du, Menschen zu essen ist keine gute Angewohnheit.
+fr: Tu sais, manger les gens n'est pas une très bonne habitude.
+es: Sabes, comerse a la gente no es una costumbre muy buena.
+it: Sai, mangiare le persone non è una buona abitudine.
+ja: ひとをたべるのは、あまりいいしゅうかんじゃないぞ。
+
+= 222 Go back to hell!
+de: Fahr zur Hölle!
+fr: Retourne en enfer !
+es: ¡Vuelve al infierno!
+it: Torna all'inferno!
+ja: じごくへかえれ!
+
+= 197 Try to stay dead this time.
+de: Bleib diesmal tot.
+fr: Essaie de rester mort cette fois.
+es: Intenta seguir muerto esta vez.
+it: Cerca di restare morto stavolta.
+ja: こんどこそ、しんでろ。
+
+= 116 Goodnight!
+de: Gute Nacht!
+fr: Bonne nuit !
+es: ¡Buenas noches!
+it: Buonanotte!
+ja: おやすみ!
+
+= 491 Goodnight!
+de: Gute Nacht!
+fr: Bonne nuit !
+es: ¡Buenas noches!
+it: Buonanotte!
+ja: おやすみ!
+
+= 787 Goodnight!
+de: Gute Nacht!
+fr: Bonne nuit !
+es: ¡Buenas noches!
+it: Buonanotte!
+ja: おやすみ!
+
+= 788 Goodnight!
+de: Gute Nacht!
+fr: Bonne nuit !
+es: ¡Buenas noches!
+it: Buonanotte!
+ja: おやすみ!
+
+= 673 That was for my buddies...
+de: Das war für meine Kumpels...
+fr: Ça, c'était pour mes potes...
+es: Eso fue por mis compañeros...
+it: Questo era per i miei amici...
+ja: なかまのかたきだ...
+
+= 543 What the hell are these things?
+de: Was zum Teufel sind diese Dinger?
+fr: C'est quoi ces trucs, bon sang ?
+es: ¿Qué demonios son estas cosas?
+it: Che diavolo sono queste cose?
+ja: いったいなんなの、これ?
+
+= 478 How many of you are there?
+de: Wie viele von euch gibt es denn?
+fr: Combien êtes-vous donc ?
+es: ¿Cuántos de vosotros hay?
+it: Quanti siete?
+ja: いったいなんびきいるの?
+
+= 536 The further we go, the thicker the foliage gets...
+de: Je weiter wir gehen, desto dichter wird das Laub...
+fr: Plus on avance, plus la végétation est dense...
+es: Cuanto más avanzamos, más espesa es la vegetación...
+it: Più andiamo avanti, più la vegetazione si infittisce...
+ja: すすむほど、しげみがふかくなっていく...
+

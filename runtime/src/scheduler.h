@@ -43,6 +43,10 @@ void yield_to_equals();
 // A thread of priority `prio` was just made ready: if it outranks the caller, let it
 // run first (as the single-core kernel's immediate preemption would).
 void preempt_for(int prio);
+// A parked thread was resumed by the lock's owner: before the lock next changes hands it is given a moment to
+// queue for it, so that a thread below it cannot slip in first. forget_resumed: it was suspended again.
+void note_resumed(const std::atomic<int>* source);
+void forget_resumed(const std::atomic<int>* source);
 // A guest thread's priority changed: re-rank waiters (and preempt if needed).
 void priority_changed();
 // Handoffs since the last call: how long from being granted the lock to running (for the log).

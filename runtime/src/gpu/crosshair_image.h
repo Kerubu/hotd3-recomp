@@ -28,6 +28,8 @@ const std::vector<uint8_t>* source_rgba(int player, int& w, int& h, uint64_t& ve
 // Reload mark (setting crosshair_reload): while a player's shotgun is empty their gun mark is drawn
 // with an X across the ring in place of the centre dot, as the home versions show it. Set each vblank.
 void set_reload(int player, bool empty);
+// Player p's crosshair's colour (the DualSense light bar, input.cpp): its image's, the built-in one's without.
+void colour(int player, uint8_t rgb[3]);
 // Whether player p's reload mark (the X) is up now.
 bool reload_shown(int player);
 // Whether player p's image is drawn with nearest filtering (the reload mark's picture).

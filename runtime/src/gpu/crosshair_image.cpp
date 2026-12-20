@@ -431,4 +431,60 @@ const std::vector<uint8_t>* source_rgba(int player, int& w, int& h, uint64_t& ve
     return &s.rgba;
 }
 
+// Player p's crosshair's colour: the middle of their reload mark, the X (Harry: "can you use the middle of the X reload
+// crosshair for the contoller colours?") -- the nearest solid pixel to the centre; without one, the average of the
+// image's coloured pixels (the grey and white ones say nothing) at full strength; the built-in crosshair's (P1 red,
+// P2 blue) with no image.
+void colour(int player, uint8_t rgb[3]) {
+    const uint8_t builtin[2][3] = {{255, 40, 40}, {40, 140, 255}};
+    const int p = player & 1;
+    std::memcpy(rgb, builtin[p], 3);
+    std::lock_guard lk(g_load_m);
+    Source& s = g_src[p];
+    if (!s.tried) { load(p, s); g_src_version[p] = ++g_version; }
+    if (s.rgba.empty()) return;
+    Source* from = &s;
+    if (s.from_h) {
+        Source& x = g_xsrc[p];
+        if (!x.tried) { make_x(s, x); x.tried = true; }
+        if (!x.rgba.empty()) from = &x;
+    }
+    static const std::vector<uint8_t>* last[2] = {};
+    static size_t last_size[2] = {};
+    static uint8_t cached[2][3];
+    if (last[p] != &from->rgba || last_size[p] != from->rgba.size()) {
+        bool found = false;
+        const int w = from->w, h = from->h;
+        if (from != &s && w > 0 && h > 0 && from->rgba.size() >= size_t(w) * size_t(h) * 4) {
+            // (Outward from the centre, ring by ring: the first solid pixel.)
+            for (int r = 0; r <= std::max(w, h) / 4 && !found; ++r)
+                for (int dy = -r; dy <= r && !found; ++dy)
+                    for (int dx = -r; dx <= r && !found; ++dx) {
+                        if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+                        const int x = w / 2 + dx, y = h / 2 + dy;
+                        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                        const uint8_t* q = &from->rgba[(size_t(y) * size_t(w) + size_t(x)) * 4];
+                        if (q[3] < 200) continue;
+                        std::memcpy(cached[p], q, 3);
+                        found = true;
+                    }
+        }
+        if (!found) {
+            double sum[3] = {};
+            for (size_t i = 0; i + 3 < s.rgba.size(); i += 4) {
+                const uint8_t* q = &s.rgba[i];
+                const int hi = std::max({q[0], q[1], q[2]}), lo = std::min({q[0], q[1], q[2]});
+                const double wgt = double(hi - lo) * q[3];
+                for (int c = 0; c < 3; ++c) sum[c] += q[c] * wgt;
+            }
+            const double top = std::max({sum[0], sum[1], sum[2]});
+            for (int c = 0; c < 3; ++c) cached[p][c] = top > 0 ? uint8_t(std::lround(255.0 * sum[c] / top)) : builtin[p][c];
+        }
+        last[p] = &from->rgba, last_size[p] = from->rgba.size();
+        std::fprintf(stderr, "[crosshair] P%d's controller light: %d %d %d (%s)\n", p + 1, cached[p][0], cached[p][1], cached[p][2],
+                     found ? "the middle of its reload mark" : "its mark's colour");
+    }
+    std::memcpy(rgb, cached[p], 3);
+}
+
 }  // namespace hotd3::gpu::crosshair

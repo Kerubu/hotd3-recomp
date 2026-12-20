@@ -4805,6 +4805,8 @@ alignas(4) const unsigned char kTitle[38308] = {
 };
 }  // namespace
 
+const unsigned char* semibold_ttf() { return kSemiBold; }
+
 namespace theme {
 // Palette: near-black with a warm tint, bone-coloured text, blood red for what matters.
 const ImVec4 kBlood(0.36f, 0.60f, 0.27f, 1.0f);  // the game's green (its HUD badges and menus)
@@ -4847,6 +4849,10 @@ void apply_style(float scale) {
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.14f, 0.20f, 0.13f, 1.0f);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.17f, 0.25f, 0.15f, 1.0f);
     c[ImGuiCol_Header] = ImVec4(0.22f, 0.40f, 0.17f, 0.75f);
+    // Popups' title bars: the launcher's green, not ImGui's blue (Harry).
+    c[ImGuiCol_TitleBg] = ImVec4(0.13f, 0.24f, 0.10f, 1.0f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.22f, 0.40f, 0.17f, 1.0f);
+    c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.13f, 0.24f, 0.10f, 0.75f);
     c[ImGuiCol_HeaderHovered] = ImVec4(0.30f, 0.52f, 0.23f, 0.85f);
     c[ImGuiCol_HeaderActive] = kBlood;
     c[ImGuiCol_Button] = ImVec4(0.12f, 0.16f, 0.11f, 1.0f);
@@ -4855,7 +4861,7 @@ void apply_style(float scale) {
     c[ImGuiCol_CheckMark] = kBloodHover;
     c[ImGuiCol_SliderGrab] = kBlood;
     c[ImGuiCol_SliderGrabActive] = kBloodHover;
-    c[ImGuiCol_Separator] = kLine;
+    c[ImGuiCol_Separator] = ImVec4(0.27f, 0.42f, 0.22f, 1.0f);  // section lines: a clearer green than kLine
     c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_ScrollbarGrab] = ImVec4(0.19f, 0.25f, 0.18f, 1.0f);
     c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.26f, 0.34f, 0.24f, 1.0f);
@@ -4863,14 +4869,27 @@ void apply_style(float scale) {
     s.ScaleAllSizes(scale);
 }
 
+// The Japanese menu text's characters (Menu language: 日本語).
+#include "ui/font_jp.inc"
+
 Fonts load_fonts(float px) {
     ImGuiIO& io = ImGui::GetIO();
     ImFontConfig cfg;
     cfg.FontDataOwnedByAtlas = false;  // static data
+    // (Each with the Japanese characters merged in, for what Inter doesn't have.)
+    ImFontConfig jp = cfg;
+    jp.MergeMode = true;
+    // (A little larger: Noto Sans JP's line is taller than Inter's, so at the same size its characters looked small.)
+    const auto add_jp = [&](float size) {
+        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kJapanese), int(sizeof kJapanese), size * 1.15f, &jp);
+    };
     Fonts f;
     f.body = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kRegular), int(sizeof kRegular), px, &cfg);
+    add_jp(px);
     f.bold = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kSemiBold), int(sizeof kSemiBold), px, &cfg);
+    add_jp(px);
     f.title = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(kTitle), int(sizeof kTitle), px * 1.9f, &cfg);
+    add_jp(px * 1.9f);
     return f;
 }
 

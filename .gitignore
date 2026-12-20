@@ -31,3 +31,5 @@ __pycache__/
 hotd3.log
 hotd3.prev.log
 hotd3.crash.log
+/build-host/
+/build-linux/

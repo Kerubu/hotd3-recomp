@@ -63,6 +63,14 @@ KEXPORT(HalReturnToFirmware) {
     // left). No BIOS here: restart the program the same way (HOTD3_TEST_MODE: the test menu).
     const char* tm = std::getenv("HOTD3_TEST_MODE");
     const bool in_test = tm && std::atoi(tm);
+    // Opened from the launcher's Calibrate Player 1/2 (HOTD3_GUN_ADJUST, hooks.cpp gun_adjust_boot): back to it.
+    if (const char* ga = std::getenv("HOTD3_GUN_ADJUST"); in_test && ga && *ga) {
+        log::end("gun calibration done: back to the launcher");
+        platform::unset_env("HOTD3_GUN_ADJUST");
+        platform::unset_env("HOTD3_TEST_MODE");
+        platform::relaunch_launcher();
+        std::fprintf(stderr, "[hal] restart failed\n");
+    }
     if (in_test || io::test_pressed_within(15.0)) {
         log::end(in_test ? "test menu left: restarting the game" : "TEST: restarting into the test menu");
         platform::relaunch(!in_test);

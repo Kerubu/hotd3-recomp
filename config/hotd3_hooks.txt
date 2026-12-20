@@ -39,3 +39,7 @@ replace 0x000b02e0  # (this: ecx, job) the loader's unload job for a list (check
 0x00085550  # (Show the gun, hooks.cpp gun_draw_end) a model is drawn: the last one of the gun view at rest ends the above
 0x000f8770  # (Show the gun, hooks.cpp gun_roll) a roll is added to the current matrix: the reloading gun's gets the Xbox's shape, back to level by the end of the pump
 0x000955a0  # (Slower reloading cheat, hooks.cpp gun_reload_speed) a gun view's update (this: ecx): its reload clock is slowed
+0x000aad40  # a sprite drawn (id, x, y, ...): Set credits' GAME OVER in place of CONTINUE? and INSERT COIN(S) (hooks.cpp set_credits_sprite)
+0x000ad3b0  # the Test Menu's main menu, each frame (this: ecx): HOTD3_GUN_ADJUST opens GUN SETTING (hooks.cpp gun_adjust_boot)
+0x000ace20  # the Test Menu's GUN SETTING, each frame: HOTD3_GUN_ADJUST picks that player's GUN ADJUSTMENT
+0x00053840  # a zombie sets up its body part types (this: ecx; its spawn data at +0xA4, shadow kind at +0x16): HOTD3_FULL_SHADOWS (hooks.cpp full_shadows, issue #28)

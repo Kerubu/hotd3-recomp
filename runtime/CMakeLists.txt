@@ -30,6 +30,7 @@ add_library(hotd3_runtime STATIC
   src/det.cpp
   src/profiler.cpp
   src/hooks.cpp
+  src/ai_player.cpp
   src/mmio.cpp
   src/kernel/kernel.cpp
   src/kernel/objects.cpp
@@ -97,9 +98,12 @@ while(HOTD3_SMAA_POS LESS HOTD3_SMAA_LEN)
 endwhile()
 string(APPEND HOTD3_SMAA_INC ";\n")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/smaa/smaa_hlsl.inc "${HOTD3_SMAA_INC}")
-target_sources(hotd3_runtime PRIVATE src/gpu/smaa.cpp src/gpu/crosshair_image.cpp src/pause.cpp src/pause_menu.cpp src/ui/fonts.cpp
-  src/ui/name_font.cpp src/ui/game_art.cpp src/gpu/name_tags.cpp
-  src/staff_credits.cpp)
+target_sources(hotd3_runtime PRIVATE src/gpu/smaa.cpp src/gpu/crosshair_image.cpp src/pause.cpp src/pause_menu.cpp src/ui/fonts.cpp src/ui/i18n.cpp
+  src/ui/name_font.cpp src/ui/game_art.cpp src/gpu/name_tags.cpp src/gpu/ai_subtitles.cpp
+  src/staff_credits.cpp src/audio/custom_music.cpp src/audio/music_decode.cpp src/audio/pad_speaker.cpp)
+# Custom music's decoders (public domain single-file libraries): their own warnings aren't ours.
+target_include_directories(hotd3_runtime PRIVATE ${PROJECT_SOURCE_DIR}/third_party/audio_decoders)
+set_source_files_properties(src/audio/music_decode.cpp PROPERTIES COMPILE_OPTIONS "-w")
 target_include_directories(hotd3_runtime PRIVATE ${stb_SOURCE_DIR})
 target_include_directories(hotd3_runtime PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/smaa ${smaa_SOURCE_DIR}/Textures)
 target_compile_options(hotd3_runtime PRIVATE -Wall -Wextra)
@@ -120,7 +124,7 @@ if(WIN32)
   # in, so the .exe needs only SDL3.dll and the system's Vulkan loader.
   target_link_options(hotd3 PRIVATE -mwindows -Wl,--stack,67108864 -static-libgcc -static-libstdc++
                       -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic)
-  target_link_libraries(hotd3 PRIVATE winmm hid winhttp ws2_32)  # timeBeginPeriod; HidD_GetProductString (device names); outputs (TCP)
+  target_link_libraries(hotd3 PRIVATE winmm hid winhttp ws2_32 cfgmgr32 ole32)  # timeBeginPeriod; HidD_GetProductString (device names); outputs (TCP); the DualSense speakers' matching
 else()
   target_link_options(hotd3 PRIVATE -rdynamic)  # lets crash reports name the lifted function (dladdr)
 endif()

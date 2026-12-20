@@ -1,0 +1,3916 @@
+# Launcher and pause menu translations. "= " starts an entry with the English text exactly as it is in
+# the source (C escapes kept); the lines after it are the translations. tools/i18n_gen.py turns this into
+# runtime/src/ui/i18n_strings.inc, and tools/i18n_extract.py lists the texts the program uses.
+
+= Graphics
+de: Grafik
+fr: Graphismes
+es: Gráficos
+it: Grafica
+ja: グラフィック
+
+= Renderer
+de: Renderer
+fr: Moteur de rendu
+es: Renderizador
+it: Renderer
+ja: レンダラー
+
+= Vulkan (default on Windows) or OpenGL 4.5. Try the other one if a game scene looks wrong or stutters.
+de: Vulkan (Standard unter Windows) oder OpenGL 4.5. Probiere den anderen, wenn eine Szene falsch aussieht oder ruckelt.
+fr: Vulkan (par défaut sous Windows) ou OpenGL 4.5. Essayez l'autre si une scène s'affiche mal ou saccade.
+es: Vulkan (por defecto en Windows) u OpenGL 4.5. Prueba el otro si una escena se ve mal o da tirones.
+it: Vulkan (predefinito su Windows) oppure OpenGL 4.5. Prova l'altro se una scena del gioco appare sbagliata o va a scatti.
+ja: Vulkan（Windowsでの標準）またはOpenGL 4.5。シーンの表示がおかしい、またはカクつく場合はもう一方を試してください。
+
+= OpenGL works everywhere. Vulkan can be smoother; if it isn't available the game uses OpenGL.
+de: OpenGL läuft überall. Vulkan kann flüssiger sein; ist es nicht verfügbar, nutzt das Spiel OpenGL.
+fr: OpenGL fonctionne partout. Vulkan peut être plus fluide ; s'il n'est pas disponible, le jeu utilise OpenGL.
+es: OpenGL funciona en todas partes. Vulkan puede ir más fluido; si no está disponible, el juego usa OpenGL.
+it: OpenGL funziona ovunque. Vulkan può essere più fluido; se non è disponibile, il gioco usa OpenGL.
+ja: OpenGLはどの環境でも動きます。Vulkanはより滑らかになることがあります。使えない場合はOpenGLを使います。
+
+= Compatibility mode
+de: Kompatibilitätsmodus
+fr: Mode de compatibilité
+es: Modo de compatibilidad
+it: Modalità compatibilità
+ja: 互換モード
+
+= Runs the graphics the plainer way the first release did. Slower in the busiest scenes, but it avoids crashes and slow motion on some graphics chips. Auto turns it on for AMD integrated graphics on Windows, and after a start where the graphics driver crashed. Turn it on if the game closes by itself soon after starting.
+de: Stellt die Grafik auf die einfachere Art der ersten Version dar. In den vollsten Szenen langsamer, vermeidet aber Abstürze und Zeitlupe bei manchen Grafikchips. Auto schaltet ihn bei integrierter AMD-Grafik unter Windows ein und nach einem Start, bei dem der Grafiktreiber abgestürzt ist. Schalte ihn ein, wenn sich das Spiel kurz nach dem Start von selbst schließt.
+fr: Affiche les graphismes de la manière plus simple de la première version. Plus lent dans les scènes les plus chargées, mais évite les plantages et les ralentis sur certaines puces graphiques. Auto l'active pour les graphiques intégrés AMD sous Windows, et après un démarrage où le pilote graphique a planté. Activez-le si le jeu se ferme tout seul peu après le démarrage.
+es: Dibuja los gráficos de la forma más simple de la primera versión. Más lento en las escenas más cargadas, pero evita cierres y cámara lenta en algunos chips gráficos. Auto lo activa con gráficos integrados de AMD en Windows y tras un inicio en el que falló el controlador gráfico. Actívalo si el juego se cierra solo poco después de empezar.
+it: Disegna la grafica nel modo più semplice della prima versione. Più lento nelle scene più affollate, ma evita chiusure improvvise e rallentamenti con alcuni chip grafici. Auto la attiva con la grafica integrata AMD su Windows e dopo un avvio in cui il driver grafico si è bloccato. Attivala se il gioco si chiude da solo poco dopo l'avvio.
+ja: 最初のリリースと同じ、より単純な方法で描画します。最も重いシーンでは遅くなりますが、一部のグラフィックチップでのクラッシュやスローモーションを防げます。自動では、WindowsのAMD内蔵グラフィックと、前回の起動でグラフィックドライバーがクラッシュした場合にオンになります。起動後すぐにゲームが勝手に閉じる場合はオンにしてください。
+
+= Auto
+de: Auto
+fr: Auto
+es: Auto
+it: Auto
+ja: 自動
+
+= On
+de: An
+fr: Activé
+es: Activado
+it: Attivato
+ja: オン
+
+= Off
+de: Aus
+fr: Désactivé
+es: Desactivado
+it: Disattivato
+ja: オフ
+
+= Resolution
+de: Auflösung
+fr: Résolution
+es: Resolución
+it: Risoluzione
+ja: 解像度
+
+= Internal 3D resolution as a multiple of the original 640x480. Match display picks the first multiple at least as tall as your screen (3x for 1440p and 1080p, 2x for the Steam Deck).
+de: Interne 3D-Auflösung als Vielfaches der originalen 640x480. An Bildschirm anpassen wählt das erste Vielfache, das mindestens so hoch ist wie dein Bildschirm (3x für 1440p und 1080p, 2x für das Steam Deck).
+fr: Résolution 3D interne, en multiple du 640x480 d'origine. Adapter à l'écran choisit le premier multiple au moins aussi haut que votre écran (3x pour 1440p et 1080p, 2x pour le Steam Deck).
+es: Resolución 3D interna como múltiplo del 640x480 original. Ajustar a la pantalla elige el primer múltiplo al menos tan alto como tu pantalla (3x para 1440p y 1080p, 2x para la Steam Deck).
+it: Risoluzione 3D interna come multiplo dell'originale 640x480. Adatta allo schermo sceglie il primo multiplo alto almeno quanto il tuo schermo (3x per 1440p e 1080p, 2x per Steam Deck).
+ja: 3Dの内部解像度（元の640x480の倍率）。ディスプレイに合わせるでは、画面の高さ以上になる最初の倍率を選びます（1440pと1080pは3倍、Steam Deckは2倍）。
+
+= Match display
+de: An Bildschirm anpassen
+fr: Adapter à l'écran
+es: Ajustar a la pantalla
+it: Adatta allo schermo
+ja: ディスプレイに合わせる
+
+= Scale Filtering
+de: Skalierungsfilter
+fr: Filtre de mise à l'échelle
+es: Filtro de escalado
+it: Filtro di scala
+ja: 拡大フィルター
+
+= How the finished picture is stretched to the window or screen. Linear: smooth (soft edges when the picture is much smaller than the screen). Point sampling: sharp, blocky pixels, like nearest-neighbour scaling (best with a low resolution such as 1x).
+de: Wie das fertige Bild auf das Fenster oder den Bildschirm gestreckt wird. Linear: weich (weiche Kanten, wenn das Bild viel kleiner als der Bildschirm ist). Punktabtastung: scharfe, blockige Pixel wie bei Nearest-Neighbour-Skalierung (am besten mit niedriger Auflösung wie 1x).
+fr: Comment l'image finale est étirée vers la fenêtre ou l'écran. Linéaire : lisse (bords doux quand l'image est bien plus petite que l'écran). Échantillonnage ponctuel : pixels nets et carrés, comme la mise à l'échelle au plus proche voisin (idéal avec une basse résolution comme 1x).
+es: Cómo se estira la imagen final a la ventana o la pantalla. Lineal: suave (bordes suaves cuando la imagen es mucho más pequeña que la pantalla). Muestreo de puntos: píxeles nítidos y cuadrados, como el escalado por vecino más cercano (mejor con una resolución baja como 1x).
+it: Come l'immagine finita viene adattata alla finestra o allo schermo. Lineare: morbido (bordi sfumati quando l'immagine è molto più piccola dello schermo). Campionamento a punti: pixel netti e squadrati, come la scala nearest-neighbour (ideale con una risoluzione bassa come 1x).
+ja: 完成した画面をウィンドウや画面に引き伸ばす方法。リニア：なめらか（画面よりかなり小さい場合は輪郭がぼやけます）。ポイントサンプリング：くっきりしたドット（ニアレストネイバーと同じ。1倍など低い解像度に向いています）。
+
+= Linear
+de: Linear
+fr: Linéaire
+es: Lineal
+it: Lineare
+ja: リニア
+
+= Point sampling
+de: Punktabtastung
+fr: Échantillonnage ponctuel
+es: Muestreo de puntos
+it: Campionamento a punti
+ja: ポイントサンプリング
+
+= HUD Scale Filtering
+de: HUD-Skalierungsfilter
+fr: Filtre de mise à l'échelle du HUD
+es: Filtro de escalado del HUD
+it: Filtro di scala dell'HUD
+ja: HUD拡大フィルター
+
+= How the HUD's pictures and text (lives, score, messages) and the crosshair are scaled. Point sampling: sharp, blocky pixels. Linear: smooth, also when Scale Filtering is on Point sampling -- the 3D picture then keeps its hard pixels and only the HUD is smoothed.
+de: Wie die Bilder und Texte des HUD (Leben, Punkte, Meldungen) und das Fadenkreuz skaliert werden. Punktabtastung: scharfe, blockige Pixel. Linear: weich, auch wenn der Skalierungsfilter auf Punktabtastung steht -- das 3D-Bild behält dann seine harten Pixel und nur das HUD wird geglättet.
+fr: Comment les images et le texte du HUD (vies, score, messages) et le viseur sont mis à l'échelle. Échantillonnage ponctuel : pixels nets et carrés. Linéaire : lisse, même quand le filtre de mise à l'échelle est sur Échantillonnage ponctuel -- l'image 3D garde alors ses pixels durs et seul le HUD est lissé.
+es: Cómo se escalan las imágenes y el texto del HUD (vidas, puntuación, mensajes) y la mira. Muestreo de puntos: píxeles nítidos y cuadrados. Lineal: suave, incluso cuando el filtro de escalado está en Muestreo de puntos -- la imagen 3D conserva entonces sus píxeles duros y solo se suaviza el HUD.
+it: Come vengono scalati le immagini e i testi dell'HUD (vite, punteggio, messaggi) e il mirino. Campionamento a punti: pixel netti e squadrati. Lineare: morbido, anche quando il Filtro di scala è su Campionamento a punti -- l'immagine 3D mantiene allora i suoi pixel netti e solo l'HUD viene ammorbidito.
+ja: HUDの画像と文字（ライフ、スコア、メッセージ）と照準の拡大方法。ポイントサンプリング：くっきりしたドット。リニア：なめらか。拡大フィルターがポイントサンプリングでも有効で -- 3D画面はドットのまま、HUDだけがなめらかになります。
+
+= Aspect ratio
+de: Seitenverhältnis
+fr: Format d'image
+es: Relación de aspecto
+it: Proporzioni
+ja: アスペクト比
+
+= Widescreen shows more of the 3D scene at the sides; aiming stays exact. Match display uses your screen's shape (16:9, 16:10 on the Steam Deck, ultrawide; 4:3 on 4:3 screens).
+de: Breitbild zeigt an den Seiten mehr von der 3D-Szene; das Zielen bleibt genau. An Bildschirm anpassen nutzt die Form deines Bildschirms (16:9, 16:10 auf dem Steam Deck, Ultrawide; 4:3 auf 4:3-Bildschirmen).
+fr: L'écran large montre davantage de la scène 3D sur les côtés ; la visée reste exacte. Adapter à l'écran utilise la forme de votre écran (16:9, 16:10 sur le Steam Deck, ultralarge ; 4:3 sur les écrans 4:3).
+es: La pantalla ancha muestra más de la escena 3D a los lados; el apuntado sigue siendo exacto. Ajustar a la pantalla usa la forma de tu pantalla (16:9, 16:10 en la Steam Deck, ultrapanorámica; 4:3 en pantallas 4:3).
+it: Il widescreen mostra più scena 3D ai lati; la mira resta precisa. Adatta allo schermo usa la forma del tuo schermo (16:9, 16:10 su Steam Deck, ultrawide; 4:3 sugli schermi 4:3).
+ja: ワイドスクリーンでは3Dシーンの左右がより広く見えます。照準は正確なままです。ディスプレイに合わせるでは画面の形を使います（16:9、Steam Deckは16:10、ウルトラワイド、4:3の画面では4:3）。
+
+= 4:3 (original)
+de: 4:3 (Original)
+fr: 4:3 (original)
+es: 4:3 (original)
+it: 4:3 (originale)
+ja: 4:3（オリジナル）
+
+= Display
+de: Anzeige
+fr: Affichage
+es: Pantalla
+it: Schermo
+ja: 表示
+
+= Cutscene border settings
+de: Balken in Zwischensequenzen
+fr: Bandes des cinématiques
+es: Franjas de las escenas
+it: Bande nei filmati di gioco
+ja: ムービー時の黒帯の設定
+
+= Only takes effect when playing in widescreen. On, with borders: the widened view with the arcade's black bars at the top and bottom. On, without borders: the same widened view with the bars taken away, so the picture behind them shows. Zoomed to fill (Experimental): the camera zooms in to fill the screen (and back out as the bars would slide away when play resumes); character profiles go to the screen's corners. This feature is unlikely to be improved on in later builds.
+de: Wirkt nur im Breitbild. An, mit Balken: die verbreiterte Ansicht mit den schwarzen Balken der Spielhalle oben und unten. An, ohne Balken: dieselbe verbreiterte Ansicht ohne die Balken, sodass das Bild dahinter zu sehen ist. Bildfüllend gezoomt (experimentell): die Kamera zoomt heran, bis der Bildschirm gefüllt ist (und wieder heraus, wenn die Balken beim Weiterspielen verschwinden würden); Charakterprofile rücken in die Bildschirmecken. Diese Funktion wird in späteren Versionen wahrscheinlich nicht weiter verbessert.
+fr: N'a d'effet qu'en écran large. Activé, avec bandes : la vue élargie avec les bandes noires de l'arcade en haut et en bas. Activé, sans bandes : la même vue élargie sans les bandes, de sorte que l'image derrière elles apparaît. Zoom plein écran (expérimental) : la caméra zoome pour remplir l'écran (et dézoome quand les bandes disparaîtraient à la reprise du jeu) ; les profils des personnages vont dans les coins de l'écran. Cette fonction ne sera probablement pas améliorée dans les prochaines versions.
+es: Solo tiene efecto al jugar en pantalla ancha. Activado, con franjas: la vista ampliada con las franjas negras del arcade arriba y abajo. Activado, sin franjas: la misma vista ampliada sin las franjas, de modo que se ve la imagen que hay detrás. Zoom hasta llenar (experimental): la cámara se acerca hasta llenar la pantalla (y se aleja cuando las franjas se retirarían al reanudar el juego); los perfiles de los personajes van a las esquinas de la pantalla. Es poco probable que esta función se mejore en versiones posteriores.
+it: Ha effetto solo giocando in widescreen. Attivato, con bande: la vista allargata con le bande nere dell'arcade in alto e in basso. Attivato, senza bande: la stessa vista allargata senza le bande, così si vede l'immagine dietro di esse. Zoom a tutto schermo (sperimentale): la telecamera ingrandisce fino a riempire lo schermo (e torna indietro quando le bande scorrerebbero via alla ripresa del gioco); i profili dei personaggi vanno agli angoli dello schermo. È improbabile che questa funzione venga migliorata nelle versioni future.
+ja: ワイドスクリーンでのみ有効です。オン（黒帯あり）：広い視野に、アーケード版の上下の黒帯を付けます。オン（黒帯なし）：同じ広い視野で黒帯を外し、その裏の映像を見せます。ズームで埋める（実験的）：カメラが画面いっぱいまでズームし（プレイに戻るとき、黒帯が消えるのに合わせて戻ります）、キャラクターのプロフィールは画面の隅に移ります。この機能は今後のビルドで改善される見込みは低いです。
+
+= On, with borders
+de: An, mit Balken
+fr: Activé, avec bandes
+es: Activado, con franjas
+it: Attivato, con bande
+ja: オン（黒帯あり）
+
+= On, without borders
+de: An, ohne Balken
+fr: Activé, sans bandes
+es: Activado, sin franjas
+it: Attivato, senza bande
+ja: オン（黒帯なし）
+
+= Zoomed to fill (Experimental)
+de: Bildfüllend gezoomt (experimentell)
+fr: Zoom plein écran (expérimental)
+es: Zoom hasta llenar (experimental)
+it: Zoom a tutto schermo (sperimentale)
+ja: ズームで埋める（実験的）
+
+= Subtitles
+de: Untertitel
+fr: Sous-titres
+es: Subtítulos
+it: Sottotitoli
+ja: 字幕
+
+= The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.
+de: Die Untertitel unter den Dialogen der Zwischensequenzen. Aus blendet die Zeilen und den dunklen Kasten dahinter aus.
+fr: Les sous-titres sous les dialogues des cinématiques. Désactivé masque les lignes et le cadre sombre derrière elles.
+es: Los subtítulos bajo los diálogos de las escenas. Desactivado oculta las líneas y el recuadro oscuro que hay detrás.
+it: I sottotitoli sotto i dialoghi dei filmati. Disattivato nasconde le righe e il riquadro scuro dietro di esse.
+ja: ムービーの会話の下に出る字幕。オフにすると文字とその後ろの暗い帯を隠します。
+
+= Movies in widescreen
+de: Filme im Breitbild
+fr: Vidéos en écran large
+es: Vídeos en pantalla ancha
+it: Video in widescreen
+ja: ワイドスクリーンでのムービー
+
+= How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom fills the width and cuts off a little at the top and bottom.
+de: Wie die Filme des Spiels (das Intro und als Video abgespielte Storyszenen) ein Breitbild füllen. Zoom füllt die Breite und schneidet oben und unten etwas ab.
+fr: Comment les vidéos du jeu (l'intro et les scènes d'histoire lues en vidéo) remplissent un écran large. Le zoom remplit la largeur et coupe un peu en haut et en bas.
+es: Cómo llenan una pantalla ancha los vídeos del juego (la intro y las escenas de historia reproducidas como vídeo). El zoom llena el ancho y recorta un poco arriba y abajo.
+it: Come i video del gioco (l'introduzione e le scene della storia riprodotte come video) riempiono uno schermo widescreen. Lo zoom riempie la larghezza e taglia un po' in alto e in basso.
+ja: ゲームのムービー（オープニングやストーリーの映像）をワイドスクリーンでどう表示するか。ズームは横幅いっぱいに広げ、上下が少し切れます。
+
+= 4:3 with black sides
+de: 4:3 mit schwarzen Seiten
+fr: 4:3 avec côtés noirs
+es: 4:3 con lados negros
+it: 4:3 con lati neri
+ja: 4:3（左右は黒）
+
+= Zoom to fill
+de: Bildfüllend zoomen
+fr: Zoom plein écran
+es: Zoom hasta llenar
+it: Zoom a tutto schermo
+ja: ズームで埋める
+
+= HUD in widescreen
+de: HUD im Breitbild
+fr: HUD en écran large
+es: HUD en pantalla ancha
+it: HUD in widescreen
+ja: ワイドスクリーンでのHUD
+
+= Move the score, ammo and lives panels out to the screen edges in widescreen.
+de: Verschiebt die Anzeigen für Punkte, Munition und Leben im Breitbild an die Bildschirmränder.
+fr: Déplace les panneaux de score, de munitions et de vies vers les bords de l'écran en écran large.
+es: Lleva los paneles de puntuación, munición y vidas a los bordes de la pantalla en pantalla ancha.
+it: Sposta i pannelli di punteggio, munizioni e vite ai bordi dello schermo in widescreen.
+ja: ワイドスクリーンで、スコア・弾・ライフの表示を画面の端に移します。
+
+= At the edges
+de: An den Rändern
+fr: Sur les bords
+es: En los bordes
+it: Ai bordi
+ja: 画面の端
+
+= In the 4:3 area
+de: Im 4:3-Bereich
+fr: Dans la zone 4:3
+es: En la zona 4:3
+it: Nell'area 4:3
+ja: 4:3の範囲内
+
+= Aim in widescreen
+de: Zielen im Breitbild
+fr: Visée en écran large
+es: Apuntado en pantalla ancha
+it: Mira in widescreen
+ja: ワイドスクリーンでの照準
+
+= Whole picture: aim and shoot anywhere, the widescreen side areas included. 4:3 area: only the middle part, as on the arcade (the sides just show more of the scene).
+de: Ganzes Bild: überall zielen und schießen, auch in den Seitenbereichen des Breitbilds. 4:3-Bereich: nur der mittlere Teil wie in der Spielhalle (die Seiten zeigen nur mehr von der Szene).
+fr: Image entière : visez et tirez partout, y compris dans les zones latérales de l'écran large. Zone 4:3 : seulement la partie centrale, comme en arcade (les côtés montrent juste plus de la scène).
+es: Imagen completa: apunta y dispara en cualquier parte, incluidas las zonas laterales de la pantalla ancha. Zona 4:3: solo la parte central, como en el arcade (los lados solo muestran más de la escena).
+it: Immagine intera: mira e spara ovunque, comprese le aree laterali del widescreen. Area 4:3: solo la parte centrale, come nell'arcade (i lati mostrano soltanto più scena).
+ja: 画面全体：ワイドの左右も含め、どこでも狙って撃てます。4:3の範囲：アーケード版と同じく中央部分だけ（左右はシーンが広く見えるだけです）。
+
+= Whole picture
+de: Ganzes Bild
+fr: Image entière
+es: Imagen completa
+it: Immagine intera
+ja: 画面全体
+
+= 4:3 area
+de: 4:3-Bereich
+fr: Zone 4:3
+es: Zona 4:3
+it: Area 4:3
+ja: 4:3の範囲
+
+= Anisotropic filtering
+de: Anisotrope Filterung
+fr: Filtrage anisotrope
+es: Filtrado anisotrópico
+it: Filtro anisotropico
+ja: 異方性フィルタリング
+
+= Sharper textures on surfaces seen at an angle (floors, roads, walls).
+de: Schärfere Texturen auf schräg gesehenen Flächen (Böden, Straßen, Wände).
+fr: Textures plus nettes sur les surfaces vues de biais (sols, routes, murs).
+es: Texturas más nítidas en superficies vistas en ángulo (suelos, carreteras, paredes).
+it: Texture più nitide sulle superfici viste di sbieco (pavimenti, strade, pareti).
+ja: 斜めから見た面（床、道路、壁）のテクスチャをよりくっきりさせます。
+
+= Anti-aliasing (SMAA)
+de: Kantenglättung (SMAA)
+fr: Anticrénelage (SMAA)
+es: Antialiasing (SMAA)
+it: Anti-aliasing (SMAA)
+ja: アンチエイリアス（SMAA）
+
+= Smooths jagged edges of the finished picture. Higher presets find more edges and cost a little more GPU time.
+de: Glättet gezackte Kanten des fertigen Bildes. Höhere Stufen finden mehr Kanten und kosten etwas mehr GPU-Zeit.
+fr: Lisse les bords crénelés de l'image finale. Les préréglages plus élevés trouvent plus de bords et coûtent un peu plus de temps GPU.
+es: Suaviza los bordes dentados de la imagen final. Los ajustes más altos encuentran más bordes y cuestan un poco más de tiempo de GPU.
+it: Ammorbidisce i bordi seghettati dell'immagine finita. I livelli più alti trovano più bordi e richiedono un po' più di tempo alla GPU.
+ja: 完成した画面のギザギザを滑らかにします。高いプリセットほど多くの輪郭を見つけ、GPUの負荷が少し増えます。
+
+= Low
+de: Niedrig
+fr: Bas
+es: Bajo
+it: Basso
+ja: 低
+
+= Medium
+de: Mittel
+fr: Moyen
+es: Medio
+it: Medio
+ja: 中
+
+= High
+de: Hoch
+fr: Élevé
+es: Alto
+it: Alto
+ja: 高
+
+= Ultra
+de: Ultra
+fr: Ultra
+es: Ultra
+it: Ultra
+ja: 最高
+
+= Contrast Level
+de: Kontraststufe
+fr: Niveau de contraste
+es: Nivel de contraste
+it: Livello di contrasto
+ja: コントラスト
+
+= Original: the picture as the game draws it. Adjusted: darker blacks and a steeper low end, closer to how the arcade's CRT screen showed it. Adjusted - Darker: the same, twice as strong. Adjusted - Darkest: as Darker, with a deeper black level, so dark areas look blacker. Applies to the whole screen, HUD included.
+de: Original: das Bild, wie das Spiel es zeichnet. Angepasst: dunkleres Schwarz und ein steilerer unterer Bereich, näher an der Darstellung des Röhrenmonitors der Spielhalle. Angepasst - Dunkler: dasselbe, doppelt so stark. Angepasst - Am dunkelsten: wie Dunkler, mit tieferem Schwarzwert, sodass dunkle Bereiche schwärzer wirken. Gilt für den ganzen Bildschirm, auch das HUD.
+fr: Original : l'image telle que le jeu la dessine. Ajusté : des noirs plus sombres et des basses lumières plus marquées, plus proche du rendu de l'écran cathodique de l'arcade. Ajusté - Plus sombre : pareil, deux fois plus fort. Ajusté - Le plus sombre : comme Plus sombre, avec un niveau de noir plus profond, pour des zones sombres plus noires. S'applique à tout l'écran, HUD compris.
+es: Original: la imagen tal como la dibuja el juego. Ajustado: negros más oscuros y una zona baja más pronunciada, más parecido a como lo mostraba la pantalla CRT del arcade. Ajustado - Más oscuro: lo mismo, el doble de fuerte. Ajustado - El más oscuro: como Más oscuro, con un nivel de negro más profundo, para que las zonas oscuras se vean más negras. Se aplica a toda la pantalla, HUD incluido.
+it: Originale: l'immagine come la disegna il gioco. Regolato: neri più scuri e toni bassi più ripidi, più vicino a come la mostrava lo schermo CRT dell'arcade. Regolato - Più scuro: lo stesso, due volte più forte. Regolato - Scurissimo: come Più scuro, con un livello del nero più profondo, così le zone scure appaiono più nere. Vale per tutto lo schermo, HUD compreso.
+ja: オリジナル：ゲームが描いたままの画面。調整：黒をより暗く、暗部をより急にして、アーケードのブラウン管に近づけます。調整 - 暗め：その2倍の強さ。調整 - 最も暗い：暗めと同じで、黒レベルをさらに下げ、暗い部分がより黒く見えます。HUDを含む画面全体に適用されます。
+
+= Original
+de: Original
+fr: Original
+es: Original
+it: Originale
+ja: オリジナル
+
+= Adjusted
+de: Angepasst
+fr: Ajusté
+es: Ajustado
+it: Regolato
+ja: 調整
+
+= Adjusted - Darker
+de: Angepasst - Dunkler
+fr: Ajusté - Plus sombre
+es: Ajustado - Más oscuro
+it: Regolato - Più scuro
+ja: 調整 - 暗め
+
+= Adjusted - Darkest
+de: Angepasst - Am dunkelsten
+fr: Ajusté - Le plus sombre
+es: Ajustado - El más oscuro
+it: Regolato - Scurissimo
+ja: 調整 - 最も暗い
+
+= Shader cache
+de: Shader-Cache
+fr: Cache de shaders
+es: Caché de shaders
+it: Cache degli shader
+ja: シェーダーキャッシュ
+
+= On: shaders the game has used are kept on disk (about 50 MB in work/shadercache) and built at startup, so play is smooth. Off: nothing is kept; every shader is built the first time it is needed, which WILL CAUSE STUTTERING whenever a new effect or scene appears, every run. Off also asks Mesa and NVIDIA drivers not to keep their own cache (the AMD Windows driver can't be told; its cache can be limited or cleared in AMD Software).
+de: An: Shader, die das Spiel benutzt hat, bleiben auf der Festplatte (etwa 50 MB in work/shadercache) und werden beim Start erstellt, damit das Spiel flüssig läuft. Aus: nichts wird behalten; jeder Shader wird erstellt, wenn er zum ersten Mal gebraucht wird, was bei jedem neuen Effekt und jeder neuen Szene RUCKELN VERURSACHT, bei jedem Start. Aus bittet außerdem Mesa- und NVIDIA-Treiber, keinen eigenen Cache anzulegen (dem AMD-Treiber für Windows kann man das nicht sagen; sein Cache lässt sich in der AMD Software begrenzen oder leeren).
+fr: Activé : les shaders utilisés par le jeu sont gardés sur le disque (environ 50 Mo dans work/shadercache) et préparés au démarrage, pour un jeu fluide. Désactivé : rien n'est gardé ; chaque shader est préparé la première fois qu'il est nécessaire, ce qui PROVOQUE DES SACCADES à chaque nouvel effet ou nouvelle scène, à chaque lancement. Désactivé demande aussi aux pilotes Mesa et NVIDIA de ne pas garder leur propre cache (on ne peut pas le demander au pilote AMD pour Windows ; son cache peut être limité ou vidé dans AMD Software).
+es: Activado: los shaders que el juego ha usado se guardan en disco (unos 50 MB en work/shadercache) y se preparan al iniciar, para que el juego vaya fluido. Desactivado: no se guarda nada; cada shader se prepara la primera vez que hace falta, lo que PROVOCA TIRONES cada vez que aparece un efecto o una escena nuevos, en cada partida. Desactivado también pide a los controladores de Mesa y NVIDIA que no guarden su propia caché (al controlador de AMD para Windows no se le puede pedir; su caché se puede limitar o borrar en AMD Software).
+it: Attivato: gli shader usati dal gioco vengono conservati su disco (circa 50 MB in work/shadercache) e preparati all'avvio, così il gioco è fluido. Disattivato: non viene conservato nulla; ogni shader viene preparato la prima volta che serve, il che CAUSA SCATTI ogni volta che compare un nuovo effetto o una nuova scena, a ogni avvio. Disattivato chiede anche ai driver Mesa e NVIDIA di non tenere una propria cache (al driver AMD per Windows non si può chiedere; la sua cache si può limitare o svuotare in AMD Software).
+ja: オン：ゲームが使ったシェーダーをディスクに保存し（work/shadercacheに約50 MB）、起動時に作成するので、プレイが滑らかになります。オフ：何も保存しません。シェーダーは必要になったときに毎回作成されるので、新しいエフェクトやシーンが出るたびに、毎回必ずカクつきます。オフにするとMesaとNVIDIAのドライバーにも独自のキャッシュを保存しないよう求めます（WindowsのAMDドライバーには指示できません。そのキャッシュはAMD Softwareで制限や削除ができます）。
+
+= Off (stutters)
+de: Aus (ruckelt)
+fr: Désactivé (saccades)
+es: Desactivado (tirones)
+it: Disattivato (scatti)
+ja: オフ（カクつきます）
+
+= Display mode
+de: Anzeigemodus
+fr: Mode d'affichage
+es: Modo de pantalla
+it: Modalità di visualizzazione
+ja: 表示モード
+
+= Fullscreen or in a window. F11 or Alt+Enter switches while playing.
+de: Vollbild oder im Fenster. F11 oder Alt+Enter wechselt während des Spiels.
+fr: Plein écran ou dans une fenêtre. F11 ou Alt+Entrée bascule pendant le jeu.
+es: Pantalla completa o en ventana. F11 o Alt+Intro cambia mientras juegas.
+it: A schermo intero o in finestra. F11 o Alt+Invio cambia durante il gioco.
+ja: フルスクリーンかウィンドウ。プレイ中はF11またはAlt+Enterで切り替えられます。
+
+= Fullscreen
+de: Vollbild
+fr: Plein écran
+es: Pantalla completa
+it: Schermo intero
+ja: フルスクリーン
+
+= Windowed
+de: Fenster
+fr: Fenêtré
+es: En ventana
+it: Finestra
+ja: ウィンドウ
+
+= Fullscreen type
+de: Vollbildart
+fr: Type de plein écran
+es: Tipo de pantalla completa
+it: Tipo di schermo intero
+ja: フルスクリーンの種類
+
+= Desktop: a borderless window that fills the screen; Alt+Tab is instant and the desktop stays reachable if the game stops (recommended). Exclusive: the game takes the screen for itself (Windows only). It can lower input delay on some PCs, but motion looked less smooth on others. If the picture stutters, flickers or goes black on Exclusive, go back to Desktop.
+de: Desktop: ein randloses Fenster, das den Bildschirm füllt; Alt+Tab geht sofort und der Desktop bleibt erreichbar, falls das Spiel hängt (empfohlen). Exklusiv: das Spiel übernimmt den Bildschirm allein (nur Windows). Das kann auf manchen PCs die Eingabeverzögerung senken, auf anderen wirkte die Bewegung aber weniger flüssig. Wenn das Bild bei Exklusiv ruckelt, flackert oder schwarz wird, wechsle zurück zu Desktop.
+fr: Bureau : une fenêtre sans bordure qui remplit l'écran ; Alt+Tab est instantané et le bureau reste accessible si le jeu se bloque (recommandé). Exclusif : le jeu prend l'écran pour lui seul (Windows uniquement). Cela peut réduire le délai d'entrée sur certains PC, mais le mouvement paraissait moins fluide sur d'autres. Si l'image saccade, scintille ou devient noire en Exclusif, revenez à Bureau.
+es: Escritorio: una ventana sin bordes que llena la pantalla; Alt+Tab es instantáneo y el escritorio sigue accesible si el juego se detiene (recomendado). Exclusiva: el juego se queda la pantalla para sí (solo Windows). Puede reducir el retraso de entrada en algunos PC, pero en otros el movimiento se veía menos fluido. Si la imagen da tirones, parpadea o se queda en negro en Exclusiva, vuelve a Escritorio.
+it: Desktop: una finestra senza bordi che riempie lo schermo; Alt+Tab è immediato e il desktop resta raggiungibile se il gioco si blocca (consigliato). Esclusivo: il gioco prende lo schermo tutto per sé (solo Windows). Può ridurre il ritardo dei comandi su alcuni PC, ma su altri il movimento è apparso meno fluido. Se con Esclusivo l'immagine va a scatti, sfarfalla o diventa nera, torna a Desktop.
+ja: デスクトップ：画面いっぱいの枠なしウィンドウ。Alt+Tabがすぐに効き、ゲームが止まってもデスクトップに戻れます（おすすめ）。排他：ゲームが画面を独占します（Windowsのみ）。PCによっては入力遅延が減りますが、動きが滑らかでなくなるPCもありました。排他で画面がカクつく、ちらつく、真っ暗になる場合はデスクトップに戻してください。
+
+= Fullscreen (Desktop)
+de: Vollbild (Desktop)
+fr: Plein écran (Bureau)
+es: Pantalla completa (Escritorio)
+it: Schermo intero (Desktop)
+ja: フルスクリーン（デスクトップ）
+
+= Fullscreen (Exclusive)
+de: Vollbild (Exklusiv)
+fr: Plein écran (Exclusif)
+es: Pantalla completa (Exclusiva)
+it: Schermo intero (Esclusivo)
+ja: フルスクリーン（排他）
+
+= Picture shift
+de: Bildversatz
+fr: Décalage de l'image
+es: Desplazamiento de imagen
+it: Spostamento dell'immagine
+ja: 画面のずれ
+
+= The arcade game places its picture a few pixels off centre, differently from one play to the next (it looks like burn-in protection for the cabinet's monitor), which leaves a thin black bar at one edge. Off: the picture is kept centred. On: as the arcade does it.
+de: Das Arcade-Spiel setzt sein Bild ein paar Pixel neben die Mitte, von Spiel zu Spiel anders (es sieht nach Einbrennschutz für den Monitor des Automaten aus), wodurch an einem Rand ein dünner schwarzer Balken bleibt. Aus: das Bild bleibt zentriert. An: wie in der Spielhalle.
+fr: Le jeu d'arcade place son image à quelques pixels du centre, différemment d'une partie à l'autre (cela ressemble à une protection contre le marquage de l'écran de la borne), ce qui laisse une fine bande noire sur un bord. Désactivé : l'image reste centrée. Activé : comme en arcade.
+es: El juego de arcade coloca su imagen unos píxeles fuera del centro, de forma distinta de una partida a otra (parece una protección contra quemado para el monitor de la máquina), lo que deja una fina franja negra en un borde. Desactivado: la imagen se mantiene centrada. Activado: como lo hace el arcade.
+it: Il gioco arcade colloca la sua immagine qualche pixel fuori centro, in modo diverso da una partita all'altra (sembra una protezione contro il burn-in del monitor del cabinato), lasciando una sottile banda nera su un bordo. Disattivato: l'immagine resta centrata. Attivato: come fa l'arcade.
+ja: アーケード版は画面を数ピクセル中央からずらして表示し、そのずれ方はプレイごとに変わります（筐体のモニターの焼き付き防止と思われます）。そのため片側に細い黒い線ができます。オフ：画面を中央に保ちます。オン：アーケード版と同じにします。
+
+= Window size (windowed)
+de: Fenstergröße (Fenstermodus)
+fr: Taille de la fenêtre (fenêtré)
+es: Tamaño de ventana (en ventana)
+it: Dimensione finestra (in finestra)
+ja: ウィンドウサイズ（ウィンドウ時）
+
+= Size of the game window when not fullscreen (it can also be resized by dragging). A size larger than the screen is scaled down to fit it.
+de: Größe des Spielfensters, wenn nicht im Vollbild (es lässt sich auch durch Ziehen ändern). Eine Größe über der des Bildschirms wird passend verkleinert.
+fr: Taille de la fenêtre du jeu hors plein écran (on peut aussi la redimensionner en la faisant glisser). Une taille plus grande que l'écran est réduite pour y tenir.
+es: Tamaño de la ventana del juego cuando no está a pantalla completa (también se puede cambiar arrastrando). Un tamaño mayor que la pantalla se reduce para que quepa.
+it: Dimensione della finestra di gioco quando non è a schermo intero (si può anche ridimensionare trascinandola). Una dimensione più grande dello schermo viene ridotta per adattarla.
+ja: フルスクリーンでないときのウィンドウの大きさ（ドラッグでも変えられます）。画面より大きいサイズは画面に収まるよう縮小されます。
+
+= Vertical sync
+de: Vertikale Synchronisation
+fr: Synchronisation verticale
+es: Sincronización vertical
+it: Sincronizzazione verticale
+ja: 垂直同期
+
+= Wait for the display refresh (no tearing). Leave on unless you know you need it off.
+de: Wartet auf die Bildwiederholung des Bildschirms (kein Tearing). Lass sie an, außer du weißt, dass du sie aus brauchst.
+fr: Attend le rafraîchissement de l'écran (pas de déchirement). Laissez activé sauf si vous savez qu'il faut la désactiver.
+es: Espera al refresco de la pantalla (sin tearing). Déjala activada salvo que sepas que necesitas quitarla.
+it: Attende l'aggiornamento dello schermo (niente tearing). Lasciala attiva a meno che tu non sappia di doverla disattivare.
+ja: ディスプレイの更新を待ちます（ティアリングなし）。オフが必要な理由がなければオンのままにしてください。
+
+= Crosshair
+de: Fadenkreuz
+fr: Viseur
+es: Mira
+it: Mirino
+ja: 照準
+
+= A crosshair at each player's aim point, shown while that player can shoot.
+de: Ein Fadenkreuz am Zielpunkt jedes Spielers, sichtbar, solange dieser Spieler schießen kann.
+fr: Un viseur au point de visée de chaque joueur, affiché tant que ce joueur peut tirer.
+es: Una mira en el punto de apuntado de cada jugador, visible mientras ese jugador puede disparar.
+it: Un mirino nel punto di mira di ogni giocatore, mostrato quando quel giocatore può sparare.
+ja: 各プレイヤーの狙っている位置に照準を表示します（撃てるときのみ）。
+
+= Crosshair look
+de: Fadenkreuz-Aussehen
+fr: Apparence du viseur
+es: Aspecto de la mira
+it: Aspetto del mirino
+ja: 照準の見た目
+
+= Gun marks: the game's own (as in its Test Menu and the home versions), read from your game files. A custom image below replaces them.
+de: Zielmarken: die des Spiels (wie im Testmenü und in den Heimversionen), aus deinen Spieldateien gelesen. Ein eigenes Bild weiter unten ersetzt sie.
+fr: Marques de visée : celles du jeu (comme dans son menu de test et les versions console), lues dans vos fichiers du jeu. Une image personnalisée ci-dessous les remplace.
+es: Marcas de mira: las del propio juego (como en su menú de test y en las versiones domésticas), leídas de tus archivos del juego. Una imagen personalizada más abajo las sustituye.
+it: Mirini del gioco: quelli propri del gioco (come nel suo Test Menu e nelle versioni casalinghe), letti dai tuoi file di gioco. Un'immagine personalizzata qui sotto li sostituisce.
+ja: ガンマーク：ゲーム本来のもの（テストメニューや家庭用版と同じ）を、お使いのゲームファイルから読み込みます。下のカスタム画像を設定するとそれに置き換わります。
+
+= Gun marks
+de: Zielmarken
+fr: Marques de visée
+es: Marcas de mira
+it: Mirini del gioco
+ja: ガンマーク
+
+= Gun mark
+de: Zielmarke
+fr: Marque de visée
+es: Marca de mira
+it: Mirino del gioco
+ja: ガンマーク
+
+= Which of the game's four gun marks to use (the Test Menu's GUN MARK choices). Each has its own reload mark with an X. A custom crosshair image below replaces it.
+de: Welche der vier Zielmarken des Spiels benutzt wird (die Auswahl GUN MARK im Testmenü). Jede hat ihre eigene Nachlademarke mit einem X. Ein eigenes Fadenkreuzbild weiter unten ersetzt sie.
+fr: Laquelle des quatre marques de visée du jeu utiliser (les choix GUN MARK du menu de test). Chacune a sa propre marque de rechargement avec un X. Une image de viseur personnalisée ci-dessous la remplace.
+es: Cuál de las cuatro marcas de mira del juego usar (las opciones GUN MARK del menú de test). Cada una tiene su propia marca de recarga con una X. Una imagen de mira personalizada más abajo la sustituye.
+it: Quale dei quattro mirini del gioco usare (le scelte GUN MARK del Test Menu). Ognuno ha il proprio simbolo di ricarica con una X. Un'immagine di mirino personalizzata qui sotto lo sostituisce.
+ja: ゲームの4つのガンマークのどれを使うか（テストメニューのGUN MARKの選択肢）。それぞれにXの付いたリロード用マークがあります。下のカスタム照準画像を設定するとそれに置き換わります。
+
+= Wheel
+de: Rad
+fr: Roue
+es: Rueda
+it: Ruota
+ja: ホイール
+
+= Star
+de: Stern
+fr: Étoile
+es: Estrella
+it: Stella
+ja: スター
+
+= Ring (default)
+de: Ring (Standard)
+fr: Anneau (par défaut)
+es: Anillo (por defecto)
+it: Anello (predefinito)
+ja: リング（標準）
+
+= Brackets
+de: Klammern
+fr: Crochets
+es: Corchetes
+it: Parentesi
+ja: ブラケット
+
+= Reload mark
+de: Nachlademarke
+fr: Marque de rechargement
+es: Marca de recarga
+it: Simbolo di ricarica
+ja: リロードマーク
+
+= With the game's gun marks: while you reload, the mark shows an X in place of the centre dot (the game's own reload mark, as in the home versions), until you can shoot again.
+de: Mit den Zielmarken des Spiels: Beim Nachladen zeigt die Marke ein X anstelle des Mittelpunkts (die Nachlademarke des Spiels, wie in den Heimversionen), bis du wieder schießen kannst.
+fr: Avec les marques de visée du jeu : pendant que vous rechargez, la marque montre un X à la place du point central (la marque de rechargement du jeu, comme dans les versions console), jusqu'à ce que vous puissiez tirer à nouveau.
+es: Con las marcas de mira del juego: mientras recargas, la marca muestra una X en lugar del punto central (la marca de recarga del propio juego, como en las versiones domésticas), hasta que puedas volver a disparar.
+it: Con i mirini del gioco: mentre ricarichi, il mirino mostra una X al posto del punto centrale (il simbolo di ricarica del gioco, come nelle versioni casalinghe), finché non puoi sparare di nuovo.
+ja: ゲームのガンマーク使用時：リロード中は中央の点の代わりにXを表示します（家庭用版と同じゲーム本来のリロードマーク）。再び撃てるようになるまで表示されます。
+
+= Glowing crosshair
+de: Leuchtendes Fadenkreuz
+fr: Viseur lumineux
+es: Mira brillante
+it: Mirino luminoso
+ja: 光る照準
+
+= The crosshair pulses brighter and back, as in the PlayStation 3 version.
+de: Das Fadenkreuz pulsiert heller und wieder zurück, wie in der PlayStation-3-Version.
+fr: Le viseur pulse en s'éclaircissant puis revient, comme dans la version PlayStation 3.
+es: La mira palpita, más brillante y de vuelta, como en la versión de PlayStation 3.
+it: Il mirino pulsa diventando più luminoso e tornando normale, come nella versione PlayStation 3.
+ja: PlayStation 3版のように、照準が明るくなったり戻ったりと脈打ちます。
+
+= Show the gun
+de: Waffe anzeigen
+fr: Afficher l'arme
+es: Mostrar el arma
+it: Mostra il fucile
+ja: 銃を表示
+
+= Keeps your shotgun on screen during play, following your aim, as the home versions do when you play with a gamepad. Off: as in the arcade, it only comes up while you reload.
+de: Hält deine Schrotflinte im Spiel auf dem Bildschirm und lässt sie deinem Ziel folgen, wie in den Heimversionen beim Spielen mit Gamepad. Aus: wie in der Spielhalle erscheint sie nur beim Nachladen.
+fr: Garde votre fusil à pompe à l'écran pendant le jeu, en suivant votre visée, comme les versions console quand on joue à la manette. Désactivé : comme en arcade, il n'apparaît que pendant le rechargement.
+es: Mantiene tu escopeta en pantalla durante el juego, siguiendo tu apuntado, como hacen las versiones domésticas al jugar con mando. Desactivado: como en el arcade, solo aparece mientras recargas.
+it: Tiene il tuo fucile a pompa sullo schermo durante il gioco, seguendo la tua mira, come fanno le versioni casalinghe quando giochi con un gamepad. Disattivato: come nell'arcade, compare solo mentre ricarichi.
+ja: 家庭用版をゲームパッドで遊ぶときのように、プレイ中もショットガンを画面に表示し、照準に合わせて動かします。オフ：アーケード版と同じく、リロード中だけ表示されます。
+
+= Crosshair on menu screens
+de: Fadenkreuz in Menüs
+fr: Viseur dans les menus
+es: Mira en los menús
+it: Mirino nelle schermate dei menu
+ja: メニュー画面での照準
+
+= Also show it on the route and floor choices and the name entry, where you shoot to choose. In play it shows while your shotgun shells are on screen.
+de: Zeigt es auch bei der Routen- und Etagenwahl und der Namenseingabe, wo du zum Auswählen schießt. Im Spiel ist es sichtbar, solange deine Schrotpatronen angezeigt werden.
+fr: L'affiche aussi lors des choix de route et d'étage et de la saisie du nom, où vous tirez pour choisir. En jeu, il s'affiche tant que vos cartouches sont à l'écran.
+es: La muestra también en la elección de ruta y de planta y al introducir el nombre, donde disparas para elegir. En el juego se muestra mientras tus cartuchos están en pantalla.
+it: Lo mostra anche nelle scelte del percorso e del piano e nell'inserimento del nome, dove si spara per scegliere. In gioco è visibile quando le cartucce del tuo fucile sono sullo schermo.
+ja: 撃って選ぶルート選択・フロア選択とネームエントリーでも表示します。プレイ中は、ショットガンの弾が画面に出ている間表示されます。
+
+= Crosshair mounting
+de: Fadenkreuz-Bindung
+fr: Ancrage du viseur
+es: Anclaje de la mira
+it: Posizione del mirino
+ja: 照準の位置
+
+= Mouse Position: the crosshair follows your mouse or gun as you move it (more smooth, less accurate). In-Game Aim: during play it sits where the game itself aims, after the gun adjustment, which is where your shots land; it moves with the game's 60 frames a second (more accurate, less smooth).
+de: Mausposition: Das Fadenkreuz folgt deiner Maus oder Lightgun, während du sie bewegst (flüssiger, weniger genau). Zielpunkt im Spiel: Im Spiel sitzt es dort, wohin das Spiel selbst zielt, nach der Waffenjustierung, also wo deine Schüsse landen; es bewegt sich mit den 60 Bildern pro Sekunde des Spiels (genauer, weniger flüssig).
+fr: Position de la souris : le viseur suit votre souris ou votre pistolet quand vous le déplacez (plus fluide, moins précis). Visée du jeu : en jeu, il se place là où le jeu lui-même vise, après le réglage du pistolet, donc là où vos tirs arrivent ; il bouge aux 60 images par seconde du jeu (plus précis, moins fluide).
+es: Posición del ratón: la mira sigue a tu ratón o pistola según lo mueves (más fluido, menos preciso). Apuntado del juego: durante el juego se coloca donde apunta el propio juego, tras el ajuste de la pistola, que es donde caen tus disparos; se mueve a los 60 fotogramas por segundo del juego (más preciso, menos fluido).
+it: Posizione del mouse: il mirino segue il mouse o la pistola mentre li muovi (più fluido, meno preciso). Mira di gioco: durante il gioco sta dove mira il gioco stesso, dopo la regolazione della pistola, cioè dove arrivano i tuoi colpi; si muove con i 60 fotogrammi al secondo del gioco (più preciso, meno fluido).
+ja: マウスの位置：照準がマウスやガンの動きに合わせて動きます（なめらかですが、精度は下がります）。ゲーム内の狙い：プレイ中は、ガン調整後にゲーム自身が狙っている位置、つまり弾が当たる位置に表示されます。ゲームの毎秒60フレームに合わせて動きます（精度は上がりますが、なめらかさは下がります）。
+
+= Mouse Position
+de: Mausposition
+fr: Position de la souris
+es: Posición del ratón
+it: Posizione del mouse
+ja: マウスの位置
+
+= In-Game Aim
+de: Zielpunkt im Spiel
+fr: Visée du jeu
+es: Apuntado del juego
+it: Mira di gioco
+ja: ゲーム内の狙い
+
+= Crosshair size
+de: Fadenkreuzgröße
+fr: Taille du viseur
+es: Tamaño de la mira
+it: Dimensione del mirino
+ja: 照準の大きさ
+
+= Relative to the window's height (the screen's when fullscreen); 100% is 5% of it across.
+de: Relativ zur Höhe des Fensters (im Vollbild des Bildschirms); 100% sind 5% davon im Durchmesser.
+fr: Par rapport à la hauteur de la fenêtre (de l'écran en plein écran) ; 100% correspond à 5% de celle-ci en largeur.
+es: Relativo a la altura de la ventana (de la pantalla a pantalla completa); 100% es un 5% de ella de ancho.
+it: Rispetto all'altezza della finestra (dello schermo a schermo intero); il 100% corrisponde al 5% di essa in larghezza.
+ja: ウィンドウの高さ（フルスクリーン時は画面の高さ）に対する大きさ。100%でその5%の幅になります。
+
+= Mouse cursor
+de: Mauszeiger
+fr: Curseur de la souris
+es: Cursor del ratón
+it: Cursore del mouse
+ja: マウスカーソル
+
+= Show the system mouse pointer over the game while playing, whether the crosshair is on or off.
+de: Zeigt den Mauszeiger des Systems während des Spiels über dem Spiel, ob das Fadenkreuz an ist oder nicht.
+fr: Affiche le pointeur de la souris du système par-dessus le jeu, que le viseur soit activé ou non.
+es: Muestra el puntero del ratón del sistema sobre el juego mientras juegas, esté la mira activada o no.
+it: Mostra il puntatore del mouse di sistema sopra il gioco mentre giochi, che il mirino sia attivo o no.
+ja: 照準のオン・オフに関係なく、プレイ中にシステムのマウスポインターをゲームの上に表示します。
+
+= Hidden
+de: Versteckt
+fr: Masqué
+es: Oculto
+it: Nascosto
+ja: 非表示
+
+= Shown
+de: Sichtbar
+fr: Affiché
+es: Visible
+it: Visibile
+ja: 表示
+
+= Mouse cursor in the Test Menu
+de: Mauszeiger im Testmenü
+fr: Curseur dans le menu de test
+es: Cursor en el menú de test
+it: Cursore del mouse nel Test Menu
+ja: テストメニューでのマウスカーソル
+
+= Show the system mouse pointer in the game's Test Menu (TEST key), to see where you point while setting up the guns. Always shown while \"Mouse cursor\" above is on.
+de: Zeigt den Mauszeiger des Systems im Testmenü des Spiels (TEST-Taste), damit du beim Einrichten der Waffen siehst, wohin du zeigst. Immer sichtbar, solange \"Mauszeiger\" oben an ist.
+fr: Affiche le pointeur de la souris du système dans le menu de test du jeu (touche TEST), pour voir où vous pointez en réglant les pistolets. Toujours affiché quand \"Curseur de la souris\" ci-dessus est activé.
+es: Muestra el puntero del ratón del sistema en el menú de test del juego (tecla TEST), para ver adónde apuntas al configurar las pistolas. Siempre visible mientras \"Cursor del ratón\" de arriba esté activado.
+it: Mostra il puntatore del mouse di sistema nel Test Menu del gioco (tasto TEST), per vedere dove punti mentre configuri le pistole. Sempre visibile quando \"Cursore del mouse\" qui sopra è attivo.
+ja: ゲームのテストメニュー（TESTキー）でシステムのマウスポインターを表示し、ガンの設定中にどこを指しているか分かるようにします。上の\"マウスカーソル\"がオンのときは常に表示されます。
+
+= Sinden lightgun border
+de: Rand für Sinden-Lightguns
+fr: Bordure pour pistolet Sinden
+es: Borde para pistola Sinden
+it: Bordo per lightgun Sinden
+ja: Sindenライトガン用の枠
+
+= A white border at the screen's edges for Sinden lightguns (their camera finds the screen by it), as thick as this share of the screen height: thicker tracks more reliably, thinner hides less of the picture. Play fullscreen and aim with the system mouse.
+de: Ein weißer Rand an den Bildschirmkanten für Sinden-Lightguns (ihre Kamera findet daran den Bildschirm), so dick wie dieser Anteil der Bildschirmhöhe: dicker wird zuverlässiger erkannt, dünner verdeckt weniger vom Bild. Spiele im Vollbild und ziele mit der Systemmaus.
+fr: Une bordure blanche sur les bords de l'écran pour les pistolets Sinden (leur caméra repère l'écran grâce à elle), aussi épaisse que cette part de la hauteur de l'écran : plus épaisse, le suivi est plus fiable ; plus fine, elle cache moins l'image. Jouez en plein écran et visez avec la souris du système.
+es: Un borde blanco en los bordes de la pantalla para las pistolas Sinden (su cámara encuentra la pantalla gracias a él), tan grueso como esta parte de la altura de la pantalla: más grueso se detecta con más fiabilidad, más fino tapa menos imagen. Juega a pantalla completa y apunta con el ratón del sistema.
+it: Un bordo bianco ai margini dello schermo per le lightgun Sinden (la loro fotocamera trova lo schermo grazie a esso), spesso quanto questa quota dell'altezza dello schermo: più spesso viene rilevato meglio, più sottile nasconde meno immagine. Gioca a schermo intero e mira con il mouse di sistema.
+ja: Sindenライトガン用に、画面の端に白い枠を表示します（ガンのカメラはこれで画面を見つけます）。太さは画面の高さに対するこの割合です。太いほど認識が安定し、細いほど画面が隠れにくくなります。フルスクリーンで遊び、システムのマウスで狙ってください。
+
+= Board ID text
+de: Board-ID-Text
+fr: Texte Board ID
+es: Texto Board ID
+it: Testo ID della scheda
+ja: 基板IDの表示
+
+= The \"MAIN BD ID / MEDIA BD ID\" lines the arcade board prints under the SEGA and WOW logos at start-up and in the attract loop.
+de: Die Zeilen \"MAIN BD ID / MEDIA BD ID\", die die Arcade-Platine beim Start und in der Demoschleife unter die Logos von SEGA und WOW schreibt.
+fr: Les lignes \"MAIN BD ID / MEDIA BD ID\" que la carte d'arcade affiche sous les logos SEGA et WOW au démarrage et dans la boucle de démonstration.
+es: Las líneas \"MAIN BD ID / MEDIA BD ID\" que la placa arcade muestra bajo los logotipos de SEGA y WOW al arrancar y en el modo demostración.
+it: Le righe \"MAIN BD ID / MEDIA BD ID\" che la scheda arcade scrive sotto i loghi SEGA e WOW all'avvio e nella sequenza dimostrativa.
+ja: 起動時とデモ画面で、アーケード基板がSEGAとWOWのロゴの下に出す\"MAIN BD ID / MEDIA BD ID\"の行です。
+
+= Shown (as the arcade)
+de: Sichtbar (wie in der Spielhalle)
+fr: Affiché (comme en arcade)
+es: Visible (como en el arcade)
+it: Visibile (come l'arcade)
+ja: 表示（アーケード版と同じ）
+
+= Recompilation credits
+de: Credits der Recompilation
+fr: Crédits de la recompilation
+es: Créditos de la recompilación
+it: Crediti della ricompilazione
+ja: リコンパイルのクレジット
+
+= The recompilation team's names after the copyright line at the end of the staff roll, in the credits' own lettering (made from your game files).\nWe won't judge you for turning this off...
+de: Die Namen des Recompilation-Teams nach der Copyright-Zeile am Ende des Abspanns, in der Schrift des Abspanns (aus deinen Spieldateien erstellt).\nWir nehmen es dir nicht übel, wenn du das ausschaltest...
+fr: Les noms de l'équipe de recompilation après la ligne de copyright à la fin du générique, dans la police du générique (créés à partir de vos fichiers du jeu).\nOn ne vous jugera pas si vous désactivez ceci...
+es: Los nombres del equipo de la recompilación tras la línea de copyright al final de los créditos, con la tipografía de los propios créditos (creados a partir de tus archivos del juego).\nNo te juzgaremos por desactivar esto...
+it: I nomi del team della ricompilazione dopo la riga del copyright alla fine dei titoli di coda, con i caratteri dei titoli stessi (creati dai tuoi file di gioco).\nNon ti giudicheremo se lo disattivi...
+ja: スタッフロールの最後の著作権表示の後に、リコンパイルチームの名前をクレジットと同じ文字で表示します（お使いのゲームファイルから作成）。\nオフにしても怒りませんよ...
+
+= Audio
+de: Audio
+fr: Audio
+es: Audio
+it: Audio
+ja: オーディオ
+
+= Sound
+de: Ton
+fr: Son
+es: Sonido
+it: Suono
+ja: サウンド
+
+= Master volume
+de: Gesamtlautstärke
+fr: Volume général
+es: Volumen general
+it: Volume principale
+ja: マスター音量
+
+= Loudness of everything: music and sound together.
+de: Lautstärke von allem: Musik und Ton zusammen.
+fr: Volume de tout : musique et sons ensemble.
+es: Volumen de todo: música y sonido juntos.
+it: Volume di tutto: musica ed effetti insieme.
+ja: 全体の音量：音楽と効果音をまとめて。
+
+= 0% (muted)
+de: 0% (stumm)
+fr: 0% (muet)
+es: 0% (silenciado)
+it: 0% (muto)
+ja: 0%（ミュート）
+
+= Music volume
+de: Musiklautstärke
+fr: Volume de la musique
+es: Volumen de la música
+it: Volume della musica
+ja: 音楽の音量
+
+= Loudness of the music tracks (under the master volume).
+de: Lautstärke der Musikstücke (unter der Gesamtlautstärke).
+fr: Volume des musiques (sous le volume général).
+es: Volumen de las pistas de música (bajo el volumen general).
+it: Volume dei brani musicali (sotto il volume principale).
+ja: 音楽の音量（マスター音量の範囲内）。
+
+= Controller speaker volume
+de: Lautstärke des Controller-Lautsprechers
+fr: Volume du haut-parleur de la manette
+es: Volumen del altavoz del mando
+it: Volume dell'altoparlante del controller
+ja: コントローラースピーカーの音量
+
+= Loudness of the sounds from your controller's speaker (Audio > Controller speaker).
+de: Lautstärke der Geräusche aus dem Lautsprecher deines Controllers (Audio > Controller-Lautsprecher).
+fr: Volume des sons du haut-parleur de votre manette (Audio > Haut-parleur de la manette).
+es: Volumen de los sonidos del altavoz de tu mando (Audio > Altavoz del mando).
+it: Volume dei suoni dell'altoparlante del tuo controller (Audio > Altoparlante del controller).
+ja: コントローラーのスピーカーから鳴る音の音量（オーディオ > コントローラーのスピーカー）。
+
+= Sound volume
+de: Tonlautstärke
+fr: Volume des sons
+es: Volumen del sonido
+it: Volume degli effetti
+ja: 効果音の音量
+
+= Loudness of everything that isn't music: guns, voices, enemies and effects (under the master volume).
+de: Lautstärke von allem, was keine Musik ist: Waffen, Stimmen, Gegner und Effekte (unter der Gesamtlautstärke).
+fr: Volume de tout ce qui n'est pas de la musique : armes, voix, ennemis et effets (sous le volume général).
+es: Volumen de todo lo que no es música: armas, voces, enemigos y efectos (bajo el volumen general).
+it: Volume di tutto ciò che non è musica: armi, voci, nemici ed effetti (sotto il volume principale).
+ja: 音楽以外のすべての音量：銃、声、敵、効果音（マスター音量の範囲内）。
+
+= Positioned sounds
+de: Positionierte Geräusche
+fr: Sons positionnés
+es: Sonidos posicionados
+it: Suoni posizionati
+ja: 立体音響の音
+
+= Level of the sounds the game places around you (bosses, the chapter title cards, enemies) against the music, guns and voices. Balanced matches them to the gunshots.
+de: Pegel der Geräusche, die das Spiel um dich herum platziert (Bosse, die Kapiteltitel, Gegner), gegenüber Musik, Waffen und Stimmen. Ausgewogen gleicht sie den Schüssen an.
+fr: Niveau des sons que le jeu place autour de vous (boss, cartons de titre des chapitres, ennemis) par rapport à la musique, aux armes et aux voix. Équilibré les aligne sur les coups de feu.
+es: Nivel de los sonidos que el juego coloca a tu alrededor (jefes, los títulos de capítulo, enemigos) frente a la música, las armas y las voces. Equilibrado los iguala a los disparos.
+it: Livello dei suoni che il gioco colloca intorno a te (boss, schermate dei titoli dei capitoli, nemici) rispetto a musica, armi e voci. Bilanciato li adegua agli spari.
+ja: ゲームがプレイヤーの周りに配置する音（ボス、チャプタータイトル、敵）の、音楽・銃・声に対する大きさ。バランスでは銃声に合わせます。
+
+= Quieter
+de: Leiser
+fr: Plus faible
+es: Más bajo
+it: Più basso
+ja: 小さめ
+
+= Balanced
+de: Ausgewogen
+fr: Équilibré
+es: Equilibrado
+it: Bilanciato
+ja: バランス
+
+= Louder
+de: Lauter
+fr: Plus fort
+es: Más alto
+it: Più alto
+ja: 大きめ
+
+= As in v3
+de: Wie in v3
+fr: Comme en v3
+es: Como en v3
+it: Come nella v3
+ja: v3と同じ
+
+= Original (very loud)
+de: Original (sehr laut)
+fr: Original (très fort)
+es: Original (muy alto)
+it: Originale (molto forte)
+ja: オリジナル（とても大きい）
+
+= Updates
+de: Updates
+fr: Mises à jour
+es: Actualizaciones
+it: Aggiornamenti
+ja: アップデート
+
+= Check for updates
+de: Nach Updates suchen
+fr: Vérifier les mises à jour
+es: Buscar actualizaciones
+it: Cerca aggiornamenti
+ja: アップデートを確認
+
+= When the program starts, look on GitHub for a newer version. If there is one, its changes are shown and you choose whether to update (only the program is replaced: the installed game, settings and saves stay as they are).
+de: Sucht beim Programmstart auf GitHub nach einer neueren Version. Gibt es eine, werden ihre Änderungen angezeigt und du entscheidest, ob aktualisiert wird (nur das Programm wird ersetzt: das installierte Spiel, Einstellungen und Spielstände bleiben, wie sie sind).
+fr: Au démarrage du programme, cherche une version plus récente sur GitHub. S'il y en a une, ses changements sont affichés et vous choisissez de mettre à jour ou non (seul le programme est remplacé : le jeu installé, les réglages et les sauvegardes restent tels quels).
+es: Al iniciar el programa, busca en GitHub una versión más nueva. Si la hay, se muestran sus cambios y tú eliges si actualizar (solo se sustituye el programa: el juego instalado, los ajustes y las partidas guardadas se quedan como están).
+it: All'avvio del programma, cerca su GitHub una versione più recente. Se c'è, vengono mostrate le novità e scegli tu se aggiornare (viene sostituito solo il programma: il gioco installato, le impostazioni e i salvataggi restano come sono).
+ja: プログラムの起動時にGitHubで新しいバージョンを探します。あれば変更内容を表示し、アップデートするかを選べます（置き換わるのはプログラムだけで、インストール済みのゲーム、設定、セーブはそのままです）。
+
+= Game
+de: Spiel
+fr: Jeu
+es: Juego
+it: Gioco
+ja: ゲーム
+
+= Game mode
+de: Spielmodus
+fr: Mode de jeu
+es: Modo de juego
+it: Modalità di gioco
+ja: ゲームモード
+
+= Arcade is the original game. Time Attack is the home versions' mode, found unused in the arcade game's own files: a clock replaces the lives. It runs down as you play, each hit takes time off, and the game ends when it reaches zero. In netplay the host picks the mode in the lobby.
+de: Arcade ist das Originalspiel. Time Attack ist der Modus der Heimversionen, unbenutzt in den Dateien des Arcade-Spiels gefunden: eine Uhr ersetzt die Leben. Sie läuft beim Spielen ab, jeder Treffer kostet Zeit, und das Spiel endet, wenn sie null erreicht. Im Netplay wählt der Host den Modus in der Lobby.
+fr: Arcade est le jeu d'origine. Time Attack est le mode des versions console, retrouvé inutilisé dans les fichiers du jeu d'arcade : un chrono remplace les vies. Il s'écoule pendant que vous jouez, chaque coup reçu enlève du temps, et la partie se termine quand il atteint zéro. En netplay, l'hôte choisit le mode dans le salon.
+es: Arcade es el juego original. Time Attack es el modo de las versiones domésticas, encontrado sin usar en los archivos del propio juego de arcade: un reloj sustituye a las vidas. Corre mientras juegas, cada golpe quita tiempo y la partida termina cuando llega a cero. En netplay, el anfitrión elige el modo en la sala.
+it: Arcade è il gioco originale. Time Attack è la modalità delle versioni casalinghe, trovata inutilizzata nei file del gioco arcade: un timer sostituisce le vite. Scorre mentre giochi, ogni colpo subito toglie tempo e la partita finisce quando arriva a zero. Nel netplay è l'host a scegliere la modalità nella lobby.
+ja: アーケードはオリジナルのゲームです。タイムアタックは家庭用版のモードで、アーケード版のファイルの中に未使用のまま残っていました。ライフの代わりに時間があり、プレイ中に減っていき、攻撃を受けるたびに減り、ゼロになるとゲームオーバーです。ネットプレイではホストがロビーでモードを選びます。
+
+= Arcade
+de: Arcade
+fr: Arcade
+es: Arcade
+it: Arcade
+ja: アーケード
+
+= Time Attack
+de: Time Attack
+fr: Time Attack
+es: Time Attack
+it: Time Attack
+ja: タイムアタック
+
+= Pause key (Esc)
+de: Pausetaste (Esc)
+fr: Touche pause (Échap)
+es: Tecla de pausa (Esc)
+it: Tasto di pausa (Esc)
+ja: ポーズキー（Esc）
+
+= What the pause key does during play: open the pause menu, or quit the game straight away.
+de: Was die Pausetaste im Spiel tut: das Pausemenü öffnen oder das Spiel sofort beenden.
+fr: Ce que fait la touche pause en jeu : ouvrir le menu pause, ou quitter le jeu immédiatement.
+es: Qué hace la tecla de pausa durante el juego: abrir el menú de pausa o salir del juego directamente.
+it: Cosa fa il tasto di pausa durante il gioco: apre il menu di pausa oppure chiude subito il gioco.
+ja: プレイ中にポーズキーを押したときの動作：ポーズメニューを開くか、すぐにゲームを終了します。
+
+= Open the pause menu
+de: Pausemenü öffnen
+fr: Ouvrir le menu pause
+es: Abrir el menú de pausa
+it: Apri il menu di pausa
+ja: ポーズメニューを開く
+
+= Quit the game
+de: Spiel beenden
+fr: Quitter le jeu
+es: Salir del juego
+it: Chiudi il gioco
+ja: ゲームを終了
+
+= Region
+de: Region
+fr: Région
+es: Región
+it: Regione
+ja: 地域
+
+= The cabinet's region, as the Chihiro's system menu sets it. \"From your system\" picks it from your computer's region: USA for the USA and Canada, Japan for Japan, Export anywhere else. \"From the board dump\" keeps the base board EEPROM's setting. Japan shows the Japan-only warning at start-up.
+de: Die Region des Automaten, wie sie das Systemmenü des Chihiro festlegt. \"Von deinem System\" wählt sie nach der Region deines Computers: USA für die USA und Kanada, Japan für Japan, Export überall sonst. \"Aus dem Platinen-Dump\" behält die Einstellung im EEPROM der Basisplatine. Japan zeigt beim Start den Warnhinweis nur für Japan.
+fr: La région de la borne, telle que la définit le menu système de la Chihiro. \"D'après votre système\" la choisit selon la région de votre ordinateur : USA pour les États-Unis et le Canada, Japon pour le Japon, Export partout ailleurs. \"D'après le dump de la carte\" garde le réglage de l'EEPROM de la carte de base. Japon affiche au démarrage l'avertissement réservé au Japon.
+es: La región de la máquina, tal como la fija el menú de sistema de la Chihiro. \"Según tu sistema\" la elige por la región de tu ordenador: USA para Estados Unidos y Canadá, Japón para Japón, Export en cualquier otro lugar. \"Según el volcado de la placa\" mantiene el ajuste de la EEPROM de la placa base. Japón muestra al arrancar el aviso exclusivo de Japón.
+it: La regione del cabinato, come la imposta il menu di sistema del Chihiro. \"Dal tuo sistema\" la sceglie in base alla regione del tuo computer: USA per Stati Uniti e Canada, Giappone per il Giappone, Export altrove. \"Dal dump della scheda\" mantiene l'impostazione della EEPROM della scheda base. Giappone mostra all'avvio l'avviso riservato al Giappone.
+ja: Chihiroのシステムメニューで設定する筐体の地域。\"システムから\"はコンピューターの地域から選びます：アメリカとカナダはUSA、日本はJapan、それ以外はExport。\"基板のダンプから\"はベースボードのEEPROMの設定を使います。Japanでは起動時に日本専用の警告が出ます。
+
+= From your system
+de: Von deinem System
+fr: D'après votre système
+es: Según tu sistema
+it: Dal tuo sistema
+ja: システムから
+
+= From the board dump
+de: Aus dem Platinen-Dump
+fr: D'après le dump de la carte
+es: Según el volcado de la placa
+it: Dal dump della scheda
+ja: 基板のダンプから
+
+= Japan
+de: Japan
+fr: Japon
+es: Japón
+it: Giappone
+ja: 日本
+
+= Export
+de: Export
+fr: Export
+es: Export
+it: Export
+ja: 輸出版
+
+= Game language
+de: Spielsprache
+fr: Langue du jeu
+es: Idioma del juego
+it: Lingua del gioco
+ja: ゲームの言語
+
+= The game's language (the test menu's GAME ASSIGNMENTS > LANGUAGE), for the Export region. Japan always plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there. \"From your system\" uses your computer's language if the game has it, and English otherwise.
+de: Die Sprache des Spiels (GAME ASSIGNMENTS > LANGUAGE im Testmenü), für die Region Export. Japan spielt immer auf Japanisch und die USA auf Englisch. \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde. \"Von deinem System\" nutzt die Sprache deines Computers, wenn das Spiel sie hat, sonst Englisch.
+fr: La langue du jeu (GAME ASSIGNMENTS > LANGUAGE dans le menu de test), pour la région Export. Le Japon joue toujours en japonais et les USA en anglais. \"D'après le menu de test\" garde ce qui y a été réglé en dernier. \"D'après votre système\" utilise la langue de votre ordinateur si le jeu l'a, sinon l'anglais.
+es: El idioma del juego (GAME ASSIGNMENTS > LANGUAGE del menú de test), para la región Export. Japón siempre juega en japonés y USA en inglés. \"Según el menú de test\" mantiene lo último que se fijó allí. \"Según tu sistema\" usa el idioma de tu ordenador si el juego lo tiene, e inglés si no.
+it: La lingua del gioco (GAME ASSIGNMENTS > LANGUAGE nel Test Menu), per la regione Export. Giappone gioca sempre in giapponese e USA in inglese. \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta. \"Dal tuo sistema\" usa la lingua del tuo computer se il gioco la offre, altrimenti l'inglese.
+ja: 輸出版地域でのゲームの言語（テストメニューのGAME ASSIGNMENTS > LANGUAGE）。日本では常に日本語、USAでは英語になります。\"テストメニューから\"は最後にそこで設定したものを使います。\"システムから\"はゲームにあればコンピューターの言語を、なければ英語を使います。
+
+= From the Test Menu
+de: Aus dem Testmenü
+fr: D'après le menu de test
+es: Según el menú de test
+it: Dal Test Menu
+ja: テストメニューから
+
+= Game difficulty
+de: Schwierigkeitsgrad
+fr: Difficulté du jeu
+es: Dificultad del juego
+it: Difficoltà del gioco
+ja: ゲームの難易度
+
+= How hard the game is (the test menu's GAME ASSIGNMENTS > GAME DIFFICULTY). \"From the Test Menu\" keeps what was last set there. In netplay the host's lobby settings are used instead.
+de: Wie schwer das Spiel ist (GAME ASSIGNMENTS > GAME DIFFICULTY im Testmenü). \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde. Im Netplay gelten stattdessen die Lobby-Einstellungen des Hosts.
+fr: La difficulté du jeu (GAME ASSIGNMENTS > GAME DIFFICULTY dans le menu de test). \"D'après le menu de test\" garde ce qui y a été réglé en dernier. En netplay, ce sont les réglages du salon de l'hôte qui s'appliquent.
+es: Lo difícil que es el juego (GAME ASSIGNMENTS > GAME DIFFICULTY del menú de test). \"Según el menú de test\" mantiene lo último que se fijó allí. En netplay se usan en su lugar los ajustes de la sala del anfitrión.
+it: Quanto è difficile il gioco (GAME ASSIGNMENTS > GAME DIFFICULTY nel Test Menu). \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta. Nel netplay si usano invece le impostazioni della lobby dell'host.
+ja: ゲームの難しさ（テストメニューのGAME ASSIGNMENTS > GAME DIFFICULTY）。\"テストメニューから\"は最後にそこで設定したものを使います。ネットプレイではホストのロビー設定が使われます。
+
+= Very easy
+de: Sehr leicht
+fr: Très facile
+es: Muy fácil
+it: Molto facile
+ja: とてもやさしい
+
+= Medium easy
+de: Eher leicht
+fr: Assez facile
+es: Algo fácil
+it: Abbastanza facile
+ja: ややさしい
+
+= Normal
+de: Normal
+fr: Normal
+es: Normal
+it: Normale
+ja: ふつう
+
+= Medium hard
+de: Eher schwer
+fr: Assez difficile
+es: Algo difícil
+it: Abbastanza difficile
+ja: やや難しい
+
+= Very hard
+de: Sehr schwer
+fr: Très difficile
+es: Muy difícil
+it: Molto difficile
+ja: とても難しい
+
+= Initial life
+de: Leben zu Beginn
+fr: Vies de départ
+es: Vidas iniciales
+it: Vite iniziali
+ja: 初期ライフ
+
+= The lives each player starts with (GAME ASSIGNMENTS > INITIAL LIFE). \"From the Test Menu\" keeps what was last set there.
+de: Die Leben, mit denen jeder Spieler startet (GAME ASSIGNMENTS > INITIAL LIFE). \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde.
+fr: Les vies avec lesquelles chaque joueur commence (GAME ASSIGNMENTS > INITIAL LIFE). \"D'après le menu de test\" garde ce qui y a été réglé en dernier.
+es: Las vidas con las que empieza cada jugador (GAME ASSIGNMENTS > INITIAL LIFE). \"Según el menú de test\" mantiene lo último que se fijó allí.
+it: Le vite con cui inizia ogni giocatore (GAME ASSIGNMENTS > INITIAL LIFE). \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta.
+ja: 各プレイヤーが最初に持つライフ（GAME ASSIGNMENTS > INITIAL LIFE）。\"テストメニューから\"は最後にそこで設定したものを使います。
+
+= Max life
+de: Maximale Leben
+fr: Vies maximum
+es: Vidas máximas
+it: Vite massime
+ja: 最大ライフ
+
+= The most lives a player can hold (GAME ASSIGNMENTS > MAX LIFE). Never less than the initial life. \"From the Test Menu\" keeps what was last set there.
+de: Die meisten Leben, die ein Spieler haben kann (GAME ASSIGNMENTS > MAX LIFE). Nie weniger als die Leben zu Beginn. \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde.
+fr: Le plus de vies qu'un joueur peut avoir (GAME ASSIGNMENTS > MAX LIFE). Jamais moins que les vies de départ. \"D'après le menu de test\" garde ce qui y a été réglé en dernier.
+es: El máximo de vidas que puede tener un jugador (GAME ASSIGNMENTS > MAX LIFE). Nunca menos que las vidas iniciales. \"Según el menú de test\" mantiene lo último que se fijó allí.
+it: Il massimo di vite che un giocatore può avere (GAME ASSIGNMENTS > MAX LIFE). Mai meno delle vite iniziali. \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta.
+ja: プレイヤーが持てるライフの最大数（GAME ASSIGNMENTS > MAX LIFE）。初期ライフより少なくはなりません。\"テストメニューから\"は最後にそこで設定したものを使います。
+
+= Blood color
+de: Blutfarbe
+fr: Couleur du sang
+es: Color de la sangre
+it: Colore del sangue
+ja: 血の色
+
+= The colour of the blood (GAME ASSIGNMENTS > BLOOD COLOR). \"From the Test Menu\" keeps what was last set there.
+de: Die Farbe des Blutes (GAME ASSIGNMENTS > BLOOD COLOR). \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde.
+fr: La couleur du sang (GAME ASSIGNMENTS > BLOOD COLOR). \"D'après le menu de test\" garde ce qui y a été réglé en dernier.
+es: El color de la sangre (GAME ASSIGNMENTS > BLOOD COLOR). \"Según el menú de test\" mantiene lo último que se fijó allí.
+it: Il colore del sangue (GAME ASSIGNMENTS > BLOOD COLOR). \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta.
+ja: 血の色（GAME ASSIGNMENTS > BLOOD COLOR）。\"テストメニューから\"は最後にそこで設定したものを使います。
+
+= Red
+de: Rot
+fr: Rouge
+es: Rojo
+it: Rosso
+ja: 赤
+
+= Green
+de: Grün
+fr: Vert
+es: Verde
+it: Verde
+ja: 緑
+
+= Violence
+de: Gewalt
+fr: Violence
+es: Violencia
+it: Violenza
+ja: 暴力表現
+
+= How much gore is shown (GAME ASSIGNMENTS > VIOLENCE). \"From the Test Menu\" keeps what was last set there.
+de: Wie viel Gewaltdarstellung gezeigt wird (GAME ASSIGNMENTS > VIOLENCE). \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde.
+fr: La quantité de gore affichée (GAME ASSIGNMENTS > VIOLENCE). \"D'après le menu de test\" garde ce qui y a été réglé en dernier.
+es: Cuánto gore se muestra (GAME ASSIGNMENTS > VIOLENCE). \"Según el menú de test\" mantiene lo último que se fijó allí.
+it: Quanta violenza viene mostrata (GAME ASSIGNMENTS > VIOLENCE). \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta.
+ja: 残酷表現の度合い（GAME ASSIGNMENTS > VIOLENCE）。\"テストメニューから\"は最後にそこで設定したものを使います。
+
+= Gratuitous
+de: Drastisch
+fr: Extrême
+es: Explícita
+it: Esplicita
+ja: 過激
+
+= Mild
+de: Mild
+fr: Légère
+es: Suave
+it: Moderata
+ja: 控えめ
+
+= Advertise sound
+de: Ton in der Demoschleife
+fr: Son de la démo
+es: Sonido de la demostración
+it: Audio dimostrativo
+ja: デモ中のサウンド
+
+= Sound during the attract mode, while nobody is playing (GAME ASSIGNMENTS > ADVERTISE SOUND). \"From the Test Menu\" keeps what was last set there.
+de: Ton während der Demoschleife, solange niemand spielt (GAME ASSIGNMENTS > ADVERTISE SOUND). \"Aus dem Testmenü\" behält, was dort zuletzt eingestellt wurde.
+fr: Le son pendant la démonstration, quand personne ne joue (GAME ASSIGNMENTS > ADVERTISE SOUND). \"D'après le menu de test\" garde ce qui y a été réglé en dernier.
+es: Sonido durante el modo demostración, mientras nadie juega (GAME ASSIGNMENTS > ADVERTISE SOUND). \"Según el menú de test\" mantiene lo último que se fijó allí.
+it: Audio durante la sequenza dimostrativa, quando nessuno gioca (GAME ASSIGNMENTS > ADVERTISE SOUND). \"Dal Test Menu\" mantiene ciò che è stato impostato lì l'ultima volta.
+ja: 誰も遊んでいないデモ画面中の音（GAME ASSIGNMENTS > ADVERTISE SOUND）。\"テストメニューから\"は最後にそこで設定したものを使います。
+
+= Japan warning screen
+de: Japan-Warnbildschirm
+fr: Écran d'avertissement Japon
+es: Pantalla de aviso de Japón
+it: Schermata di avviso del Giappone
+ja: 日本向け警告画面
+
+= The Japan region's copyright warning at start-up (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", for 10 seconds). Skip goes straight on to the SEGA logo. Always skipped in netplay.
+de: Der Copyright-Hinweis der Region Japan beim Start (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", 10 Sekunden lang). Überspringen geht direkt zum SEGA-Logo. Im Netplay immer übersprungen.
+fr: L'avertissement de copyright de la région Japon au démarrage (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", pendant 10 secondes). Passer va directement au logo SEGA. Toujours passé en netplay.
+es: El aviso de copyright de la región Japón al arrancar (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", durante 10 segundos). Omitir pasa directamente al logotipo de SEGA. Siempre se omite en netplay.
+it: L'avviso di copyright della regione Giappone all'avvio (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", per 10 secondi). Salta passa direttamente al logo SEGA. Sempre saltata nel netplay.
+ja: 起動時に出る日本地域の著作権警告（\"THIS GAME IS TO BE USED ONLY IN JAPAN\"、10秒間）。スキップするとすぐにSEGAロゴに進みます。ネットプレイでは常にスキップされます。
+
+= Show
+de: Anzeigen
+fr: Afficher
+es: Mostrar
+it: Mostra
+ja: 表示する
+
+= Skip
+de: Überspringen
+fr: Passer
+es: Omitir
+it: Salta
+ja: スキップ
+
+= USA age rating screen
+de: USA-Altershinweis
+fr: Écran de classification USA
+es: Pantalla de clasificación de USA
+it: Schermata classificazione USA
+ja: USAの年齢区分画面
+
+= The USA region's AAMA/AMOA parental advisory screen at start-up (about 5 seconds). Skip goes straight on to the SEGA logo. Always skipped in netplay.
+de: Der Elternhinweis AAMA/AMOA der Region USA beim Start (etwa 5 Sekunden). Überspringen geht direkt zum SEGA-Logo. Im Netplay immer übersprungen.
+fr: L'écran d'avertissement parental AAMA/AMOA de la région USA au démarrage (environ 5 secondes). Passer va directement au logo SEGA. Toujours passé en netplay.
+es: La pantalla de aviso parental AAMA/AMOA de la región USA al arrancar (unos 5 segundos). Omitir pasa directamente al logotipo de SEGA. Siempre se omite en netplay.
+it: La schermata di avviso per i genitori AAMA/AMOA della regione USA all'avvio (circa 5 secondi). Salta passa direttamente al logo SEGA. Sempre saltata nel netplay.
+ja: 起動時に出るUSA地域のAAMA/AMOA保護者向け注意画面（約5秒）。スキップするとすぐにSEGAロゴに進みます。ネットプレイでは常にスキップされます。
+
+= Uncensored dialogue
+de: Unzensierte Dialoge
+fr: Dialogues non censurés
+es: Diálogos sin censura
+it: Dialoghi non censurati
+ja: 無修正のセリフ
+
+= Restores the cutscene lines the arcade version toned down, as in the home versions. For example, Lisa's line about her car. Made from your own game files.
+de: Stellt die Zeilen der Zwischensequenzen wieder her, die die Arcade-Version entschärft hat, wie in den Heimversionen. Zum Beispiel Lisas Satz über ihr Auto. Aus deinen eigenen Spieldateien erstellt.
+fr: Rétablit les répliques des cinématiques que la version arcade avait adoucies, comme dans les versions console. Par exemple, la réplique de Lisa sur sa voiture. Créé à partir de vos propres fichiers du jeu.
+es: Recupera las frases de las escenas que la versión arcade suavizó, como en las versiones domésticas. Por ejemplo, la frase de Lisa sobre su coche. Creado a partir de tus propios archivos del juego.
+it: Ripristina le battute dei filmati che la versione arcade aveva attenuato, come nelle versioni casalinghe. Per esempio, la battuta di Lisa sulla sua auto. Creati dai tuoi file di gioco.
+ja: 家庭用版と同じく、アーケード版で控えめにされたムービーのセリフを元に戻します。例えば、リサの車についてのセリフです。お使いのゲームファイルから作成します。
+
+= Coin settings
+de: Münzeinstellungen
+fr: Réglages des pièces
+es: Ajustes de monedas
+it: Impostazioni monete
+ja: コイン設定
+
+= Free play
+de: Freispiel
+fr: Jeu gratuit
+es: Juego gratis
+it: Gioco gratuito
+ja: フリープレイ
+
+= Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board dump\" keeps what the base board EEPROM says.
+de: Starten und fortsetzen, ohne Münzen einzuwerfen (die Münz-/Credit-Einstellung des Chihiro). \"Aus dem Platinen-Dump\" behält, was das EEPROM der Basisplatine sagt.
+fr: Commencer et continuer sans insérer de pièces (le réglage pièces/crédits de la Chihiro). \"D'après le dump de la carte\" garde ce qu'indique l'EEPROM de la carte de base.
+es: Empezar y continuar sin insertar monedas (el ajuste de monedas/créditos de la Chihiro). \"Según el volcado de la placa\" mantiene lo que dice la EEPROM de la placa base.
+it: Inizia e continua senza inserire monete (l'impostazione monete/crediti del Chihiro). \"Dal dump della scheda\" mantiene ciò che dice la EEPROM della scheda base.
+ja: コインを入れずにスタートとコンティニューができます（Chihiroのコイン/クレジット設定）。\"基板のダンプから\"はベースボードのEEPROMの設定を使います。
+
+= Coin chute type
+de: Art des Münzeinwurfs
+fr: Type de monnayeur
+es: Tipo de monedero
+it: Tipo di gettoniera
+ja: コインシューターの種類
+
+= Common: both players share the same credits. Individual: each player has their own credits.
+de: Gemeinsam: Beide Spieler teilen sich dieselben Credits. Einzeln: Jeder Spieler hat eigene Credits.
+fr: Commun : les deux joueurs partagent les mêmes crédits. Individuel : chaque joueur a ses propres crédits.
+es: Común: ambos jugadores comparten los mismos créditos. Individual: cada jugador tiene sus propios créditos.
+it: Comune: entrambi i giocatori condividono gli stessi crediti. Individuale: ogni giocatore ha i propri crediti.
+ja: 共通：両プレイヤーが同じクレジットを共有します。個別：各プレイヤーがそれぞれのクレジットを持ちます。
+
+= Common
+de: Gemeinsam
+fr: Commun
+es: Común
+it: Comune
+ja: 共通
+
+= Individual
+de: Einzeln
+fr: Individuel
+es: Individual
+it: Individuale
+ja: 個別
+
+= Coin to credit rate
+de: Münzen pro Credit
+fr: Pièces par crédit
+es: Monedas por crédito
+it: Rapporto monete/crediti
+ja: コインとクレジットの比率
+
+= How many coins buy how many credits (the Chihiro's COIN CHUTE COIN TO CREDIT RATE). With individual chutes it is the same for both chutes.
+de: Wie viele Münzen wie viele Credits kaufen (COIN CHUTE COIN TO CREDIT RATE des Chihiro). Bei einzelnen Münzeinwürfen gilt es für beide gleich.
+fr: Combien de pièces donnent combien de crédits (COIN CHUTE COIN TO CREDIT RATE de la Chihiro). Avec des monnayeurs individuels, c'est le même pour les deux.
+es: Cuántas monedas compran cuántos créditos (COIN CHUTE COIN TO CREDIT RATE de la Chihiro). Con monederos individuales es igual para los dos.
+it: Quante monete comprano quanti crediti (COIN CHUTE COIN TO CREDIT RATE del Chihiro). Con gettoniere individuali è uguale per entrambe.
+ja: 何枚のコインで何クレジットになるか（ChihiroのCOIN CHUTE COIN TO CREDIT RATE）。個別シューターでは両方とも同じです。
+
+= 1 coin, 1 credit
+de: 1 Münze, 1 Credit
+fr: 1 pièce, 1 crédit
+es: 1 moneda, 1 crédito
+it: 1 moneta, 1 credito
+ja: 1コイン 1クレジット
+
+= 2 coins, 1 credit
+de: 2 Münzen, 1 Credit
+fr: 2 pièces, 1 crédit
+es: 2 monedas, 1 crédito
+it: 2 monete, 1 credito
+ja: 2コイン 1クレジット
+
+= 3 coins, 1 credit
+de: 3 Münzen, 1 Credit
+fr: 3 pièces, 1 crédit
+es: 3 monedas, 1 crédito
+it: 3 monete, 1 credito
+ja: 3コイン 1クレジット
+
+= 4 coins, 1 credit
+de: 4 Münzen, 1 Credit
+fr: 4 pièces, 1 crédit
+es: 4 monedas, 1 crédito
+it: 4 monete, 1 credito
+ja: 4コイン 1クレジット
+
+= 5 coins, 1 credit
+de: 5 Münzen, 1 Credit
+fr: 5 pièces, 1 crédit
+es: 5 monedas, 1 crédito
+it: 5 monete, 1 credito
+ja: 5コイン 1クレジット
+
+= 1 coin, 2 credits
+de: 1 Münze, 2 Credits
+fr: 1 pièce, 2 crédits
+es: 1 moneda, 2 créditos
+it: 1 moneta, 2 crediti
+ja: 1コイン 2クレジット
+
+= 1 coin, 3 credits
+de: 1 Münze, 3 Credits
+fr: 1 pièce, 3 crédits
+es: 1 moneda, 3 créditos
+it: 1 moneta, 3 crediti
+ja: 1コイン 3クレジット
+
+= 1 coin, 4 credits
+de: 1 Münze, 4 Credits
+fr: 1 pièce, 4 crédits
+es: 1 moneda, 4 créditos
+it: 1 moneta, 4 crediti
+ja: 1コイン 4クレジット
+
+= 1 coin, 5 credits
+de: 1 Münze, 5 Credits
+fr: 1 pièce, 5 crédits
+es: 1 moneda, 5 créditos
+it: 1 moneta, 5 crediti
+ja: 1コイン 5クレジット
+
+= Cheats
+de: Cheats
+fr: Triches
+es: Trucos
+it: Trucchi
+ja: チート
+
+= AI Partner
+de: KI-Partner
+fr: Partenaire IA
+es: Compañero IA
+it: Partner IA
+ja: AIパートナー
+
+= Don't want to play solo, or don't have a friend to play with?\nYou can have an AI Partner that will help you throughout the game!\n\nYour partner will improve its skill throughout your playthrough.
+de: Keine Lust, allein zu spielen, oder niemand zum Mitspielen da?\nEin KI-Partner hilft dir durch das ganze Spiel!\n\nDein Partner wird im Laufe deines Durchgangs immer besser.
+fr: Vous ne voulez pas jouer seul, ou vous n'avez personne avec qui jouer ?\nUn partenaire IA peut vous aider tout au long du jeu !\n\nVotre partenaire s'améliore au fil de votre partie.
+es: ¿No quieres jugar solo o no tienes con quién jugar?\n¡Un compañero IA te ayudará durante todo el juego!\n\nTu compañero mejorará su habilidad a lo largo de tu partida.
+it: Non vuoi giocare da solo o non hai nessuno con cui giocare?\nUn partner IA ti aiuterà per tutto il gioco!\n\nIl tuo partner migliorerà la sua abilità nel corso della partita.
+ja: ひとりで遊びたくない、一緒に遊ぶ友達がいない？\nゲームを通して助けてくれるAIパートナーを付けられます！\n\nパートナーはプレイを進めるにつれて腕を上げていきます。
+
+= AI dialogue
+de: KI-Dialoge
+fr: Dialogues de l'IA
+es: Diálogos de la IA
+it: Dialoghi dell'IA
+ja: AIのセリフ
+
+= Your partner can talk to you as you play through the game!\nEach character has their own entertaining and helpful dialogue depending on which player you are.
+de: Dein Partner kann mit dir reden, während du spielst!\nJede Figur hat ihre eigenen unterhaltsamen und hilfreichen Sprüche, je nachdem, welcher Spieler du bist.
+fr: Votre partenaire peut vous parler pendant que vous jouez !\nChaque personnage a ses propres répliques, amusantes et utiles, selon le joueur que vous incarnez.
+es: ¡Tu compañero puede hablarte mientras juegas!\nCada personaje tiene sus propios diálogos, divertidos y útiles, según el jugador que seas.
+it: Il tuo partner può parlarti mentre giochi!\nOgni personaggio ha i suoi dialoghi, divertenti e utili, a seconda del giocatore che sei.
+ja: プレイ中、パートナーが話しかけてきます！\nどのプレイヤーかによって、キャラクターごとに楽しくて役立つセリフがあります。
+
+= Fast-forward
+de: Vorspulen
+fr: Avance rapide
+es: Avance rápido
+it: Avanzamento veloce
+ja: 早送り
+
+= While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to get through a section quickly. Sound and music don't keep up while it's held.
+de: Solange die Taste (Tab, wenn nicht geändert, hier daneben) gehalten wird, läuft das Spiel um diesen Faktor schneller -- um einen Abschnitt schnell hinter sich zu bringen. Ton und Musik halten dabei nicht mit.
+fr: Tant que sa touche (Tab sauf changement, à côté) est maintenue, le jeu tourne autant de fois plus vite -- pour passer rapidement un passage. Le son et la musique ne suivent pas pendant ce temps.
+es: Mientras se mantiene su tecla (Tab si no se ha cambiado, aquí al lado), el juego va estas veces más rápido -- para pasar deprisa una sección. El sonido y la música no siguen el ritmo mientras tanto.
+it: Mentre il suo tasto (Tab se non modificato, qui accanto) è premuto, il gioco va tante volte più veloce -- per superare rapidamente una sezione. Suoni e musica non tengono il passo mentre è premuto.
+ja: キー（変更していなければTab、この横で設定）を押している間、ゲームがこの倍の速さで進みます -- 区間を素早く進めたいときに。押している間、音と音楽は追いつきません。
+
+= Show score
+de: Punkte anzeigen
+fr: Afficher le score
+es: Mostrar puntuación
+it: Mostra il punteggio
+ja: スコアを表示
+
+= Always shows the score during play, as the attract-screen trigger code does.
+de: Zeigt die Punkte im Spiel immer an, wie der Abzugscode im Titelbildschirm.
+fr: Affiche toujours le score en jeu, comme le fait le code à la gâchette de l'écran titre.
+es: Muestra siempre la puntuación durante el juego, como hace el código del gatillo en la pantalla de título.
+it: Mostra sempre il punteggio durante il gioco, come fa il codice con il grilletto nella schermata dimostrativa.
+ja: デモ画面のトリガーコマンドと同じく、プレイ中に常にスコアを表示します。
+
+= Off Screen Reload
+de: Nachladen am Bildrand
+fr: Rechargement au bord de l'écran
+es: Recarga en el borde de la pantalla
+it: Ricarica fuori schermo
+ja: 画面外リロード
+
+= Aiming at the edge of the screen reloads the shotgun, as shooting off screen does in other gun games. The crosshair hides while you aim there.
+de: Zielen auf den Bildschirmrand lädt die Schrotflinte nach, wie das Schießen neben den Bildschirm in anderen Lightgun-Spielen. Das Fadenkreuz verschwindet, solange du dorthin zielst.
+fr: Viser le bord de l'écran recharge le fusil, comme tirer hors de l'écran dans d'autres jeux de tir. Le viseur se masque tant que vous visez là.
+es: Apuntar al borde de la pantalla recarga la escopeta, como disparar fuera de la pantalla en otros juegos de pistola. La mira se oculta mientras apuntas ahí.
+it: Mirare al bordo dello schermo ricarica il fucile, come sparare fuori dallo schermo in altri giochi con pistola. Il mirino si nasconde mentre miri lì.
+ja: 他のガンゲームで画面外を撃つのと同じく、画面の端を狙うとショットガンをリロードします。そこを狙っている間は照準が隠れます。
+
+= Slower reloading
+de: Langsameres Nachladen
+fr: Rechargement plus lent
+es: Recarga más lenta
+it: Ricarica più lenta
+ja: 遅めのリロード
+
+= A reload takes about half as long again as the arcade's (0.55 seconds against 0.35), nearer the pace of the home versions. Does nothing with Instant Reload on.
+de: Nachladen dauert etwa anderthalbmal so lang wie in der Spielhalle (0,55 Sekunden statt 0,35), näher am Tempo der Heimversionen. Hat mit Sofort nachladen keine Wirkung.
+fr: Un rechargement dure environ une fois et demie celui de l'arcade (0,55 seconde contre 0,35), plus proche du rythme des versions console. Sans effet avec Rechargement instantané.
+es: Una recarga tarda aproximadamente una vez y media lo que en el arcade (0,55 segundos frente a 0,35), más cerca del ritmo de las versiones domésticas. No hace nada con Recarga instantánea activada.
+it: Una ricarica dura circa una volta e mezza quella dell'arcade (0,55 secondi contro 0,35), più vicino al ritmo delle versioni casalinghe. Non fa nulla con Ricarica istantanea attiva.
+ja: リロードにアーケード版の約1.5倍の時間がかかります（0.35秒に対して0.55秒）。家庭用版のペースに近くなります。インスタントリロードがオンのときは効果がありません。
+
+= Infinite ammo
+de: Unendlich Munition
+fr: Munitions infinies
+es: Munición infinita
+it: Munizioni infinite
+ja: 弾数無限
+
+= The shotgun never runs out of shells (no reloading needed).
+de: Der Schrotflinte gehen die Patronen nie aus (kein Nachladen nötig).
+fr: Le fusil n'est jamais à court de cartouches (pas besoin de recharger).
+es: La escopeta nunca se queda sin cartuchos (no hace falta recargar).
+it: Il fucile non finisce mai le cartucce (non serve ricaricare).
+ja: ショットガンの弾が切れません（リロード不要）。
+
+= Infinite lives
+de: Unendlich Leben
+fr: Vies infinies
+es: Vidas infinitas
+it: Vite infinite
+ja: ライフ無限
+
+= Getting hit doesn't cost a life.
+de: Ein Treffer kostet kein Leben.
+fr: Être touché ne coûte pas de vie.
+es: Recibir un golpe no cuesta una vida.
+it: Essere colpiti non costa una vita.
+ja: 攻撃を受けてもライフが減りません。
+
+= Rapid Fire
+de: Dauerfeuer
+fr: Tir rapide
+es: Fuego rápido
+it: Fuoco rapido
+ja: 連射
+
+= Hold the trigger and the shotgun keeps firing, about 15 shots a second, until it is empty. With Infinite ammo it never stops.
+de: Halte den Abzug und die Schrotflinte feuert weiter, etwa 15 Schüsse pro Sekunde, bis sie leer ist. Mit Unendlich Munition hört sie nie auf.
+fr: Maintenez la gâchette et le fusil continue de tirer, environ 15 coups par seconde, jusqu'à ce qu'il soit vide. Avec Munitions infinies, il ne s'arrête jamais.
+es: Mantén el gatillo y la escopeta sigue disparando, unos 15 disparos por segundo, hasta vaciarse. Con Munición infinita no para nunca.
+it: Tieni premuto il grilletto e il fucile continua a sparare, circa 15 colpi al secondo, finché non è scarico. Con Munizioni infinite non si ferma mai.
+ja: トリガーを押し続けると、弾が切れるまで毎秒約15発撃ち続けます。弾数無限なら止まりません。
+
+= Instant Reload
+de: Sofort nachladen
+fr: Rechargement instantané
+es: Recarga instantánea
+it: Ricarica istantanea
+ja: インスタントリロード
+
+= The shotgun is full again the moment you reload: no pump and no wait.
+de: Die Schrotflinte ist beim Nachladen sofort wieder voll: kein Pumpen und kein Warten.
+fr: Le fusil est de nouveau plein dès que vous rechargez : pas de pompe ni d'attente.
+es: La escopeta vuelve a estar llena en cuanto recargas: sin bombeo y sin espera.
+it: Il fucile è di nuovo carico nell'istante in cui ricarichi: niente pompa e niente attesa.
+ja: リロードした瞬間にショットガンが満タンになります：ポンプも待ち時間もなし。
+
+= Stage Selection
+de: Kapitelwahl
+fr: Sélection du chapitre
+es: Selección de capítulo
+it: Selezione del livello
+ja: ステージセレクト
+
+= On: PLAY starts the game straight at the chapter below, with free play and a common coin chute for this run only (your coin settings are not changed). The START buttons are pressed for you, and the game carries on into the next chapters after that one.
+de: An: PLAY startet das Spiel direkt im Kapitel unten, mit Freispiel und gemeinsamem Münzeinwurf nur für diesen Durchgang (deine Münzeinstellungen werden nicht geändert). Die START-Knöpfe werden für dich gedrückt, und das Spiel geht danach in die nächsten Kapitel weiter.
+fr: Activé : PLAY lance le jeu directement au chapitre ci-dessous, en jeu gratuit et avec un monnayeur commun pour cette partie seulement (vos réglages des pièces ne sont pas modifiés). Les boutons START sont pressés pour vous, et le jeu continue ensuite dans les chapitres suivants.
+es: Activado: PLAY inicia el juego directamente en el capítulo de abajo, con juego gratis y monedero común solo para esta partida (tus ajustes de monedas no se cambian). Los botones START se pulsan por ti, y el juego continúa después con los capítulos siguientes.
+it: Attivato: PLAY avvia il gioco direttamente dal capitolo qui sotto, con gioco gratuito e gettoniera comune solo per questa partita (le tue impostazioni delle monete non cambiano). I pulsanti START vengono premuti al posto tuo e il gioco prosegue poi nei capitoli successivi.
+ja: オン：PLAYで下のチャプターからすぐにゲームを始めます。今回だけフリープレイと共通コインシューターになります（コイン設定は変わりません）。STARTボタンは自動で押され、そのチャプターの後も次のチャプターへと進みます。
+
+= Chapter
+de: Kapitel
+fr: Chapitre
+es: Capítulo
+it: Capitolo
+ja: チャプター
+
+= The chapter the game starts at. Chapters 1 to 4 each start on one fixed route (the route choice is skipped); Chapter 5 is the final chapter.
+de: Das Kapitel, in dem das Spiel startet. Die Kapitel 1 bis 4 beginnen jeweils auf einer festen Route (die Routenwahl wird übersprungen); Kapitel 5 ist das letzte Kapitel.
+fr: Le chapitre où le jeu commence. Les chapitres 1 à 4 commencent chacun sur une route fixe (le choix de route est passé) ; le chapitre 5 est le dernier chapitre.
+es: El capítulo en el que empieza el juego. Los capítulos 1 a 4 empiezan cada uno en una ruta fija (se omite la elección de ruta); el capítulo 5 es el capítulo final.
+it: Il capitolo da cui parte il gioco. I capitoli da 1 a 4 iniziano ciascuno su un percorso fisso (la scelta del percorso viene saltata); il Capitolo 5 è il capitolo finale.
+ja: ゲームを始めるチャプター。チャプター1から4はそれぞれ決まったルートで始まります（ルート選択は飛ばされます）。チャプター5は最終チャプターです。
+
+= Prologue (Chapter 0)
+de: Prolog (Kapitel 0)
+fr: Prologue (chapitre 0)
+es: Prólogo (capítulo 0)
+it: Prologo (Capitolo 0)
+ja: プロローグ（チャプター0）
+
+= Chapter 1
+de: Kapitel 1
+fr: Chapitre 1
+es: Capítulo 1
+it: Capitolo 1
+ja: チャプター1
+
+= Chapter 2
+de: Kapitel 2
+fr: Chapitre 2
+es: Capítulo 2
+it: Capitolo 2
+ja: チャプター2
+
+= Chapter 3
+de: Kapitel 3
+fr: Chapitre 3
+es: Capítulo 3
+it: Capitolo 3
+ja: チャプター3
+
+= Chapter 4
+de: Kapitel 4
+fr: Chapitre 4
+es: Capítulo 4
+it: Capitolo 4
+ja: チャプター4
+
+= Chapter 5 (final chapter)
+de: Kapitel 5 (letztes Kapitel)
+fr: Chapitre 5 (dernier chapitre)
+es: Capítulo 5 (capítulo final)
+it: Capitolo 5 (capitolo finale)
+ja: チャプター5（最終チャプター）
+
+= Ending only
+de: Nur das Ende
+fr: Fin uniquement
+es: Solo el final
+it: Solo il finale
+ja: エンディングのみ
+
+= Reversed Stage
+de: Umgekehrter Abschnitt
+fr: Niveau inversé
+es: Fase invertida
+it: Livello al contrario
+ja: 逆ルート
+
+= Chapters 2 to 4 only. Plays the chapter's stage in reverse, as the game does depending on the route you took before it.
+de: Nur Kapitel 2 bis 4. Spielt den Abschnitt des Kapitels rückwärts, wie es das Spiel je nach der zuvor genommenen Route tut.
+fr: Chapitres 2 à 4 seulement. Joue le niveau du chapitre à l'envers, comme le fait le jeu selon la route prise avant.
+es: Solo capítulos 2 a 4. Juega la fase del capítulo al revés, como hace el juego según la ruta que tomaste antes.
+it: Solo capitoli da 2 a 4. Gioca il livello del capitolo al contrario, come fa il gioco a seconda del percorso preso prima.
+ja: チャプター2から4のみ。その前に通ったルートによってゲームがそうするように、チャプターのステージを逆向きに遊びます。
+
+= Start as
+de: Starten als
+fr: Commencer en tant que
+es: Empezar como
+it: Inizia come
+ja: スタートするプレイヤー
+
+= Whose START button is pressed: Player 1, Player 2, or both.
+de: Wessen START-Knopf gedrückt wird: Spieler 1, Spieler 2 oder beide.
+fr: Le bouton START de qui est pressé : joueur 1, joueur 2, ou les deux.
+es: De quién se pulsa el botón START: jugador 1, jugador 2 o ambos.
+it: Di chi viene premuto il pulsante START: Giocatore 1, Giocatore 2 o entrambi.
+ja: どのSTARTボタンを押すか：プレイヤー1、プレイヤー2、または両方。
+
+= Controls
+de: Steuerung
+fr: Commandes
+es: Controles
+it: Comandi
+ja: 操作
+
+= Controller API
+de: Controller-API
+fr: API des manettes
+es: API de mandos
+it: API dei controller
+ja: コントローラーAPI
+
+= Windows: which system API reads controllers (Auto lets SDL choose per device). Linux always uses evdev.
+de: Windows: welche System-API Controller liest (Auto lässt SDL je Gerät wählen). Linux nutzt immer evdev.
+fr: Windows : quelle API système lit les manettes (Auto laisse SDL choisir par appareil). Linux utilise toujours evdev.
+es: Windows: qué API del sistema lee los mandos (Auto deja que SDL elija por dispositivo). Linux siempre usa evdev.
+it: Windows: quale API di sistema legge i controller (Auto lascia scegliere a SDL per ogni dispositivo). Linux usa sempre evdev.
+ja: Windows：コントローラーを読み取るシステムAPI（自動ではSDLがデバイスごとに選びます）。Linuxは常にevdevを使います。
+
+= Gamepad aim speed
+de: Zielgeschwindigkeit des Gamepads
+fr: Vitesse de visée à la manette
+es: Velocidad de apuntado con mando
+it: Velocità di mira del gamepad
+ja: ゲームパッドの照準速度
+
+= How fast a gamepad stick moves the crosshair.
+de: Wie schnell ein Gamepad-Stick das Fadenkreuz bewegt.
+fr: La vitesse à laquelle un stick de manette déplace le viseur.
+es: La rapidez con la que un stick del mando mueve la mira.
+it: Quanto velocemente una levetta del gamepad muove il mirino.
+ja: ゲームパッドのスティックで照準が動く速さ。
+
+= Motion sensitivity, left and right
+de: Bewegungsempfindlichkeit horizontal
+fr: Sensibilité mouvement horizontale
+es: Sensibilidad movimiento horizontal
+it: Sensibilità movimento orizzontale
+ja: モーション感度（左右）
+
+= Aim with \"Gamepad (motion)\": how far the crosshair moves sideways as you turn the gamepad.
+de: Zielen mit \"Gamepad (Bewegung)\": wie weit sich das Fadenkreuz seitlich bewegt, wenn du das Gamepad drehst.
+fr: Viser avec \"Manette (mouvement)\" : de combien le viseur se déplace sur les côtés quand vous tournez la manette.
+es: Apuntar con \"Mando (movimiento)\": cuánto se mueve la mira hacia los lados al girar el mando.
+it: Mira con \"Gamepad (movimento)\": di quanto si sposta il mirino di lato quando ruoti il gamepad.
+ja: \"ゲームパッド（モーション）\"で狙うとき：ゲームパッドを回したときの照準の左右の移動量。
+
+= Motion sensitivity, up and down
+de: Bewegungsempfindlichkeit vertikal
+fr: Sensibilité mouvement verticale
+es: Sensibilidad movimiento vertical
+it: Sensibilità movimento verticale
+ja: モーション感度（上下）
+
+= Aim with \"Gamepad (motion)\": how far the crosshair moves up and down as you tilt the gamepad.
+de: Zielen mit \"Gamepad (Bewegung)\": wie weit sich das Fadenkreuz nach oben und unten bewegt, wenn du das Gamepad neigst.
+fr: Viser avec \"Manette (mouvement)\" : de combien le viseur se déplace de haut en bas quand vous inclinez la manette.
+es: Apuntar con \"Mando (movimiento)\": cuánto se mueve la mira arriba y abajo al inclinar el mando.
+it: Mira con \"Gamepad (movimento)\": di quanto si sposta il mirino su e giù quando inclini il gamepad.
+ja: \"ゲームパッド（モーション）\"で狙うとき：ゲームパッドを傾けたときの照準の上下の移動量。
+
+= Gamepad vibration
+de: Gamepad-Vibration
+fr: Vibration de la manette
+es: Vibración del mando
+it: Vibrazione del gamepad
+ja: ゲームパッドの振動
+
+= A short click of vibration when your shotgun fires, and a heavy one when you take a hit.
+de: Ein kurzer Vibrationsstoß, wenn deine Schrotflinte feuert, und ein starker, wenn du getroffen wirst.
+fr: Une courte vibration quand votre fusil tire, et une forte quand vous êtes touché.
+es: Un toque corto de vibración cuando dispara tu escopeta, y uno fuerte cuando recibes un golpe.
+it: Un breve colpo di vibrazione quando il tuo fucile spara e uno forte quando vieni colpito.
+ja: ショットガンを撃ったときに短く、攻撃を受けたときに強く振動します。
+
+= DualSense adaptive triggers
+de: Adaptive Trigger des DualSense
+fr: Gâchettes adaptatives DualSense
+es: Gatillos adaptativos del DualSense
+it: Grilletti adattivi DualSense
+ja: DualSenseのアダプティブトリガー
+
+= The DualSense's triggers take the feel of what they're bound to: a gun trigger's break for Trigger (while your crosshair is up), a shotgun pump's resistance for Reload.
+de: Die Trigger des DualSense fühlen sich an wie das, womit sie belegt sind: der Druckpunkt eines Abzugs für Abzug (solange dein Fadenkreuz zu sehen ist), der Widerstand einer Pumpe für Nachladen.
+fr: Les gâchettes de la DualSense prennent la sensation de ce qui leur est assigné : le point dur d'une détente pour Gâchette (tant que votre viseur est affiché), la résistance d'une pompe pour Recharger.
+es: Los gatillos del DualSense toman el tacto de lo que tienen asignado: el punto de rotura de un gatillo para Gatillo (mientras tu mira está visible), la resistencia de un bombeo de escopeta para Recargar.
+it: I grilletti del DualSense prendono la sensazione di ciò a cui sono assegnati: lo scatto del grilletto di un'arma per Grilletto (quando il tuo mirino è visibile), la resistenza della pompa di un fucile per Ricarica.
+ja: DualSenseのトリガーが割り当てに合わせた感触になります：トリガーでは銃の引き金の手ごたえ（照準が出ている間）、リロードではショットガンのポンプの抵抗。
+
+= Controller speaker
+de: Controller-Lautsprecher
+fr: Haut-parleur de la manette
+es: Altavoz del mando
+it: Altoparlante del controller
+ja: コントローラーのスピーカー
+
+= Your own gun sounds, hits, bonus item pickups and menu sounds (choices, coins, start) also come out of the speaker in your DualSense or DualShock 4. Your character's lines do too, unless you pick without voice dialogue. The controller has to be plugged in with a USB cable: over Bluetooth it stays silent.
+de: Deine eigenen Schussgeräusche, Treffer, eingesammelten Bonusgegenstände und Menügeräusche (Auswahl, Münzen, Start) kommen auch aus dem Lautsprecher deines DualSense oder DualShock 4. Die Sätze deiner Figur auch, außer bei „ohne Sprachdialog“. Der Controller muss per USB-Kabel angeschlossen sein, über Bluetooth bleibt er stumm.
+fr: Vos propres bruits de tir, les coups reçus, les objets bonus ramassés et les sons des menus (choix, pièces, départ) sortent aussi du haut-parleur de votre DualSense ou DualShock 4. Les répliques de votre personnage aussi, sauf avec « sans les dialogues ». La manette doit être branchée avec un câble USB, en Bluetooth elle reste muette.
+es: Tus propios disparos, los golpes que recibes, los objetos de bonificación que recoges y los sonidos de menú (elecciones, monedas, inicio) también suenan por el altavoz de tu DualSense o DualShock 4. Las frases de tu personaje también, salvo con «sin diálogos». El mando tiene que estar conectado con un cable USB, por Bluetooth se queda en silencio.
+it: I tuoi spari, i colpi subiti, gli oggetti bonus raccolti e i suoni dei menu (scelte, monete, avvio) escono anche dall'altoparlante del tuo DualSense o DualShock 4. Anche le battute del tuo personaggio, tranne con «senza i dialoghi». Il controller deve essere collegato con un cavo USB, via Bluetooth resta muto.
+ja: 自分の銃声、被弾、ボーナスアイテムの取得音、メニューの音（選択、コイン投入、スタート）がDualSenseやDUALSHOCK 4のスピーカーからも鳴ります。「ボイスなし」以外ではキャラクターのセリフも鳴ります。コントローラーはUSBケーブルで接続する必要があります。Bluetoothでは鳴りません。
+
+= On, without voice dialogue
+de: An, ohne Sprachdialog
+fr: Activé, sans les dialogues
+es: Activado, sin diálogos
+it: Attivo, senza i dialoghi
+ja: オン（ボイスなし）
+
+= On, only bonus items
+de: An, nur Bonusgegenstände
+fr: Activé, objets bonus seulement
+es: Activado, solo objetos de bonificación
+it: Attivo, solo oggetti bonus
+ja: オン（ボーナスアイテムのみ）
+
+= On, only voice dialogue
+de: An, nur Sprachdialoge
+fr: Activé, dialogues seulement
+es: Activado, solo diálogos
+it: Attivo, solo dialoghi
+ja: オン（会話の音声のみ）
+
+= On, no gun sounds
+de: An, ohne Waffengeräusche
+fr: Activé, sans les sons du pistolet
+es: Activado, sin sonidos del arma
+it: Attivo, senza suoni della pistola
+ja: オン（銃の音なし）
+
+= On, only menu sounds
+de: An, nur Menügeräusche
+fr: Activé, sons des menus seulement
+es: Activado, solo sonidos de menú
+it: Attivo, solo suoni dei menu
+ja: オン（メニューの音のみ）
+
+= On, only gun sounds
+de: An, nur Schussgeräusche
+fr: Activé, bruits de tir seulement
+es: Activado, solo disparos
+it: Attivo, solo spari
+ja: オン（銃声のみ）
+
+= Recoil / lamp outputs
+de: Rückstoß- / Lampenausgaben
+fr: Sorties recul / lampes
+es: Salidas de retroceso / luces
+it: Uscite rinculo / lampade
+ja: リコイル/ランプ出力
+
+= Sends the game's outputs the way MAME does, for MAMEHooker, QMamehook and similar tools (gun recoil, rumble, lamps): P1/P2_CtmRecoil at each shot, _Ammo, _Clip, _Life, _Damaged when hit, _LmpStart, under the game name \"hotd3\". Windows: MAME's window messages; all systems: TCP port 8000, reachable from this PC only.
+de: Sendet die Ausgaben des Spiels so wie MAME, für MAMEHooker, QMamehook und ähnliche Programme (Rückstoß, Vibration, Lampen): P1/P2_CtmRecoil bei jedem Schuss, _Ammo, _Clip, _Life, _Damaged bei Treffern, _LmpStart, unter dem Spielnamen \"hotd3\". Windows: die Fensternachrichten von MAME; alle Systeme: TCP-Port 8000, nur von diesem PC aus erreichbar.
+fr: Envoie les sorties du jeu comme le fait MAME, pour MAMEHooker, QMamehook et outils similaires (recul, vibration, lampes) : P1/P2_CtmRecoil à chaque tir, _Ammo, _Clip, _Life, _Damaged quand on est touché, _LmpStart, sous le nom de jeu \"hotd3\". Windows : les messages de fenêtre de MAME ; tous systèmes : port TCP 8000, accessible depuis ce PC seulement.
+es: Envía las salidas del juego como lo hace MAME, para MAMEHooker, QMamehook y herramientas similares (retroceso, vibración, luces): P1/P2_CtmRecoil en cada disparo, _Ammo, _Clip, _Life, _Damaged al recibir un golpe, _LmpStart, con el nombre de juego \"hotd3\". Windows: los mensajes de ventana de MAME; todos los sistemas: puerto TCP 8000, accesible solo desde este PC.
+it: Invia le uscite del gioco come fa MAME, per MAMEHooker, QMamehook e strumenti simili (rinculo, vibrazione, lampade): P1/P2_CtmRecoil a ogni colpo, _Ammo, _Clip, _Life, _Damaged quando si viene colpiti, _LmpStart, con il nome di gioco \"hotd3\". Windows: i messaggi di finestra di MAME; tutti i sistemi: porta TCP 8000, raggiungibile solo da questo PC.
+ja: MAMEHooker、QMamehookなどのツール用に、MAMEと同じ方法でゲームの出力を送ります（銃のリコイル、振動、ランプ）：撃つたびにP1/P2_CtmRecoil、_Ammo、_Clip、_Life、被弾時に_Damaged、_LmpStart。ゲーム名は\"hotd3\"です。Windows：MAMEのウィンドウメッセージ。すべてのシステム：TCPポート8000（このPCからのみ接続可能）。
+
+= Recoil output length
+de: Länge der Rückstoßausgabe
+fr: Durée de la sortie recul
+es: Duración de la salida de retroceso
+it: Durata dell'uscita rinculo
+ja: リコイル出力の長さ
+
+= How long P1/P2_CtmRecoil stays on for each shot. Longer for rumble motors, shorter or longer to suit your solenoid. (Shots closer together than this still give one pulse each.)
+de: Wie lange P1/P2_CtmRecoil bei jedem Schuss an bleibt. Länger für Vibrationsmotoren, kürzer oder länger passend zu deinem Hubmagneten. (Schüsse, die dichter aufeinander folgen, geben trotzdem je einen Impuls.)
+fr: Combien de temps P1/P2_CtmRecoil reste actif à chaque tir. Plus long pour les moteurs de vibration, plus court ou plus long selon votre solénoïde. (Des tirs plus rapprochés que cela donnent quand même une impulsion chacun.)
+es: Cuánto tiempo sigue activo P1/P2_CtmRecoil en cada disparo. Más largo para motores de vibración, más corto o más largo según tu solenoide. (Los disparos más seguidos que esto siguen dando un pulso cada uno.)
+it: Per quanto tempo P1/P2_CtmRecoil resta attivo a ogni colpo. Più lungo per i motori di vibrazione, più corto o più lungo secondo il tuo solenoide. (Anche i colpi più ravvicinati di così danno un impulso ciascuno.)
+ja: 1発ごとにP1/P2_CtmRecoilがオンになっている時間。振動モーターには長めに、ソレノイドに合わせて短めか長めに。（これより短い間隔の連射でも、1発ごとに1回のパルスになります。）
+
+= 50 ms (default)
+de: 50 ms (Standard)
+fr: 50 ms (par défaut)
+es: 50 ms (por defecto)
+it: 50 ms (predefinito)
+ja: 50 ms（標準）
+
+= Damage output length
+de: Länge der Schadensausgabe
+fr: Durée de la sortie dégâts
+es: Duración de la salida de daño
+it: Durata dell'uscita danno
+ja: ダメージ出力の長さ
+
+= How long P1/P2_Damaged stays on when the player is hit.
+de: Wie lange P1/P2_Damaged an bleibt, wenn der Spieler getroffen wird.
+fr: Combien de temps P1/P2_Damaged reste actif quand le joueur est touché.
+es: Cuánto tiempo sigue activo P1/P2_Damaged cuando el jugador recibe un golpe.
+it: Per quanto tempo P1/P2_Damaged resta attivo quando il giocatore viene colpito.
+ja: プレイヤーが攻撃を受けたときにP1/P2_Damagedがオンになっている時間。
+
+= 250 ms (default)
+de: 250 ms (Standard)
+fr: 250 ms (par défaut)
+es: 250 ms (por defecto)
+it: 250 ms (predefinito)
+ja: 250 ms（標準）
+
+= Files
+de: Dateien
+fr: Fichiers
+es: Archivos
+it: File
+ja: ファイル
+
+= Netplay
+de: Netplay
+fr: Netplay
+es: Netplay
+it: Netplay
+ja: ネットプレイ
+
+= Launcher
+de: Launcher
+fr: Lanceur
+es: Lanzador
+it: Launcher
+ja: ランチャー
+
+= Menu language
+de: Menüsprache
+fr: Langue des menus
+es: Idioma de los menús
+it: Lingua dei menu
+ja: メニューの言語
+
+= The language of this launcher and the pause menu. \"From your system\" uses your computer's language if it is one of these, and English otherwise. The game's own language is set on the Game page.
+de: Die Sprache dieses Launchers und des Pausemenüs. \"Von deinem System\" nutzt die Sprache deines Computers, wenn sie eine von diesen ist, sonst Englisch. Die Sprache des Spiels selbst wird auf der Seite Spiel eingestellt.
+fr: La langue de ce lanceur et du menu pause. \"D'après votre système\" utilise la langue de votre ordinateur si c'est l'une de celles-ci, sinon l'anglais. La langue du jeu lui-même se règle sur la page Jeu.
+es: El idioma de este lanzador y del menú de pausa. \"Según tu sistema\" usa el idioma de tu ordenador si es uno de estos, e inglés si no. El idioma del propio juego se ajusta en la página Juego.
+it: La lingua di questo launcher e del menu di pausa. \"Dal tuo sistema\" usa la lingua del tuo computer se è una di queste, altrimenti l'inglese. La lingua del gioco si imposta nella pagina Gioco.
+ja: このランチャーとポーズメニューの言語。\"システムから\"は、これらの中にあればコンピューターの言語を、なければ英語を使います。ゲーム自体の言語はゲームのページで設定します。
+
+= Show this launcher
+de: Diesen Launcher anzeigen
+fr: Afficher ce lanceur
+es: Mostrar este lanzador
+it: Mostra questo launcher
+ja: このランチャーを表示
+
+= When skipped, start with --launcher to see it again.
+de: Wenn übersprungen, starte mit --launcher, um ihn wieder zu sehen.
+fr: S'il est passé, démarrez avec --launcher pour le revoir.
+es: Si se omite, inicia con --launcher para volver a verlo.
+it: Se viene saltato, avvia con --launcher per rivederlo.
+ja: スキップした場合、--launcherを付けて起動すると再び表示されます。
+
+= At every start
+de: Bei jedem Start
+fr: À chaque démarrage
+es: En cada inicio
+it: A ogni avvio
+ja: 毎回起動時に
+
+= Skip it
+de: Überspringen
+fr: Le passer
+es: Omitirlo
+it: Saltalo
+ja: スキップする
+
+= Launcher window
+de: Launcher-Fenster
+fr: Fenêtre du lanceur
+es: Ventana del lanzador
+it: Finestra del launcher
+ja: ランチャーのウィンドウ
+
+= Show this launcher in a window or on the whole screen. F11 switches between them.
+de: Zeigt diesen Launcher in einem Fenster oder auf dem ganzen Bildschirm. F11 wechselt zwischen beiden.
+fr: Affiche ce lanceur dans une fenêtre ou sur tout l'écran. F11 bascule entre les deux.
+es: Muestra este lanzador en una ventana o en toda la pantalla. F11 cambia entre ambos.
+it: Mostra questo launcher in una finestra o a tutto schermo. F11 passa dall'una all'altro.
+ja: このランチャーをウィンドウで表示するか、画面全体に表示するか。F11で切り替えられます。
+
+= Window
+de: Fenster
+fr: Fenêtre
+es: Ventana
+it: Finestra
+ja: ウィンドウ
+
+= Fullscreen UI Scale
+de: UI-Größe im Vollbild
+fr: Échelle en plein écran
+es: Escala a pantalla completa
+it: Scala a schermo intero
+ja: フルスクリーン時のUIの大きさ
+
+= How big the launcher's text and buttons are while it is fullscreen. On a small screen it stops at the biggest size that still fits.
+de: Wie groß Text und Schaltflächen des Launchers im Vollbild sind. Auf einem kleinen Bildschirm endet es bei der größten Stufe, die noch passt.
+fr: La taille du texte et des boutons du lanceur en plein écran. Sur un petit écran, elle s'arrête à la plus grande taille qui tient encore.
+es: El tamaño del texto y los botones del lanzador a pantalla completa. En una pantalla pequeña se detiene en el mayor tamaño que todavía cabe.
+it: Quanto sono grandi il testo e i pulsanti del launcher a schermo intero. Su uno schermo piccolo si ferma alla dimensione più grande che ci sta ancora.
+ja: フルスクリーン時のランチャーの文字とボタンの大きさ。小さい画面では、収まる最大の大きさで止まります。
+
+= Mouse
+de: Maus
+fr: Souris
+es: Ratón
+it: Mouse
+ja: マウス
+
+= Pad
+de: Pad
+fr: Manette
+es: Mando
+it: Pad
+ja: パッド
+
+= Gun button
+de: Waffenknopf
+fr: Bouton du pistolet
+es: Botón de la pistola
+it: Pulsante pistola
+ja: ガンのボタン
+
+= (none)
+de: (nichts)
+fr: (aucun)
+es: (ninguno)
+it: (nessuno)
+ja: （なし）
+
+= Recenter crosshair
+de: Fadenkreuz zentrieren
+fr: Recentrer le viseur
+es: Recentrar la mira
+it: Ricentra il mirino
+ja: 照準を中央に戻す
+
+= Aim with
+de: Zielen mit
+fr: Viser avec
+es: Apuntar con
+it: Mira con
+ja: 狙う方法
+
+= Detect
+de: Erkennen
+fr: Détecter
+es: Detectar
+it: Rileva
+ja: 検出
+
+= Pull the trigger or press a button on this player's gun or controller... (Esc cancels)
+de: Drücke den Abzug oder einen Knopf an der Waffe oder dem Controller dieses Spielers... (Esc bricht ab)
+fr: Appuyez sur la gâchette ou un bouton du pistolet ou de la manette de ce joueur... (Échap annule)
+es: Aprieta el gatillo o pulsa un botón de la pistola o el mando de este jugador... (Esc cancela)
+it: Premi il grilletto o un pulsante sulla pistola o sul controller di questo giocatore... (Esc annulla)
+ja: このプレイヤーのガンかコントローラーのトリガーを引くか、ボタンを押してください...（Escでキャンセル）
+
+= Pick this player's gun or controller by pressing a button on it, instead of finding it in the list.
+de: Wähle die Waffe oder den Controller dieses Spielers durch einen Knopfdruck darauf, statt sie in der Liste zu suchen.
+fr: Choisissez le pistolet ou la manette de ce joueur en appuyant sur l'un de ses boutons, au lieu de le chercher dans la liste.
+es: Elige la pistola o el mando de este jugador pulsando un botón en él, en vez de buscarlo en la lista.
+it: Scegli la pistola o il controller di questo giocatore premendo un suo pulsante, invece di cercarlo nell'elenco.
+ja: リストから探す代わりに、このプレイヤーのガンかコントローラーのボタンを押して選びます。
+
+= Gamepad
+de: Gamepad
+fr: Manette
+es: Mando
+it: Gamepad
+ja: ゲームパッド
+
+= (not connected)
+de: (nicht verbunden)
+fr: (non connectée)
+es: (no conectado)
+it: (non collegato)
+ja: （未接続）
+
+= Press a button on this player's controller... (Esc cancels)
+de: Drücke einen Knopf am Controller dieses Spielers... (Esc bricht ab)
+fr: Appuyez sur un bouton de la manette de ce joueur... (Échap annule)
+es: Pulsa un botón del mando de este jugador... (Esc cancela)
+it: Premi un pulsante sul controller di questo giocatore... (Esc annulla)
+ja: このプレイヤーのコントローラーのボタンを押してください...（Escでキャンセル）
+
+= Pick this player's controller by pressing a button on it, instead of finding it in the list.
+de: Wähle den Controller dieses Spielers durch einen Knopfdruck darauf, statt ihn in der Liste zu suchen.
+fr: Choisissez la manette de ce joueur en appuyant sur l'un de ses boutons, au lieu de la chercher dans la liste.
+es: Elige el mando de este jugador pulsando un botón en él, en vez de buscarlo en la lista.
+it: Scegli il controller di questo giocatore premendo un suo pulsante, invece di cercarlo nell'elenco.
+ja: リストから探す代わりに、このプレイヤーのコントローラーのボタンを押して選びます。
+
+= Gun buttons
+de: Waffenknöpfe
+fr: Boutons du pistolet
+es: Botones de la pistola
+it: Pulsanti della pistola
+ja: ガンのボタン
+
+= %s (with this gun: bind its buttons below)
+de: %s (mit dieser Waffe: belege ihre Knöpfe unten)
+fr: %s (avec ce pistolet : assignez ses boutons ci-dessous)
+es: %s (con esta pistola: asigna sus botones abajo)
+it: %s (con questa pistola: assegna i suoi pulsanti qui sotto)
+ja: %s（このガンを使用：下でボタンを割り当ててください）
+
+= Clear
+de: Leeren
+fr: Effacer
+es: Borrar
+it: Cancella
+ja: クリア
+
+= Press a key, mouse or gamepad button...
+de: Drücke eine Taste, einen Maus- oder Gamepad-Knopf...
+fr: Appuyez sur une touche, un bouton de souris ou de manette...
+es: Pulsa una tecla o un botón del ratón o del mando...
+it: Premi un tasto o un pulsante del mouse o del gamepad...
+ja: キー、マウス、ゲームパッドのボタンを押してください...
+
+= Set
+de: Setzen
+fr: Définir
+es: Asignar
+it: Imposta
+ja: 設定
+
+= Reset to defaults
+de: Auf Standard zurücksetzen
+fr: Rétablir les valeurs par défaut
+es: Restablecer valores por defecto
+it: Ripristina i predefiniti
+ja: 初期設定に戻す
+
+= MAIN  BD ID (the board's own)
+de: MAIN  BD ID (die der Platine)
+fr: MAIN  BD ID (celui de la carte)
+es: MAIN  BD ID (el de la placa)
+it: MAIN  BD ID (quello della scheda)
+ja: MAIN  BD ID（基板本来のもの）
+
+= MEDIA BD ID (the board's own)
+de: MEDIA BD ID (die der Platine)
+fr: MEDIA BD ID (celui de la carte)
+es: MEDIA BD ID (el de la placa)
+it: MEDIA BD ID (quello della scheda)
+ja: MEDIA BD ID（基板本来のもの）
+
+= Custom Board ID text
+de: Eigener Board-ID-Text
+fr: Texte Board ID personnalisé
+es: Texto Board ID personalizado
+it: Testo ID della scheda personalizzato
+ja: 基板IDのカスタム文字
+
+= Your own text for the two Board ID lines. Leave a line empty to keep the board's own.
+de: Dein eigener Text für die zwei Board-ID-Zeilen. Lass eine Zeile leer, um die der Platine zu behalten.
+fr: Votre propre texte pour les deux lignes Board ID. Laissez une ligne vide pour garder celle de la carte.
+es: Tu propio texto para las dos líneas de Board ID. Deja una línea vacía para mantener la de la placa.
+it: Il tuo testo per le due righe dell'ID della scheda. Lascia vuota una riga per mantenere quella della scheda.
+ja: 2行の基板IDに表示する自分の文字。空の行は基板本来のものを使います。
+
+= Swap Player Controls
+de: Spielersteuerung tauschen
+fr: Échanger les commandes des joueurs
+es: Intercambiar controles de los jugadores
+it: Scambia i comandi dei giocatori
+ja: プレイヤーの操作を入れ替え
+
+= Swap all controls between Player 1 and Player 2.\nUse this if you want to easily swap between players.
+de: Tauscht alle Belegungen zwischen Spieler 1 und Spieler 2.\nPraktisch, um schnell zwischen den Spielern zu wechseln.
+fr: Échange toutes les commandes entre le joueur 1 et le joueur 2.\nPratique pour passer facilement d'un joueur à l'autre.
+es: Intercambia todos los controles entre el jugador 1 y el jugador 2.\nÚsalo si quieres cambiar fácilmente entre jugadores.
+it: Scambia tutti i comandi tra Giocatore 1 e Giocatore 2.\nUsalo se vuoi passare facilmente da un giocatore all'altro.
+ja: プレイヤー1とプレイヤー2の操作をすべて入れ替えます。\nプレイヤーを簡単に入れ替えたいときに使ってください。
+
+= Player 1
+de: Spieler 1
+fr: Joueur 1
+es: Jugador 1
+it: Giocatore 1
+ja: プレイヤー1
+
+= Player 2
+de: Spieler 2
+fr: Joueur 2
+es: Jugador 2
+it: Giocatore 2
+ja: プレイヤー2
+
+= Aim calibration
+de: Zielkalibrierung
+fr: Calibrage de la visée
+es: Calibración del apuntado
+it: Calibrazione della mira
+ja: 照準の補正
+
+= Reset Aim Calibration to Default
+de: Zielkalibrierung auf Standard zurücksetzen
+fr: Rétablir le calibrage de visée par défaut
+es: Restablecer la calibración del apuntado
+it: Ripristina la calibrazione della mira predefinita
+ja: 照準の補正を初期設定に戻す
+
+= Reset aim calibration?
+de: Zielkalibrierung zurücksetzen?
+fr: Rétablir le calibrage de visée ?
+es: ¿Restablecer la calibración del apuntado?
+it: Ripristinare la calibrazione della mira?
+ja: 照準の補正を戻しますか？
+
+= Puts both guns' aim calibration (the game's Gun Adjustment) back to this port's default.
+de: Setzt die Zielkalibrierung beider Waffen (das Gun Adjustment des Spiels) auf den Standard dieses Ports zurück.
+fr: Remet le calibrage de visée des deux pistolets (le Gun Adjustment du jeu) à la valeur par défaut de ce portage.
+es: Devuelve la calibración del apuntado de ambas pistolas (el Gun Adjustment del juego) al valor por defecto de este port.
+it: Riporta la calibrazione della mira di entrambe le pistole (il Gun Adjustment del gioco) al valore predefinito di questa versione.
+ja: 両方のガンの照準補正（ゲームのガン調整）を、この移植版の初期設定に戻します。
+
+= Calibration reset to default.
+de: Kalibrierung auf Standard zurückgesetzt.
+fr: Calibrage rétabli par défaut.
+es: Calibración restablecida por defecto.
+it: Calibrazione ripristinata al valore predefinito.
+ja: 補正を初期設定に戻しました。
+
+= Couldn't save the calibration (is the game folder writable?).
+de: Die Kalibrierung konnte nicht gespeichert werden (ist der Spielordner beschreibbar?).
+fr: Impossible d'enregistrer le calibrage (le dossier du jeu est-il accessible en écriture ?).
+es: No se pudo guardar la calibración (¿se puede escribir en la carpeta del juego?).
+it: Impossibile salvare la calibrazione (la cartella del gioco è scrivibile?).
+ja: 補正を保存できませんでした（ゲームのフォルダーに書き込めますか？）。
+
+= Would you like to reset the aim calibration for both guns to default?
+de: Möchtest du die Zielkalibrierung beider Waffen auf den Standard zurücksetzen?
+fr: Voulez-vous rétablir le calibrage de visée par défaut pour les deux pistolets ?
+es: ¿Quieres restablecer la calibración del apuntado de ambas pistolas a su valor por defecto?
+it: Vuoi ripristinare la calibrazione della mira predefinita per entrambe le pistole?
+ja: 両方のガンの照準補正を初期設定に戻しますか？
+
+= Yes
+de: Ja
+fr: Oui
+es: Sí
+it: Sì
+ja: はい
+
+= No
+de: Nein
+fr: Non
+es: No
+it: No
+ja: いいえ
+
+= Cabinet
+de: Automat
+fr: Borne
+es: Máquina
+it: Cabinato
+ja: 筐体
+
+= Test (operator menu)
+de: Test (Betreibermenü)
+fr: Test (menu opérateur)
+es: Test (menú del operador)
+it: Test (menu operatore)
+ja: テスト（オペレーターメニュー）
+
+= Service
+de: Service
+fr: Service
+es: Service
+it: Service
+ja: サービス
+
+= Pause menu
+de: Pausemenü
+fr: Menu pause
+es: Menú de pausa
+it: Menu di pausa
+ja: ポーズメニュー
+
+= Player 2's SERVICE button: a credit on player 2's side with Individual coin chutes.
+de: Der SERVICE-Knopf von Spieler 2: ein Credit auf der Seite von Spieler 2 bei einzelnen Münzeinwürfen.
+fr: Le bouton SERVICE du joueur 2 : un crédit du côté du joueur 2 avec des monnayeurs individuels.
+es: El botón SERVICE del jugador 2: un crédito en el lado del jugador 2 con monederos individuales.
+it: Pulsante SERVICE del giocatore 2: un credito sul lato del giocatore 2 con gettoniere individuali.
+ja: プレイヤー2のSERVICEボタン：個別コインシューターでのプレイヤー2側のクレジット。
+
+= Default
+de: Standard
+fr: Par défaut
+es: Por defecto
+it: Predefinito
+ja: 初期設定
+
+= Mouse buttons are the buttons of the player's aim device (the system mouse, or the chosen mouse / lightgun). Pad buttons are the player's gamepad. F2 / F1: test / service. Pause menu: Esc or the gamepad's guide button by default (any gamepad).
+de: Mausknöpfe sind die Knöpfe des Zielgeräts des Spielers (die Systemmaus oder die gewählte Maus / Lightgun). Pad-Knöpfe sind die des Gamepads des Spielers. F2 / F1: Test / Service. Pausemenü: standardmäßig Esc oder die Guide-Taste des Gamepads (jedes Gamepad).
+fr: Les boutons de souris sont ceux de l'appareil de visée du joueur (la souris du système, ou la souris / le pistolet choisi). Les boutons de manette sont ceux de la manette du joueur. F2 / F1 : test / service. Menu pause : Échap ou le bouton guide de la manette par défaut (n'importe quelle manette).
+es: Los botones del ratón son los del dispositivo de apuntado del jugador (el ratón del sistema, o el ratón / la pistola elegidos). Los botones del mando son los del mando del jugador. F2 / F1: test / service. Menú de pausa: Esc o el botón guía del mando por defecto (cualquier mando).
+it: I pulsanti Mouse sono quelli del dispositivo di mira del giocatore (il mouse di sistema, oppure il mouse / la lightgun scelti). I pulsanti Pad sono quelli del gamepad del giocatore. F2 / F1: test / service. Menu di pausa: Esc o il pulsante guida del gamepad per impostazione predefinita (qualsiasi gamepad).
+ja: マウスのボタンはプレイヤーの照準デバイス（システムのマウス、または選んだマウス/ライトガン）のボタンです。パッドのボタンはプレイヤーのゲームパッドです。F2 / F1：テスト / サービス。ポーズメニュー：初期設定ではEscかゲームパッドのガイドボタン（どのゲームパッドでも）。
+
+= Separate mice, lightguns and Wiimotes: Windows moves its cursor with every mouse, so give each player their own device instead of pairing one with \"System mouse\". Wiimote support on Windows is experimental: pair them with Windows over Bluetooth first.
+de: Getrennte Mäuse, Lightguns und Wiimotes: Windows bewegt seinen Zeiger mit jeder Maus, gib also jedem Spieler ein eigenes Gerät, statt eines mit \"Systemmaus\" zu kombinieren. Die Wiimote-Unterstützung unter Windows ist experimentell: kopple sie zuerst per Bluetooth mit Windows.
+fr: Souris, pistolets et Wiimotes séparés : Windows déplace son curseur avec chaque souris, donnez donc à chaque joueur son propre appareil au lieu d'en associer un à \"Souris du système\". La prise en charge des Wiimotes sous Windows est expérimentale : associez-les d'abord à Windows en Bluetooth.
+es: Ratones, pistolas y Wiimotes separados: Windows mueve su cursor con cada ratón, así que da a cada jugador su propio dispositivo en vez de emparejar uno con \"Ratón del sistema\". La compatibilidad con Wiimote en Windows es experimental: emparéjalos antes con Windows por Bluetooth.
+it: Mouse separati, lightgun e Wiimote: Windows muove il suo cursore con ogni mouse, quindi dai a ogni giocatore il proprio dispositivo invece di abbinarne uno a \"Mouse di sistema\". Il supporto dei Wiimote su Windows è sperimentale: abbinali prima a Windows via Bluetooth.
+ja: マウス、ライトガン、Wiiリモコンを別々に：Windowsはどのマウスでもカーソルを動かすので、\"システムのマウス\"と組み合わせず、プレイヤーごとに自分のデバイスを割り当ててください。WindowsでのWiiリモコン対応は実験的です：先にBluetoothでWindowsとペアリングしてください。
+
+= Individual mice and lightguns can't be read: add yourself to the 'input' group\n(sudo usermod -aG input $USER), then log out and back in.
+de: Einzelne Mäuse und Lightguns können nicht gelesen werden: füge dich zur Gruppe 'input' hinzu\n(sudo usermod -aG input $USER), melde dich dann ab und wieder an.
+fr: Les souris et pistolets individuels ne peuvent pas être lus : ajoutez-vous au groupe 'input'\n(sudo usermod -aG input $USER), puis déconnectez-vous et reconnectez-vous.
+es: No se pueden leer ratones y pistolas individuales: añádete al grupo 'input'\n(sudo usermod -aG input $USER), luego cierra sesión y vuelve a entrar.
+it: Impossibile leggere mouse e lightgun singoli: aggiungiti al gruppo 'input'\n(sudo usermod -aG input $USER), poi esci e rientra.
+ja: 個別のマウスとライトガンを読み取れません：'input'グループに自分を追加し\n（sudo usermod -aG input $USER）、ログアウトしてから再ログインしてください。
+
+= Ring
+de: Ring
+fr: Anneau
+es: Anillo
+it: Anello
+ja: リング
+
+= A custom crosshair image is set for both players: it's used in place of the gun marks.
+de: Für beide Spieler ist ein eigenes Fadenkreuzbild gesetzt: es wird anstelle der Zielmarken benutzt.
+fr: Une image de viseur personnalisée est définie pour les deux joueurs : elle est utilisée à la place des marques de visée.
+es: Hay una imagen de mira personalizada para ambos jugadores: se usa en lugar de las marcas de mira.
+it: Per entrambi i giocatori è impostata un'immagine di mirino personalizzata: viene usata al posto dei mirini del gioco.
+ja: 両方のプレイヤーにカスタム照準画像が設定されています：ガンマークの代わりに使われます。
+
+= %s: player 1, player 2, and the reload mark.
+de: %s: Spieler 1, Spieler 2 und die Nachlademarke.
+fr: %s : joueur 1, joueur 2 et la marque de rechargement.
+es: %s: jugador 1, jugador 2 y la marca de recarga.
+it: %s: giocatore 1, giocatore 2 e il simbolo di ricarica.
+ja: %s：プレイヤー1、プレイヤー2、リロードマーク。
+
+= Crosshair image P%d
+de: Fadenkreuzbild P%d
+fr: Image du viseur J%d
+es: Imagen de mira J%d
+it: Immagine del mirino G%d
+ja: 照準画像 P%d
+
+= An image (PNG, BMP, TGA, JPG or GIF) drawn as this player's crosshair, centred on the aim. One larger than the crosshair size is scaled down to fit (Crosshair size sets how big); a smaller one is drawn pixel for pixel. Transparent parts stay see-through. Default: the built-in crosshair (red for player 1, blue for player 2).
+de: Ein Bild (PNG, BMP, TGA, JPG oder GIF), das als Fadenkreuz dieses Spielers gezeichnet wird, zentriert auf dem Zielpunkt. Ein größeres als die Fadenkreuzgröße wird passend verkleinert (Fadenkreuzgröße legt fest, wie groß); ein kleineres wird Pixel für Pixel gezeichnet. Transparente Teile bleiben durchsichtig. Standard: das eingebaute Fadenkreuz (rot für Spieler 1, blau für Spieler 2).
+fr: Une image (PNG, BMP, TGA, JPG ou GIF) dessinée comme viseur de ce joueur, centrée sur la visée. Une image plus grande que la taille du viseur est réduite pour s'y adapter (Taille du viseur en fixe la taille) ; une plus petite est dessinée pixel pour pixel. Les parties transparentes le restent. Par défaut : le viseur intégré (rouge pour le joueur 1, bleu pour le joueur 2).
+es: Una imagen (PNG, BMP, TGA, JPG o GIF) dibujada como mira de este jugador, centrada en el apuntado. Una mayor que el tamaño de la mira se reduce para ajustarse (Tamaño de la mira fija cuánto); una menor se dibuja píxel a píxel. Las partes transparentes siguen siéndolo. Por defecto: la mira integrada (roja para el jugador 1, azul para el jugador 2).
+it: Un'immagine (PNG, BMP, TGA, JPG o GIF) disegnata come mirino di questo giocatore, centrata sulla mira. Una più grande della dimensione del mirino viene ridotta per adattarla (Dimensione del mirino stabilisce quanto); una più piccola viene disegnata pixel per pixel. Le parti trasparenti restano trasparenti. Predefinito: il mirino integrato (rosso per il giocatore 1, blu per il giocatore 2).
+ja: このプレイヤーの照準として、狙いの中心に描く画像（PNG、BMP、TGA、JPG、GIF）。照準の大きさより大きい画像は縮小され（大きさは照準の大きさで設定）、小さい画像はそのままのピクセルで描かれます。透明な部分は透けたままです。初期設定：内蔵の照準（プレイヤー1は赤、プレイヤー2は青）。
+
+= Browse...
+de: Durchsuchen...
+fr: Parcourir...
+es: Examinar...
+it: Sfoglia...
+ja: 参照...
+
+= Built-in
+de: Eingebaut
+fr: Intégré
+es: Integrada
+it: Integrato
+ja: 内蔵
+
+= (can't be read: built-in is used)
+de: (nicht lesbar: das eingebaute wird benutzt)
+fr: (illisible : le viseur intégré est utilisé)
+es: (no se puede leer: se usa la integrada)
+it: (illeggibile: si usa quello integrato)
+ja: （読み込めません：内蔵を使います）
+
+= Game files installed and verified.
+de: Spieldateien installiert und geprüft.
+fr: Fichiers du jeu installés et vérifiés.
+es: Archivos del juego instalados y verificados.
+it: File di gioco installati e verificati.
+ja: ゲームファイルはインストール済みで、確認済みです。
+
+= Installing
+de: Installiere
+fr: Installation
+es: Instalando
+it: Installazione
+ja: インストール中
+
+= %s needs your own dump of the game, in either format: the MAME set (%s with the security chip data %s, and the GD-ROM image %s, both checked by SHA-1), or the decrypted net boot image (.bin). The game is then unpacked (about 1 GB).
+de: %s braucht deinen eigenen Dump des Spiels, in einem von zwei Formaten: das MAME-Set (%s mit den Daten des Sicherheitschips %s und das GD-ROM-Abbild %s, beide per SHA-1 geprüft) oder das entschlüsselte Netboot-Abbild (.bin). Das Spiel wird dann entpackt (etwa 1 GB).
+fr: %s a besoin de votre propre dump du jeu, dans l'un des deux formats : le set MAME (%s avec les données de la puce de sécurité %s, et l'image GD-ROM %s, tous deux vérifiés par SHA-1), ou l'image net boot déchiffrée (.bin). Le jeu est ensuite décompressé (environ 1 Go).
+es: %s necesita tu propio volcado del juego, en cualquiera de los dos formatos: el set de MAME (%s con los datos del chip de seguridad %s, y la imagen GD-ROM %s, ambos comprobados por SHA-1), o la imagen net boot descifrada (.bin). Después se descomprime el juego (alrededor de 1 GB).
+it: %s ha bisogno del tuo dump del gioco, in uno dei due formati: il set MAME (%s con i dati del chip di sicurezza %s, e l'immagine GD-ROM %s, entrambi verificati con SHA-1), oppure l'immagine net boot decifrata (.bin). Il gioco viene poi estratto (circa 1 GB).
+ja: %sにはご自身のゲームのダンプが必要です。形式はどちらでも構いません：MAMEセット（%sとセキュリティチップのデータ%s、GD-ROMイメージ%s。どちらもSHA-1で確認します）、または復号済みのネットブートイメージ（.bin）。その後ゲームを展開します（約1 GB）。
+
+= Place them next to the program or in its roms folder (also as roms/%s/%s), or pick them below:
+de: Lege sie neben das Programm oder in dessen Ordner roms (auch als roms/%s/%s), oder wähle sie unten aus:
+fr: Placez-les à côté du programme ou dans son dossier roms (aussi sous roms/%s/%s), ou choisissez-les ci-dessous :
+es: Colócalos junto al programa o en su carpeta roms (también como roms/%s/%s), o elígelos abajo:
+it: Mettili accanto al programma o nella sua cartella roms (anche come roms/%s/%s), oppure sceglili qui sotto:
+ja: プログラムの横かそのromsフォルダー（roms/%s/%sでも可）に置くか、下で選んでください：
+
+= Open folder
+de: Ordner öffnen
+fr: Ouvrir le dossier
+es: Abrir carpeta
+it: Apri cartella
+ja: フォルダーを開く
+
+= Look again
+de: Erneut suchen
+fr: Chercher à nouveau
+es: Buscar de nuevo
+it: Cerca di nuovo
+ja: 再確認
+
+= or net boot .bin
+de: oder Netboot-.bin
+fr: ou .bin net boot
+es: o .bin de net boot
+it: o net boot .bin
+ja: またはネットブートの.bin
+
+= Install to
+de: Installieren nach
+fr: Installer dans
+es: Instalar en
+it: Installa in
+ja: インストール先
+
+= Where everything goes: the game files (about 1 GB, with saves and shader caches),\nsettings.ini and hotd3.log. A folder of your own keeps it all together (portable);\nDefault (Windows) is the program's own folder. After changing it, press INSTALL (or move the\nwork folder over).
+de: Wohin alles kommt: die Spieldateien (etwa 1 GB, mit Spielständen und Shader-Caches),\nsettings.ini und hotd3.log. Ein eigener Ordner hält alles zusammen (portabel);\nStandard (Windows) ist der Ordner des Programms. Drücke nach einer Änderung INSTALLIEREN (oder verschiebe den\nOrdner work dorthin).
+fr: Où tout est placé : les fichiers du jeu (environ 1 Go, avec sauvegardes et caches de shaders),\nsettings.ini et hotd3.log. Un dossier à vous garde tout ensemble (portable) ;\nPar défaut (Windows), c'est le dossier du programme. Après un changement, appuyez sur INSTALLER (ou déplacez-y le\ndossier work).
+es: Dónde va todo: los archivos del juego (alrededor de 1 GB, con partidas guardadas y cachés de shaders),\nsettings.ini y hotd3.log. Una carpeta propia lo mantiene todo junto (portable);\nPor defecto (Windows) es la carpeta del programa. Tras cambiarla, pulsa INSTALAR (o mueve allí la\ncarpeta work).
+it: Dove va tutto: i file di gioco (circa 1 GB, con salvataggi e cache degli shader),\nsettings.ini e hotd3.log. Una cartella tua tiene tutto insieme (portatile);\nPredefinito (Windows) è la cartella del programma. Dopo averla cambiata, premi INSTALLA (o sposta\nla cartella work).
+ja: すべての保存先：ゲームファイル（約1 GB、セーブとシェーダーキャッシュを含む）、\nsettings.iniとhotd3.log。自分のフォルダーを選ぶとすべてまとめておけます（ポータブル）。\n初期設定（Windows）はプログラムのフォルダーです。変更したらINSTALLを押してください（または\nworkフォルダーを移動してください）。
+
+= Can't write to that folder: pick one you can write to.
+de: In diesen Ordner kann nicht geschrieben werden: wähle einen, in den du schreiben kannst.
+fr: Impossible d'écrire dans ce dossier : choisissez-en un où vous pouvez écrire.
+es: No se puede escribir en esa carpeta: elige una en la que puedas escribir.
+it: Impossibile scrivere in quella cartella: scegline una in cui puoi scrivere.
+ja: そのフォルダーには書き込めません：書き込めるフォルダーを選んでください。
+
+= Reinstall
+de: Neu installieren
+fr: Réinstaller
+es: Reinstalar
+it: Reinstalla
+ja: 再インストール
+
+= Install the game files again from the files above.
+de: Installiert die Spieldateien erneut aus den Dateien oben.
+fr: Installe à nouveau les fichiers du jeu à partir des fichiers ci-dessus.
+es: Instala de nuevo los archivos del juego a partir de los archivos de arriba.
+it: Installa di nuovo i file di gioco dai file qui sopra.
+ja: 上のファイルからゲームファイルを再びインストールします。
+
+= Pick the MAME set files or a net boot image, then press INSTALL.
+de: Wähle die Dateien des MAME-Sets oder ein Netboot-Abbild und drücke dann INSTALLIEREN.
+fr: Choisissez les fichiers du set MAME ou une image net boot, puis appuyez sur INSTALLER.
+es: Elige los archivos del set de MAME o una imagen net boot y pulsa INSTALAR.
+it: Scegli i file del set MAME o un'immagine net boot, poi premi INSTALLA.
+ja: MAMEセットのファイルかネットブートイメージを選び、INSTALLを押してください。
+
+= Press INSTALL below.
+de: Drücke unten INSTALLIEREN.
+fr: Appuyez sur INSTALLER ci-dessous.
+es: Pulsa INSTALAR abajo.
+it: Premi INSTALLA qui sotto.
+ja: 下のINSTALLを押してください。
+
+= Done
+de: Fertig
+fr: Terminé
+es: Hecho
+it: Fatto
+ja: 完了
+
+= Failed
+de: Fehlgeschlagen
+fr: Échec
+es: Falló
+it: Non riuscito
+ja: 失敗
+
+= Update available
+de: Update verfügbar
+fr: Mise à jour disponible
+es: Actualización disponible
+it: Aggiornamento disponibile
+ja: アップデートがあります
+
+= Version %s is available (you have %s).
+de: Version %s ist verfügbar (du hast %s).
+fr: La version %s est disponible (vous avez la %s).
+es: La versión %s está disponible (tienes la %s).
+it: È disponibile la versione %s (hai la %s).
+ja: バージョン%sが利用できます（現在は%s）。
+
+= What's new:
+de: Was ist neu:
+fr: Nouveautés :
+es: Novedades:
+it: Novità:
+ja: 新しい内容：
+
+= Not now
+de: Nicht jetzt
+fr: Plus tard
+es: Ahora no
+it: Non ora
+ja: 今はしない
+
+= Open the download page
+de: Download-Seite öffnen
+fr: Ouvrir la page de téléchargement
+es: Abrir la página de descarga
+it: Apri la pagina di download
+ja: ダウンロードページを開く
+
+= Only the program is replaced: the installed game, settings and saves stay.
+de: Nur das Programm wird ersetzt: das installierte Spiel, Einstellungen und Spielstände bleiben.
+fr: Seul le programme est remplacé : le jeu installé, les réglages et les sauvegardes restent.
+es: Solo se sustituye el programa: el juego instalado, los ajustes y las partidas guardadas se quedan.
+it: Viene sostituito solo il programma: il gioco installato, le impostazioni e i salvataggi restano.
+ja: 置き換わるのはプログラムだけです：インストール済みのゲーム、設定、セーブはそのままです。
+
+= Update now
+de: Jetzt aktualisieren
+fr: Mettre à jour maintenant
+es: Actualizar ahora
+it: Aggiorna ora
+ja: 今すぐアップデート
+
+= This copy can't update itself (its folder can't be written, or it isn't a release build): download the new version from the release page.
+de: Diese Kopie kann sich nicht selbst aktualisieren (ihr Ordner ist nicht beschreibbar oder sie ist keine Release-Version): lade die neue Version von der Release-Seite herunter.
+fr: Cette copie ne peut pas se mettre à jour elle-même (son dossier n'est pas accessible en écriture, ou ce n'est pas une version publiée) : téléchargez la nouvelle version depuis la page des versions.
+es: Esta copia no puede actualizarse sola (no se puede escribir en su carpeta, o no es una versión publicada): descarga la nueva versión desde la página de versiones.
+it: Questa copia non può aggiornarsi da sola (la sua cartella non è scrivibile, oppure non è una versione ufficiale): scarica la nuova versione dalla pagina delle release.
+ja: このコピーは自分でアップデートできません（フォルダーに書き込めないか、リリース版ではありません）：リリースページから新しいバージョンをダウンロードしてください。
+
+= Downloading and checking the new version...
+de: Die neue Version wird heruntergeladen und geprüft...
+fr: Téléchargement et vérification de la nouvelle version...
+es: Descargando y comprobando la nueva versión...
+it: Download e verifica della nuova versione...
+ja: 新しいバージョンをダウンロードして確認しています...
+
+= Updated. Restarting...
+de: Aktualisiert. Neustart...
+fr: Mis à jour. Redémarrage...
+es: Actualizado. Reiniciando...
+it: Aggiornato. Riavvio...
+ja: アップデートしました。再起動しています...
+
+= %s Nothing was changed.
+de: %s Es wurde nichts geändert.
+fr: %s Rien n'a été modifié.
+es: %s No se cambió nada.
+it: %s Non è stato modificato nulla.
+ja: %s 何も変更されていません。
+
+= Try again
+de: Erneut versuchen
+fr: Réessayer
+es: Reintentar
+it: Riprova
+ja: 再試行
+
+= Log folder
+de: Log-Ordner
+fr: Dossier des journaux
+es: Carpeta de registros
+it: Cartella dei log
+ja: ログフォルダー
+
+= Open log folder
+de: Log-Ordner öffnen
+fr: Ouvrir le dossier des journaux
+es: Abrir carpeta de registros
+it: Apri la cartella dei log
+ja: ログフォルダーを開く
+
+= hotd3.log, and F9 captures in work/captures.
+de: hotd3.log und F9-Aufnahmen in work/captures.
+fr: hotd3.log, et les captures F9 dans work/captures.
+es: hotd3.log y las capturas de F9 en work/captures.
+it: hotd3.log e le catture F9 in work/captures.
+ja: hotd3.logと、work/capturesにあるF9キャプチャー。
+
+= In the game window: F6 depth test, F7 alpha test, F8 face culling (each on/off, shown in the window title), F9 capture (work/captures). These keys only work in debug mode.
+de: Im Spielfenster: F6 Tiefentest, F7 Alphatest, F8 Face Culling (jeweils an/aus, im Fenstertitel angezeigt), F9 Aufnahme (work/captures). Diese Tasten funktionieren nur im Debug-Modus.
+fr: Dans la fenêtre du jeu : F6 test de profondeur, F7 test alpha, F8 élimination des faces (chacun activé/désactivé, indiqué dans le titre de la fenêtre), F9 capture (work/captures). Ces touches ne fonctionnent qu'en mode debug.
+es: En la ventana del juego: F6 prueba de profundidad, F7 prueba alfa, F8 descarte de caras (cada una activada/desactivada, se muestra en el título de la ventana), F9 captura (work/captures). Estas teclas solo funcionan en modo debug.
+it: Nella finestra di gioco: F6 test di profondità, F7 test alfa, F8 face culling (ciascuno on/off, mostrato nel titolo della finestra), F9 cattura (work/captures). Questi tasti funzionano solo in modalità debug.
+ja: ゲームのウィンドウで：F6 デプステスト、F7 アルファテスト、F8 面カリング（それぞれオン/オフ、ウィンドウのタイトルに表示）、F9 キャプチャー（work/captures）。これらのキーはデバッグモードでのみ使えます。
+
+= Rankings
+de: Ranglisten
+fr: Classements
+es: Clasificaciones
+it: Classifiche
+ja: ランキング
+
+= Arcade and Time Attack each keep their own rankings. A game played with any cheat on (the Heavy Cheats: Infinite ammo, Infinite lives, Rapid Fire, Instant Reload or Stage Selection) goes into separate cheat rankings instead, so the real ones only hold scores earned without them.
+de: Arcade und Time Attack führen jeweils eigene Ranglisten. Ein Spiel mit einem eingeschalteten Cheat (die schweren Cheats: Unendlich Munition, Unendlich Leben, Dauerfeuer, Sofort nachladen oder Kapitelwahl) kommt stattdessen in getrennte Cheat-Ranglisten, sodass die echten nur Punktzahlen ohne Cheats enthalten.
+fr: Arcade et Time Attack ont chacun leurs propres classements. Une partie jouée avec une triche activée (les triches lourdes : Munitions infinies, Vies infinies, Tir rapide, Rechargement instantané ou Sélection du chapitre) va dans des classements de triche séparés, de sorte que les vrais ne contiennent que des scores obtenus sans elles.
+es: Arcade y Time Attack tienen cada uno sus propias clasificaciones. Una partida jugada con algún truco activado (los trucos fuertes: Munición infinita, Vidas infinitas, Fuego rápido, Recarga instantánea o Selección de capítulo) va en su lugar a clasificaciones de trucos separadas, para que las reales solo tengan puntuaciones conseguidas sin ellos.
+it: Arcade e Time Attack hanno ciascuno le proprie classifiche. Una partita giocata con un trucco attivo (i Trucchi pesanti: Munizioni infinite, Vite infinite, Fuoco rapido, Ricarica istantanea o Selezione del livello) finisce invece in classifiche dei trucchi separate, così quelle vere contengono solo punteggi ottenuti senza trucchi.
+ja: アーケードとタイムアタックはそれぞれ別のランキングを持ちます。チート（強力なチート：弾数無限、ライフ無限、連射、インスタントリロード、ステージセレクト）をオンにして遊んだゲームは別のチート用ランキングに入るので、本来のランキングにはチートなしのスコアだけが残ります。
+
+= cheat
+de: Cheat
+fr: triche
+es: trucos
+it: trucchi
+ja: チート
+
+= Reset Arcade Rankings
+de: Arcade-Rangliste zurücksetzen
+fr: Réinitialiser le classement Arcade
+es: Restablecer clasificación Arcade
+it: Azzera le classifiche Arcade
+ja: アーケードのランキングをリセット
+
+= Reset Time Attack Rankings
+de: Time-Attack-Rangliste zurücksetzen
+fr: Réinitialiser le classement Time Attack
+es: Restablecer clasificación Time Attack
+it: Azzera le classifiche Time Attack
+ja: タイムアタックのランキングをリセット
+
+= Reset Cheat Rankings
+de: Cheat-Ranglisten zurücksetzen
+fr: Réinitialiser les classements de triche
+es: Restablecer clasificaciones de trucos
+it: Azzera le classifiche dei trucchi
+ja: チートのランキングをリセット
+
+= Reset rankings?
+de: Ranglisten zurücksetzen?
+fr: Réinitialiser les classements ?
+es: ¿Restablecer clasificaciones?
+it: Azzerare le classifiche?
+ja: ランキングをリセットしますか？
+
+= Clears every score from both cheat rankings (Arcade and Time Attack) and puts back the game's original table.
+de: Löscht alle Punktzahlen aus beiden Cheat-Ranglisten (Arcade und Time Attack) und stellt die Originaltabelle des Spiels wieder her.
+fr: Efface tous les scores des deux classements de triche (Arcade et Time Attack) et rétablit le tableau d'origine du jeu.
+es: Borra todas las puntuaciones de ambas clasificaciones de trucos (Arcade y Time Attack) y repone la tabla original del juego.
+it: Cancella tutti i punteggi da entrambe le classifiche dei trucchi (Arcade e Time Attack) e ripristina la tabella originale del gioco.
+ja: 両方のチート用ランキング（アーケードとタイムアタック）のスコアをすべて消し、ゲーム本来の表に戻します。
+
+= Clears every score from the %s rankings and puts back the game's original table.
+de: Löscht alle Punktzahlen aus der Rangliste %s und stellt die Originaltabelle des Spiels wieder her.
+fr: Efface tous les scores du classement %s et rétablit le tableau d'origine du jeu.
+es: Borra todas las puntuaciones de la clasificación %s y repone la tabla original del juego.
+it: Cancella tutti i punteggi dalle classifiche %s e ripristina la tabella originale del gioco.
+ja: %sのランキングのスコアをすべて消し、ゲーム本来の表に戻します。
+
+= Clear every score from the %s rankings? This can't be undone.
+de: Alle Punktzahlen aus der Rangliste %s löschen? Das kann nicht rückgängig gemacht werden.
+fr: Effacer tous les scores du classement %s ? Cette action est irréversible.
+es: ¿Borrar todas las puntuaciones de la clasificación %s? Esto no se puede deshacer.
+it: Cancellare tutti i punteggi dalle classifiche %s? L'operazione non può essere annullata.
+ja: %sのランキングのスコアをすべて消しますか？元には戻せません。
+
+= Edit cheat rankings
+de: Cheat-Ranglisten bearbeiten
+fr: Modifier les classements de triche
+es: Editar clasificaciones de trucos
+it: Modifica le classifiche dei trucchi
+ja: チートのランキングを編集
+
+= Type in your own scores, for example ones you set on the arcade machine or a home version. They are saved to the cheat rankings only, which a game played with any Heavy Cheat on shows. The real Arcade and Time Attack rankings can't be edited.
+de: Trage deine eigenen Punktzahlen ein, zum Beispiel solche vom Automaten oder aus einer Heimversion. Sie werden nur in den Cheat-Ranglisten gespeichert, die ein Spiel mit einem schweren Cheat anzeigt. Die echten Ranglisten für Arcade und Time Attack können nicht bearbeitet werden.
+fr: Saisissez vos propres scores, par exemple ceux obtenus sur la borne d'arcade ou une version console. Ils sont enregistrés uniquement dans les classements de triche, qu'affiche une partie jouée avec une triche lourde. Les vrais classements Arcade et Time Attack ne peuvent pas être modifiés.
+es: Escribe tus propias puntuaciones, por ejemplo las que hiciste en la máquina arcade o en una versión doméstica. Se guardan solo en las clasificaciones de trucos, que muestra una partida jugada con algún truco fuerte. Las clasificaciones reales de Arcade y Time Attack no se pueden editar.
+it: Inserisci i tuoi punteggi, per esempio quelli ottenuti sul cabinato arcade o su una versione casalinga. Vengono salvati solo nelle classifiche dei trucchi, quelle mostrate da una partita giocata con un Trucco pesante attivo. Le vere classifiche Arcade e Time Attack non si possono modificare.
+ja: 自分のスコアを入力できます。例えばアーケードや家庭用版で出したスコアなど。保存先はチート用ランキングだけで、強力なチートをオンにして遊んだときに表示されます。本来のアーケードとタイムアタックのランキングは編集できません。
+
+= Arcade with cheats
+de: Arcade mit Cheats
+fr: Arcade avec triches
+es: Arcade con trucos
+it: Arcade con trucchi
+ja: チートありのアーケード
+
+= Time Attack with cheats
+de: Time Attack mit Cheats
+fr: Time Attack avec triches
+es: Time Attack con trucos
+it: Time Attack con trucchi
+ja: チートありのタイムアタック
+
+= Name
+de: Name
+fr: Nom
+es: Nombre
+it: Nome
+ja: 名前
+
+= Rank
+de: Rang
+fr: Rang
+es: Rango
+it: Posizione
+ja: 順位
+
+= Score
+de: Punkte
+fr: Score
+es: Puntuación
+it: Punteggio
+ja: スコア
+
+= Clear time (min : sec : 1/100)
+de: Abschlusszeit (Min : Sek : 1/100)
+fr: Temps de fin (min : s : 1/100)
+es: Tiempo final (min : s : 1/100)
+it: Tempo (min : sec : 1/100)
+ja: クリアタイム（分 : 秒 : 1/100）
+
+= Save cheat rankings
+de: Cheat-Rangliste speichern
+fr: Enregistrer le classement de triche
+es: Guardar clasificación de trucos
+it: Salva le classifiche dei trucchi
+ja: チートのランキングを保存
+
+= Saves these ten rows, sorted by score with the best first.
+de: Speichert diese zehn Zeilen, nach Punkten sortiert, die beste zuerst.
+fr: Enregistre ces dix lignes, triées par score, le meilleur en premier.
+es: Guarda estas diez filas, ordenadas por puntuación con la mejor primero.
+it: Salva queste dieci righe, ordinate per punteggio con il migliore in cima.
+ja: この10行をスコアの高い順に並べて保存します。
+
+= Undo changes
+de: Änderungen verwerfen
+fr: Annuler les changements
+es: Deshacer cambios
+it: Annulla le modifiche
+ja: 変更を元に戻す
+
+= Couldn't host:
+de: Hosten fehlgeschlagen:
+fr: Impossible d'héberger :
+es: No se pudo alojar:
+it: Impossibile ospitare:
+ja: ホストできませんでした：
+
+= Play together over the internet or a home network. One player hosts, the other joins with the host's address. Once you're connected, the Netplay lobby opens on both screens.
+de: Spielt zusammen über das Internet oder ein Heimnetzwerk. Ein Spieler hostet, der andere tritt mit der Adresse des Hosts bei. Sobald ihr verbunden seid, öffnet sich auf beiden Bildschirmen die Netplay-Lobby.
+fr: Jouez ensemble sur Internet ou un réseau domestique. Un joueur héberge, l'autre le rejoint avec l'adresse de l'hôte. Une fois connectés, le salon netplay s'ouvre sur les deux écrans.
+es: Jugad juntos por internet o en una red doméstica. Un jugador aloja la partida y el otro se une con la dirección del anfitrión. Una vez conectados, la sala de netplay se abre en ambas pantallas.
+it: Giocate insieme via internet o su una rete domestica. Un giocatore ospita, l'altro si unisce con l'indirizzo dell'host. Una volta connessi, la lobby del netplay si apre su entrambi gli schermi.
+ja: インターネットや家庭内ネットワークで一緒に遊べます。一人がホストになり、もう一人がホストのアドレスで参加します。接続すると、両方の画面でネットプレイのロビーが開きます。
+
+= Your name
+de: Dein Name
+fr: Votre nom
+es: Tu nombre
+it: Il tuo nome
+ja: 名前
+
+= up to 12 characters, shown to the other player
+de: bis zu 12 Zeichen, für den anderen Spieler sichtbar
+fr: jusqu'à 12 caractères, visible par l'autre joueur
+es: hasta 12 caracteres, lo ve el otro jugador
+it: fino a 12 caratteri, mostrato all'altro giocatore
+ja: 12文字まで。相手のプレイヤーに表示されます
+
+= Host a game
+de: Spiel hosten
+fr: Héberger une partie
+es: Alojar una partida
+it: Ospita una partita
+ja: ゲームをホスト
+
+= Port (UDP)
+de: Port (UDP)
+fr: Port (UDP)
+es: Puerto (UDP)
+it: Porta (UDP)
+ja: ポート（UDP）
+
+= Host
+de: Hosten
+fr: Héberger
+es: Alojar
+it: Ospita
+ja: ホスト
+
+= This PC on your network: %s (for players on the same network). Over the internet, the other player needs your public IP, and UDP port %d forwarded to this PC on your router.
+de: Dieser PC in deinem Netzwerk: %s (für Spieler im selben Netzwerk). Über das Internet braucht der andere Spieler deine öffentliche IP, und der UDP-Port %d muss an deinem Router an diesen PC weitergeleitet sein.
+fr: Ce PC sur votre réseau : %s (pour les joueurs du même réseau). Par Internet, l'autre joueur a besoin de votre IP publique, et du port UDP %d redirigé vers ce PC sur votre routeur.
+es: Este PC en tu red: %s (para jugadores en la misma red). Por internet, el otro jugador necesita tu IP pública y el puerto UDP %d redirigido a este PC en tu router.
+it: Questo PC sulla tua rete: %s (per i giocatori sulla stessa rete). Via internet, l'altro giocatore ha bisogno del tuo IP pubblico e della porta UDP %d inoltrata a questo PC sul tuo router.
+ja: ネットワーク上のこのPC：%s（同じネットワークのプレイヤー用）。インターネット経由では、相手にはあなたのグローバルIPが必要で、ルーターでUDPポート%dをこのPCに転送する必要があります。
+
+= Over the internet, the other player needs your public IP, and UDP port %d forwarded to this PC on your router.
+de: Über das Internet braucht der andere Spieler deine öffentliche IP, und der UDP-Port %d muss an deinem Router an diesen PC weitergeleitet sein.
+fr: Par Internet, l'autre joueur a besoin de votre IP publique, et du port UDP %d redirigé vers ce PC sur votre routeur.
+es: Por internet, el otro jugador necesita tu IP pública y el puerto UDP %d redirigido a este PC en tu router.
+it: Via internet, l'altro giocatore ha bisogno del tuo IP pubblico e della porta UDP %d inoltrata a questo PC sul tuo router.
+ja: インターネット経由では、相手にはあなたのグローバルIPが必要で、ルーターでUDPポート%dをこのPCに転送する必要があります。
+
+= Join a game
+de: Spiel beitreten
+fr: Rejoindre une partie
+es: Unirse a una partida
+it: Unisciti a una partita
+ja: ゲームに参加
+
+= Host's address
+de: Adresse des Hosts
+fr: Adresse de l'hôte
+es: Dirección del anfitrión
+it: Indirizzo dell'host
+ja: ホストのアドレス
+
+= IP, or IP:port
+de: IP oder IP:Port
+fr: IP, ou IP:port
+es: IP, o IP:puerto
+it: IP, oppure IP:porta
+ja: IP、またはIP:ポート
+
+= Join
+de: Beitreten
+fr: Rejoindre
+es: Unirse
+it: Unisciti
+ja: 参加
+
+= Couldn't join:
+de: Beitritt fehlgeschlagen:
+fr: Impossible de rejoindre :
+es: No se pudo unir:
+it: Impossibile unirsi:
+ja: 参加できませんでした：
+
+= Stop hosting
+de: Hosten beenden
+fr: Arrêter d'héberger
+es: Dejar de alojar
+it: Smetti di ospitare
+ja: ホストをやめる
+
+= Cancel
+de: Abbrechen
+fr: Annuler
+es: Cancelar
+it: Annulla
+ja: キャンセル
+
+= Netplay lobby
+de: Netplay-Lobby
+fr: Salon netplay
+es: Sala de netplay
+it: Lobby del netplay
+ja: ネットプレイのロビー
+
+=   %s %s  |  ping %s
+de:   %s %s  |  Ping %s
+fr:   %s %s  |  ping %s
+es:   %s %s  |  ping %s
+it:   %s %s  |  ping %s
+ja:   %s %s  |  ping %s
+
+= hosting for
+de: Host für
+fr: hôte pour
+es: anfitrión para
+it: host per
+ja: ホスト中：
+
+= connected to
+de: verbunden mit
+fr: connecté à
+es: conectado a
+it: connesso a
+ja: 接続先：
+
+= Both players see the same lobby. The host sets the sides, input buffer, delay, cheats and game assignments. A change clears both Ready marks.
+de: Beide Spieler sehen dieselbe Lobby. Der Host legt Seiten, Eingabepuffer, Verzögerung, Cheats und Spieleinstellungen fest. Eine Änderung setzt beide Bereit-Markierungen zurück.
+fr: Les deux joueurs voient le même salon. L'hôte règle les côtés, le tampon d'entrée, le délai, les triches et les réglages du jeu. Un changement efface les deux marques Prêt.
+es: Ambos jugadores ven la misma sala. El anfitrión fija los lados, el búfer de entrada, el retraso, los trucos y los ajustes del juego. Un cambio borra las dos marcas de Listo.
+it: Entrambi i giocatori vedono la stessa lobby. L'host imposta i lati, il buffer di input, il ritardo, i trucchi e le impostazioni di gioco. Una modifica cancella entrambi i segni Pronto.
+ja: 両方のプレイヤーに同じロビーが表示されます。左右、入力バッファー、遅延、チート、ゲーム設定はホストが決めます。変更すると両方の準備完了が外れます。
+
+= Players
+de: Spieler
+fr: Joueurs
+es: Jugadores
+it: Giocatori
+ja: プレイヤー
+
+= READY
+de: BEREIT
+fr: PRÊT
+es: LISTO
+it: PRONTO
+ja: 準備完了
+
+= Not ready
+de: Nicht bereit
+fr: Pas prêt
+es: No listo
+it: Non pronto
+ja: 準備中
+
+= PLAYER 1
+de: SPIELER 1
+fr: JOUEUR 1
+es: JUGADOR 1
+it: GIOCATORE 1
+ja: PLAYER 1
+
+= PLAYER 2
+de: SPIELER 2
+fr: JOUEUR 2
+es: JUGADOR 2
+it: GIOCATORE 2
+ja: PLAYER 2
+
+= Swap sides
+de: Seiten tauschen
+fr: Échanger les côtés
+es: Cambiar lados
+it: Scambia i lati
+ja: 左右を入れ替え
+
+= Player 1 shoots on the left of the screen's HUD, Player 2 on the right.
+de: Spieler 1 schießt auf der linken Seite des HUD, Spieler 2 auf der rechten.
+fr: Le joueur 1 tire du côté gauche du HUD, le joueur 2 du côté droit.
+es: El jugador 1 dispara en el lado izquierdo del HUD, el jugador 2 en el derecho.
+it: Il Giocatore 1 spara sul lato sinistro dell'HUD, il Giocatore 2 sul destro.
+ja: プレイヤー1はHUDの左側、プレイヤー2は右側で撃ちます。
+
+= The host swaps sides. Player 1 is on the left of the HUD, Player 2 on the right.
+de: Der Host tauscht die Seiten. Spieler 1 ist links im HUD, Spieler 2 rechts.
+fr: L'hôte échange les côtés. Le joueur 1 est à gauche du HUD, le joueur 2 à droite.
+es: El anfitrión cambia los lados. El jugador 1 está a la izquierda del HUD, el jugador 2 a la derecha.
+it: L'host scambia i lati. Il Giocatore 1 è a sinistra dell'HUD, il Giocatore 2 a destra.
+ja: ホストが左右を入れ替えます。プレイヤー1はHUDの左側、プレイヤー2は右側です。
+
+= Input buffer (set by the host)
+de: Eingabepuffer (vom Host festgelegt)
+fr: Tampon d'entrée (réglé par l'hôte)
+es: Búfer de entrada (lo fija el anfitrión)
+it: Buffer di input (impostato dall'host)
+ja: 入力バッファー（ホストが設定）
+
+= Input buffer
+de: Eingabepuffer
+fr: Tampon d'entrée
+es: Búfer de entrada
+it: Buffer di input
+ja: 入力バッファー
+
+= Fair Input Delay
+de: Faire Eingabeverzögerung
+fr: Délai d'entrée équitable
+es: Retraso de entrada justo
+it: Ritardo di input equo
+ja: 公平な入力遅延
+
+= Host Input Authority
+de: Eingabevorrang des Hosts
+fr: Priorité d'entrée à l'hôte
+es: Prioridad de entrada del anfitrión
+it: Autorità di input dell'host
+ja: ホスト優先の入力
+
+= Both players' shots are held back by the same delay, so neither side has an advantage. Best for co-op over the internet.
+de: Die Schüsse beider Spieler werden um dieselbe Verzögerung zurückgehalten, sodass keine Seite im Vorteil ist. Am besten für Koop über das Internet.
+fr: Les tirs des deux joueurs sont retenus du même délai, donc aucun côté n'est avantagé. Idéal pour la coop par Internet.
+es: Los disparos de ambos jugadores se retienen el mismo tiempo, así que ningún lado tiene ventaja. Lo mejor para cooperativo por internet.
+it: I colpi di entrambi i giocatori sono trattenuti dallo stesso ritardo, così nessuno dei due ha un vantaggio. Ideale per la cooperativa via internet.
+ja: 両方のプレイヤーの射撃が同じ遅延で保留されるので、どちらも有利になりません。インターネット経由の協力プレイに最適です。
+
+= The host's shots count straight away; the other player's count when they arrive. Snappiest for the host, best on a fast connection.
+de: Die Schüsse des Hosts zählen sofort; die des anderen Spielers, sobald sie ankommen. Am direktesten für den Host, am besten bei schneller Verbindung.
+fr: Les tirs de l'hôte comptent tout de suite ; ceux de l'autre joueur comptent à leur arrivée. Le plus réactif pour l'hôte, idéal avec une connexion rapide.
+es: Los disparos del anfitrión cuentan al instante; los del otro jugador, cuando llegan. Lo más ágil para el anfitrión, lo mejor con una conexión rápida.
+it: I colpi dell'host contano subito; quelli dell'altro giocatore contano quando arrivano. Il più reattivo per l'host, ideale con una connessione veloce.
+ja: ホストの射撃はすぐに反映され、相手の射撃は届いた時点で反映されます。ホストが最も快適で、速い回線向けです。
+
+= Input delay (set by the host)
+de: Eingabeverzögerung (vom Host festgelegt)
+fr: Délai d'entrée (réglé par l'hôte)
+es: Retraso de entrada (lo fija el anfitrión)
+it: Ritardo di input (impostato dall'host)
+ja: 入力遅延（ホストが設定）
+
+= Input delay
+de: Eingabeverzögerung
+fr: Délai d'entrée
+es: Retraso de entrada
+it: Ritardo di input
+ja: 入力遅延
+
+= Automatic (from the ping)
+de: Automatisch (nach dem Ping)
+fr: Automatique (d'après le ping)
+es: Automático (según el ping)
+it: Automatico (dal ping)
+ja: 自動（pingから）
+
+= %d frames
+de: %d Frames
+fr: %d frames
+es: %d frames
+it: %d frame
+ja: %dフレーム
+
+= In use: %d frame%s (%.0f ms)
+de: Aktiv: %d Frame%s (%.0f ms)
+fr: Utilisé : %d frame%s (%.0f ms)
+es: En uso: %d frame%s (%.0f ms)
+it: In uso: %d frame%s (%.0f ms)
+ja: 使用中：%dフレーム%.0s（%.0f ms）
+
+= Pause (set by the host)
+de: Pause (vom Host festgelegt)
+fr: Pause (réglée par l'hôte)
+es: Pausa (la fija el anfitrión)
+it: Pausa (impostata dall'host)
+ja: ポーズ（ホストが設定）
+
+= Pause
+de: Pause
+fr: Pause
+es: Pausa
+it: Pausa
+ja: ポーズ
+
+= Synced pause
+de: Synchrone Pause
+fr: Pause synchronisée
+es: Pausa sincronizada
+it: Pausa sincronizzata
+ja: 同期ポーズ
+
+= Either player's pause menu freezes both games until they resume.
+de: Das Pausemenü eines Spielers hält beide Spiele an, bis er fortsetzt.
+fr: Le menu pause de l'un des joueurs fige les deux jeux jusqu'à la reprise.
+es: El menú de pausa de cualquiera de los jugadores congela ambos juegos hasta que reanude.
+it: Il menu di pausa di uno dei giocatori ferma entrambe le partite finché non riprende.
+ja: どちらかのプレイヤーがポーズメニューを開くと、再開するまで両方のゲームが止まります。
+
+= The pause menu opens over the game, which goes on for both players.
+de: Das Pausemenü öffnet sich über dem Spiel, das für beide Spieler weiterläuft.
+fr: Le menu pause s'ouvre par-dessus le jeu, qui continue pour les deux joueurs.
+es: El menú de pausa se abre sobre el juego, que sigue para ambos jugadores.
+it: Il menu di pausa si apre sopra il gioco, che continua per entrambi i giocatori.
+ja: ポーズメニューはゲームの上に開き、ゲームは両方のプレイヤーで進み続けます。
+
+= Game mode (set by the host)
+de: Spielmodus (vom Host festgelegt)
+fr: Mode de jeu (réglé par l'hôte)
+es: Modo de juego (lo fija el anfitrión)
+it: Modalità di gioco (impostata dall'host)
+ja: ゲームモード（ホストが設定）
+
+= One clock for both players: it runs down as you play, and hits take time off.
+de: Eine Uhr für beide Spieler: sie läuft beim Spielen ab, und Treffer kosten Zeit.
+fr: Un chrono pour les deux joueurs : il s'écoule pendant le jeu, et les coups reçus enlèvent du temps.
+es: Un reloj para ambos jugadores: corre mientras jugáis, y los golpes quitan tiempo.
+it: Un solo timer per entrambi i giocatori: scorre mentre giocate e i colpi subiti tolgono tempo.
+ja: 両方のプレイヤーで1つの時間：プレイ中に減っていき、攻撃を受けると減ります。
+
+= The original game, with lives.
+de: Das Originalspiel, mit Leben.
+fr: Le jeu d'origine, avec des vies.
+es: El juego original, con vidas.
+it: Il gioco originale, con le vite.
+ja: ライフ制のオリジナルのゲーム。
+
+= Game assignments (set by the host)
+de: Spieleinstellungen (vom Host festgelegt)
+fr: Réglages du jeu (réglés par l'hôte)
+es: Ajustes del juego (los fija el anfitrión)
+it: Impostazioni di gioco (impostate dall'host)
+ja: ゲーム設定（ホストが設定）
+
+= Game assignments
+de: Spieleinstellungen
+fr: Réglages du jeu
+es: Ajustes del juego
+it: Impostazioni di gioco
+ja: ゲーム設定
+
+= As in the test menu's Game Assignments. Kept apart from your single-player settings, which\naren't changed. Language stays each player's own.
+de: Wie die Game Assignments im Testmenü. Getrennt von deinen Einzelspieler-Einstellungen, die\nnicht geändert werden. Die Sprache bleibt die eigene jedes Spielers.
+fr: Comme les Game Assignments du menu de test. Séparés de vos réglages solo, qui\nne sont pas modifiés. La langue reste propre à chaque joueur.
+es: Como los Game Assignments del menú de test. Separados de tus ajustes de un jugador, que\nno se cambian. El idioma sigue siendo el de cada jugador.
+it: Come nei Game Assignments del Test Menu. Separate dalle tue impostazioni per giocatore singolo, che\nnon vengono modificate. La lingua resta quella di ogni giocatore.
+ja: テストメニューのGame Assignmentsと同じです。一人用の設定とは別に保存され、\nそちらは変わりません。言語は各プレイヤーのものになります。
+
+= Picture quality (set by the host)
+de: Bildqualität (vom Host festgelegt)
+fr: Qualité d'image (réglée par l'hôte)
+es: Calidad de imagen (la fija el anfitrión)
+it: Qualità dell'immagine (impostata dall'host)
+ja: 画質（ホストが設定）
+
+= Picture quality
+de: Bildqualität
+fr: Qualité d'image
+es: Calidad de imagen
+it: Qualità dell'immagine
+ja: 画質
+
+= Cheats (the same for both players, set by the host)
+de: Cheats (für beide Spieler gleich, vom Host festgelegt)
+fr: Triches (les mêmes pour les deux joueurs, réglées par l'hôte)
+es: Trucos (iguales para ambos jugadores, los fija el anfitrión)
+it: Trucchi (uguali per entrambi i giocatori, impostati dall'host)
+ja: チート（両方のプレイヤーで共通、ホストが設定）
+
+= Cheats (the same for both players)
+de: Cheats (für beide Spieler gleich)
+fr: Triches (les mêmes pour les deux joueurs)
+es: Trucos (iguales para ambos jugadores)
+it: Trucchi (uguali per entrambi i giocatori)
+ja: チート（両方のプレイヤーで共通）
+
+= Both players are ready: starting the game...
+de: Beide Spieler sind bereit: das Spiel startet...
+fr: Les deux joueurs sont prêts : lancement du jeu...
+es: Ambos jugadores están listos: iniciando el juego...
+it: Entrambi i giocatori sono pronti: avvio del gioco...
+ja: 両方のプレイヤーが準備完了：ゲームを始めます...
+
+= Disconnect
+de: Trennen
+fr: Se déconnecter
+es: Desconectar
+it: Disconnetti
+ja: 切断
+
+= Ready
+de: Bereit
+fr: Prêt
+es: Listo
+it: Pronto
+ja: 準備完了
+
+= OpenGL is currently BROKEN on Netplay!
+de: OpenGL ist im Netplay derzeit DEFEKT!
+fr: OpenGL ne fonctionne PAS en netplay actuellement !
+es: ¡OpenGL NO FUNCIONA actualmente en netplay!
+it: OpenGL al momento NON FUNZIONA nel netplay!
+ja: 現在、ネットプレイでOpenGLは正常に動きません！
+
+= The Recompilation team is currently aware of this and are looking at getting this fixed.
+de: Das Recompilation-Team weiß davon und arbeitet an einer Lösung.
+fr: L'équipe de recompilation est au courant et travaille à une correction.
+es: El equipo de la recompilación lo sabe y está trabajando para arreglarlo.
+it: Il team della ricompilazione ne è al corrente e sta lavorando a una soluzione.
+ja: リコンパイルチームはこの問題を把握しており、修正に取り組んでいます。
+
+= You are using OpenGL as your Graphics API.
+de: Du nutzt OpenGL als Grafik-API.
+fr: Vous utilisez OpenGL comme API graphique.
+es: Estás usando OpenGL como API gráfica.
+it: Stai usando OpenGL come API grafica.
+ja: グラフィックAPIにOpenGLを使っています。
+
+= You may continue to join the game, or abort and change Renderer to Vulkan in the Graphics settings.
+de: Du kannst dem Spiel trotzdem beitreten oder abbrechen und den Renderer in den Grafikeinstellungen auf Vulkan stellen.
+fr: Vous pouvez continuer et rejoindre la partie, ou abandonner et passer le moteur de rendu sur Vulkan dans les réglages Graphismes.
+es: Puedes continuar y unirte a la partida, o cancelar y cambiar el renderizador a Vulkan en los ajustes de Gráficos.
+it: Puoi continuare a unirti alla partita, oppure interrompere e cambiare il Renderer in Vulkan nelle impostazioni Grafica.
+ja: このまま参加するか、中止してグラフィック設定でレンダラーをVulkanに変更してください。
+
+= Continue
+de: Fortfahren
+fr: Continuer
+es: Continuar
+it: Continua
+ja: 続ける
+
+= Abort
+de: Abbrechen
+fr: Abandonner
+es: Cancelar
+it: Interrompi
+ja: 中止
+
+= Please change your Renderer settings to Vulkan for now.
+de: Bitte stelle deinen Renderer vorerst auf Vulkan.
+fr: Veuillez passer votre moteur de rendu sur Vulkan pour l'instant.
+es: Cambia por ahora tu renderizador a Vulkan.
+it: Per ora cambia il Renderer in Vulkan nelle impostazioni.
+ja: 今はレンダラーの設定をVulkanに変更してください。
+
+= Please wait for the host to change their settings first.
+de: Bitte warte, bis der Host seine Einstellungen geändert hat.
+fr: Veuillez attendre que l'hôte change d'abord ses réglages.
+es: Espera a que el anfitrión cambie primero sus ajustes.
+it: Attendi prima che l'host cambi le sue impostazioni.
+ja: 先にホストが設定を変更するのを待ってください。
+
+= You and the connecting player are both using OpenGL as your Graphics API.
+de: Du und der beitretende Spieler nutzt beide OpenGL als Grafik-API.
+fr: Vous et le joueur qui se connecte utilisez tous deux OpenGL comme API graphique.
+es: Tú y el jugador que se conecta estáis usando OpenGL como API gráfica.
+it: Tu e il giocatore che si collega state entrambi usando OpenGL come API grafica.
+ja: あなたと接続してきたプレイヤーの両方が、グラフィックAPIにOpenGLを使っています。
+
+= The connecting player is using OpenGL as their Graphics API.
+de: Der beitretende Spieler nutzt OpenGL als Grafik-API.
+fr: Le joueur qui se connecte utilise OpenGL comme API graphique.
+es: El jugador que se conecta está usando OpenGL como API gráfica.
+it: Il giocatore che si collega sta usando OpenGL come API grafica.
+ja: 接続してきたプレイヤーがグラフィックAPIにOpenGLを使っています。
+
+= You may continue to start the game, or stop the launch and alert the other player.
+de: Du kannst das Spiel trotzdem starten oder den Start abbrechen und den anderen Spieler benachrichtigen.
+fr: Vous pouvez continuer et lancer la partie, ou arrêter le lancement et prévenir l'autre joueur.
+es: Puedes continuar e iniciar la partida, o detener el inicio y avisar al otro jugador.
+it: Puoi continuare ad avviare il gioco, oppure fermare l'avvio e avvisare l'altro giocatore.
+ja: このままゲームを始めるか、起動をやめて相手に知らせてください。
+
+= Both players must be ready: the game then starts by itself in 3 seconds
+de: Beide Spieler müssen bereit sein: das Spiel startet dann von selbst nach 3 Sekunden
+fr: Les deux joueurs doivent être prêts : le jeu se lance alors tout seul après 3 secondes
+es: Ambos jugadores deben estar listos: el juego empieza entonces solo en 3 segundos
+it: Entrambi i giocatori devono essere pronti: il gioco parte poi da solo dopo 3 secondi
+ja: 両方のプレイヤーが準備完了になると、3秒後に自動でゲームが始まります
+
+= Starting...
+de: Startet...
+fr: Lancement...
+es: Iniciando...
+it: Avvio...
+ja: 開始しています...
+
+= Starting in a moment...
+de: Startet gleich...
+fr: Lancement dans un instant...
+es: Iniciando en un momento...
+it: Avvio tra un momento...
+ja: まもなく開始します...
+
+= Starts when both are ready
+de: Startet, wenn beide bereit sind
+fr: Se lance quand les deux sont prêts
+es: Empieza cuando ambos estén listos
+it: Parte quando entrambi sono pronti
+ja: 両方が準備完了になると開始します
+
+= CONTENTS
+de: INHALT
+fr: SOMMAIRE
+es: CONTENIDO
+it: CONTENUTI
+ja: 目次
+
+= Heavy Cheats Enabled - Using Cheated Rankings Table
+de: Schwere Cheats aktiv - die Cheat-Rangliste wird benutzt
+fr: Triches lourdes activées - classement de triche utilisé
+es: Trucos fuertes activados - se usa la clasificación de trucos
+it: Trucchi pesanti attivi - Si usa la classifica dei trucchi
+ja: 強力なチートが有効 - チート用ランキングを使用中
+
+= Heavy Cheats
+de: Schwere Cheats
+fr: Triches lourdes
+es: Trucos fuertes
+it: Trucchi pesanti
+ja: 強力なチート
+
+= Light Cheats
+de: Leichte Cheats
+fr: Triches légères
+es: Trucos leves
+it: Trucchi leggeri
+ja: 軽いチート
+
+= Shown: \"Mouse cursor\" is on, which shows it everywhere.
+de: Sichtbar: \"Mauszeiger\" ist an und zeigt ihn überall.
+fr: Affiché : \"Curseur de la souris\" est activé, ce qui l'affiche partout.
+es: Visible: \"Cursor del ratón\" está activado, lo que lo muestra en todas partes.
+it: Visibile: \"Cursore del mouse\" è attivo e lo mostra ovunque.
+ja: 表示：\"マウスカーソル\"がオンなので、どこでも表示されます。
+
+= Set by %s=%s in the environment
+de: Durch %s=%s in der Umgebung festgelegt
+fr: Défini par %s=%s dans l'environnement
+es: Fijado por %s=%s en el entorno
+it: Impostato da %s=%s nell'ambiente
+ja: 環境変数の%s=%sで設定されています
+
+= Press a key or button...
+de: Taste drücken...
+fr: Appuyez sur une touche...
+es: Pulsa una tecla o botón...
+it: Premi un tasto...
+ja: キーかボタンを押してください...
+
+= The key or button to hold for fast-forward. Click, then press it.
+de: Die Taste oder der Knopf, der zum Vorspulen gehalten wird. Klicke und drücke sie dann.
+fr: La touche ou le bouton à maintenir pour l'avance rapide. Cliquez, puis appuyez dessus.
+es: La tecla o el botón que se mantiene para el avance rápido. Haz clic y luego púlsalo.
+it: Il tasto o il pulsante da tenere premuto per l'avanzamento veloce. Fai clic, poi premilo.
+ja: 早送りのために押し続けるキーかボタン。クリックしてから押してください。
+
+= Warning: with the shader cache off the game will stutter whenever something new appears, every time you play.
+de: Warnung: Ohne Shader-Cache ruckelt das Spiel jedes Mal, wenn etwas Neues erscheint, bei jedem Spielen.
+fr: Attention : sans le cache de shaders, le jeu saccadera chaque fois que quelque chose de nouveau apparaît, à chaque partie.
+es: Aviso: con la caché de shaders desactivada el juego dará tirones cada vez que aparezca algo nuevo, en cada partida.
+it: Attenzione: con la cache degli shader disattivata il gioco andrà a scatti ogni volta che compare qualcosa di nuovo, a ogni partita.
+ja: 警告：シェーダーキャッシュがオフだと、遊ぶたびに、新しいものが出るたびにゲームがカクつきます。
+
+= Installed. Check the settings, then press PLAY.
+de: Installiert. Prüfe die Einstellungen und drücke dann PLAY.
+fr: Installé. Vérifiez les réglages, puis appuyez sur PLAY.
+es: Instalado. Revisa los ajustes y pulsa PLAY.
+it: Installato. Controlla le impostazioni, poi premi PLAY.
+ja: インストールしました。設定を確認して、PLAYを押してください。
+
+= GitHub page
+de: GitHub-Seite
+fr: Page GitHub
+es: Página de GitHub
+it: Pagina GitHub
+ja: GitHubのページ
+
+= The project's page: releases, news and problem reports.
+de: Die Seite des Projekts: Releases, Neuigkeiten und Fehlerberichte.
+fr: La page du projet : versions, nouveautés et signalement de problèmes.
+es: La página del proyecto: versiones, novedades e informes de problemas.
+it: La pagina del progetto: release, novità e segnalazioni di problemi.
+ja: プロジェクトのページ：リリース、ニュース、不具合の報告。
+
+= Update to
+de: Aktualisieren auf
+fr: Mettre à jour vers
+es: Actualizar a
+it: Aggiorna a
+ja: アップデート：
+
+= Settings are saved when you press PLAY
+de: Einstellungen werden gespeichert, wenn du PLAY drückst
+fr: Les réglages sont enregistrés quand vous appuyez sur PLAY
+es: Los ajustes se guardan al pulsar PLAY
+it: Le impostazioni vengono salvate quando premi PLAY
+ja: PLAYを押すと設定が保存されます
+
+= D-pad: move   A: select   START: Play
+de: Steuerkreuz: bewegen   A: wählen   START: Spielen
+fr: Croix : déplacer   A : choisir   START : jouer
+es: Cruceta: mover   A: elegir   START: jugar
+it: Croce direzionale: muovi   A: seleziona   START: gioca
+ja: 十字キー：移動   A：決定   START：プレイ
+
+= Quit
+de: Beenden
+fr: Quitter
+es: Salir
+it: Esci
+ja: 終了
+
+= PLAY
+de: PLAY
+fr: PLAY
+es: PLAY
+it: PLAY
+ja: PLAY
+
+= Installing... %d%%
+de: Installiere... %d%%
+fr: Installation... %d%%
+es: Instalando... %d%%
+it: Installazione... %d%%
+ja: インストール中... %d%%
+
+= INSTALL
+de: INSTALLIEREN
+fr: INSTALLER
+es: INSTALAR
+it: INSTALLA
+ja: INSTALL
+
+= PLAY (pick game files)
+de: PLAY (Dateien wählen)
+fr: PLAY (choisir les fichiers)
+es: PLAY (elegir archivos)
+it: PLAY (scegli i file)
+ja: PLAY（ゲームファイルを選択）
+
+= Cheat rankings reset.
+de: Cheat-Ranglisten zurückgesetzt.
+fr: Classements de triche réinitialisés.
+es: Clasificaciones de trucos restablecidas.
+it: Classifiche dei trucchi azzerate.
+ja: チートのランキングをリセットしました。
+
+= Time Attack rankings reset.
+de: Time-Attack-Rangliste zurückgesetzt.
+fr: Classement Time Attack réinitialisé.
+es: Clasificación Time Attack restablecida.
+it: Classifiche Time Attack azzerate.
+ja: タイムアタックのランキングをリセットしました。
+
+= Arcade rankings reset.
+de: Arcade-Rangliste zurückgesetzt.
+fr: Classement Arcade réinitialisé.
+es: Clasificación Arcade restablecida.
+it: Classifiche Arcade azzerate.
+ja: アーケードのランキングをリセットしました。
+
+= Arcade with cheats rankings saved.
+de: Rangliste Arcade mit Cheats gespeichert.
+fr: Classement Arcade avec triches enregistré.
+es: Clasificación Arcade con trucos guardada.
+it: Classifiche Arcade con trucchi salvate.
+ja: チートありのアーケードのランキングを保存しました。
+
+= Time Attack with cheats rankings saved.
+de: Rangliste Time Attack mit Cheats gespeichert.
+fr: Classement Time Attack avec triches enregistré.
+es: Clasificación Time Attack con trucos guardada.
+it: Classifiche Time Attack con trucchi salvate.
+ja: チートありのタイムアタックのランキングを保存しました。
+
+= Your controls (Player 1's saved controls, used on the Player 1 side)
+de: Deine Steuerung (die gespeicherte Steuerung von Spieler 1, auf der Seite von Spieler 1 benutzt)
+fr: Vos commandes (les commandes enregistrées du joueur 1, utilisées du côté du joueur 1)
+es: Tus controles (los controles guardados del jugador 1, usados en el lado del jugador 1)
+it: I tuoi comandi (i comandi salvati del Giocatore 1, usati sul lato del Giocatore 1)
+ja: あなたの操作（プレイヤー1の保存済み操作を、プレイヤー1側で使用）
+
+= Your controls (Player 1's saved controls, used on the Player 2 side)
+de: Deine Steuerung (die gespeicherte Steuerung von Spieler 1, auf der Seite von Spieler 2 benutzt)
+fr: Vos commandes (les commandes enregistrées du joueur 1, utilisées du côté du joueur 2)
+es: Tus controles (los controles guardados del jugador 1, usados en el lado del jugador 2)
+it: I tuoi comandi (i comandi salvati del Giocatore 1, usati sul lato del Giocatore 2)
+ja: あなたの操作（プレイヤー1の保存済み操作を、プレイヤー2側で使用）
+
+= The host stopped the launch because you are both using OpenGL as your Graphics API.
+de: Der Host hat den Start abgebrochen, weil ihr beide OpenGL als Grafik-API nutzt.
+fr: L'hôte a arrêté le lancement parce que vous utilisez tous deux OpenGL comme API graphique.
+es: El anfitrión detuvo el inicio porque ambos estáis usando OpenGL como API gráfica.
+it: L'host ha fermato l'avvio perché state entrambi usando OpenGL come API grafica.
+ja: お二人ともグラフィックAPIにOpenGLを使っているため、ホストが起動を止めました。
+
+= The host stopped the launch because you are using OpenGL as your Graphics API.
+de: Der Host hat den Start abgebrochen, weil du OpenGL als Grafik-API nutzt.
+fr: L'hôte a arrêté le lancement parce que vous utilisez OpenGL comme API graphique.
+es: El anfitrión detuvo el inicio porque estás usando OpenGL como API gráfica.
+it: L'host ha fermato l'avvio perché stai usando OpenGL come API grafica.
+ja: あなたがグラフィックAPIにOpenGLを使っているため、ホストが起動を止めました。
+
+= The host stopped the launch because they are using OpenGL as their Graphics API.
+de: Der Host hat den Start abgebrochen, weil er OpenGL als Grafik-API nutzt.
+fr: L'hôte a arrêté le lancement parce qu'il utilise OpenGL comme API graphique.
+es: El anfitrión detuvo el inicio porque está usando OpenGL como API gráfica.
+it: L'host ha fermato l'avvio perché sta usando OpenGL come API grafica.
+ja: ホストがグラフィックAPIにOpenGLを使っているため、ホストが起動を止めました。
+
+= PAUSED
+de: PAUSE
+fr: PAUSE
+es: PAUSA
+it: IN PAUSA
+ja: ポーズ
+
+= OPTIONS
+de: OPTIONEN
+fr: OPTIONS
+es: OPCIONES
+it: OPZIONI
+ja: オプション
+
+= Player %d paused the game. It goes on when they resume.
+de: Spieler %d hat das Spiel pausiert. Es geht weiter, wenn er fortsetzt.
+fr: Le joueur %d a mis le jeu en pause. Il reprendra quand ce joueur reprendra.
+es: El jugador %d ha pausado el juego. Seguirá cuando lo reanude.
+it: Il giocatore %d ha messo in pausa il gioco. Riprende quando lo fa ripartire.
+ja: プレイヤー%dがゲームをポーズしました。そのプレイヤーが再開すると続きます。
+
+= Resume
+de: Fortsetzen
+fr: Reprendre
+es: Reanudar
+it: Riprendi
+ja: 再開
+
+= Options
+de: Optionen
+fr: Options
+es: Opciones
+it: Opzioni
+ja: オプション
+
+= Player controls swapped
+de: Spielersteuerung getauscht
+fr: Commandes des joueurs échangées
+es: Controles de los jugadores intercambiados
+it: Comandi dei giocatori scambiati
+ja: プレイヤーの操作を入れ替えました
+
+= Exit to launcher
+de: Zurück zum Launcher
+fr: Retour au lanceur
+es: Salir al lanzador
+it: Esci al launcher
+ja: ランチャーに戻る
+
+= Exit to desktop
+de: Zum Desktop beenden
+fr: Quitter vers le bureau
+es: Salir al escritorio
+it: Esci al desktop
+ja: デスクトップに戻る
+
+= Back
+de: Zurück
+fr: Retour
+es: Atrás
+it: Indietro
+ja: 戻る
+
+= Trigger
+de: Abzug
+fr: Gâchette
+es: Gatillo
+it: Grilletto
+ja: トリガー
+
+= Reload
+de: Nachladen
+fr: Recharger
+es: Recargar
+it: Ricarica
+ja: リロード
+
+= Pedal (E.S. slow motion)
+de: Pedal (E.S.-Zeitlupe)
+fr: Pédale (ralenti E.S.)
+es: Pedal (cámara lenta E.S.)
+it: Pedale (rallentatore E.S.)
+ja: ペダル（E.S.のスローモーション）
+
+= Change weapon
+de: Waffe wechseln
+fr: Changer d'arme
+es: Cambiar de arma
+it: Cambia arma
+ja: 武器の切り替え
+
+= Start
+de: Start
+fr: Start
+es: Start
+it: Start
+ja: スタート
+
+= Insert coin
+de: Münze einwerfen
+fr: Insérer une pièce
+es: Insertar moneda
+it: Inserisci moneta
+ja: コイン投入
+
+= System mouse
+de: Systemmaus
+fr: Souris du système
+es: Ratón del sistema
+it: Mouse di sistema
+ja: システムのマウス
+
+= Gamepad (right stick)
+de: Gamepad (rechter Stick)
+fr: Manette (stick droit)
+es: Mando (stick derecho)
+it: Gamepad (levetta destra)
+ja: ゲームパッド（右スティック）
+
+= Gamepad (left stick)
+de: Gamepad (linker Stick)
+fr: Manette (stick gauche)
+es: Mando (stick izquierdo)
+it: Gamepad (levetta sinistra)
+ja: ゲームパッド（左スティック）
+
+= Gamepad (motion)
+de: Gamepad (Bewegung)
+fr: Manette (mouvement)
+es: Mando (movimiento)
+it: Gamepad (movimento)
+ja: ゲームパッド（モーション）
+
+= Gamepad (right stick, absolute)
+de: Gamepad (rechter Stick, absolut)
+fr: Manette (stick droit, absolu)
+es: Mando (stick derecho, absoluto)
+it: Gamepad (levetta destra, assoluta)
+ja: ゲームパッド（右スティック、絶対位置）
+
+= Gamepad (left stick, absolute)
+de: Gamepad (linker Stick, absolut)
+fr: Manette (stick gauche, absolu)
+es: Mando (stick izquierdo, absoluto)
+it: Gamepad (levetta sinistra, assoluta)
+ja: ゲームパッド（左スティック、絶対位置）
+
+= None
+de: Keine
+fr: Aucun
+es: Ninguno
+it: Nessuno
+ja: なし
+
+= Game files
+de: Spieldateien
+fr: Fichiers du jeu
+es: Archivos del juego
+it: File di gioco
+ja: ゲームファイル
+
+= Hold:
+de: Halten:
+fr: Maintenir :
+es: Mantener:
+it: Tieni:
+ja: 長押し：
+
+= Set credits
+de: Feste Credits
+fr: Crédits fixes
+es: Créditos fijos
+it: Crediti fissi
+ja: クレジット固定
+
+= Starts the game with this many credits, every time. You cannot add anymore credits with this setting. A player with no lives or credits left gets GAME OVER at once, and the game ends when both players are out. The game closes after its ranking screen. The credits your save had before are kept: they are back when this is Off.
+de: Startet das Spiel jedes Mal mit so vielen Credits. Mit dieser Einstellung kannst du keine weiteren Credits hinzufügen. Ein Spieler ohne Leben und Credits bekommt sofort GAME OVER, und das Spiel endet, wenn beide Spieler raus sind. Das Spiel schließt sich nach seinem Ranglisten-Bildschirm. Die Credits, die dein Spielstand vorher hatte, bleiben erhalten: Sie sind wieder da, wenn dies auf Aus steht.
+fr: Lance le jeu avec ce nombre de crédits, à chaque fois. Ce réglage ne permet pas d'ajouter d'autres crédits. Un joueur sans vies ni crédits a GAME OVER aussitôt, et la partie se termine quand les deux joueurs sont éliminés. Le jeu se ferme après son écran de classement. Les crédits que votre sauvegarde avait avant sont conservés : ils reviennent quand ceci est sur Désactivé.
+es: Empieza el juego con estos créditos, cada vez. Con este ajuste no puedes añadir más créditos. Un jugador sin vidas ni créditos recibe GAME OVER al instante, y la partida termina cuando ambos jugadores quedan fuera. El juego se cierra tras su pantalla de clasificación. Los créditos que tenía tu partida guardada se conservan: vuelven cuando esto está en Desactivado.
+it: Avvia il gioco con questo numero di crediti, ogni volta. Con questa impostazione non puoi aggiungere altri crediti. Un giocatore senza vite né crediti va subito in GAME OVER, e la partita finisce quando entrambi i giocatori sono fuori. Il gioco si chiude dopo la schermata della classifica. I crediti che il salvataggio aveva prima vengono conservati: tornano quando questo è su Disattivato.
+ja: 毎回、この数のクレジットでゲームを始めます。この設定ではクレジットを追加できません。ライフもクレジットもないプレイヤーはすぐにGAME OVERになり、両プレイヤーがアウトになるとゲームが終わります。ランキング画面の後にゲームが終了します。セーブにあった元のクレジットは保持され、オフにすると戻ります。
+
+= 1 credit
+de: 1 Credit
+fr: 1 crédit
+es: 1 crédito
+it: 1 credito
+ja: 1クレジット
+
+= 2 credits
+de: 2 Credits
+fr: 2 crédits
+es: 2 créditos
+it: 2 crediti
+ja: 2クレジット
+
+= 3 credits
+de: 3 Credits
+fr: 3 crédits
+es: 3 créditos
+it: 3 crediti
+ja: 3クレジット
+
+= 4 credits
+de: 4 Credits
+fr: 4 crédits
+es: 4 créditos
+it: 4 crediti
+ja: 4クレジット
+
+= 5 credits
+de: 5 Credits
+fr: 5 crédits
+es: 5 créditos
+it: 5 crediti
+ja: 5クレジット
+
+= 6 credits
+de: 6 Credits
+fr: 6 crédits
+es: 6 créditos
+it: 6 crediti
+ja: 6クレジット
+
+= 7 credits
+de: 7 Credits
+fr: 7 crédits
+es: 7 créditos
+it: 7 crediti
+ja: 7クレジット
+
+= 8 credits
+de: 8 Credits
+fr: 8 crédits
+es: 8 créditos
+it: 8 crediti
+ja: 8クレジット
+
+= 9 credits
+de: 9 Credits
+fr: 9 crédits
+es: 9 créditos
+it: 9 crediti
+ja: 9クレジット
+
+= Cutscene prompts
+de: Hinweise in Zwischensequenzen
+fr: Messages des cinématiques
+es: Avisos en las cinemáticas
+it: Avvisi nei filmati
+ja: ムービー中の表示
+
+= The blinking prompts over the cutscenes: the start button's skip prompt at the top, HOLD YOUR FIRE!, and PRESS START BUTTON, FREE PLAY and the INSERT COIN(S) prompts at the bottom. Off hides them.
+de: Die blinkenden Hinweise über den Zwischensequenzen: oben der Hinweis zum Überspringen mit der Starttaste, HOLD YOUR FIRE! sowie unten PRESS START BUTTON, FREE PLAY und die INSERT COIN(S)-Hinweise. Aus blendet sie aus.
+fr: Les messages clignotants sur les cinématiques : en haut, celui du bouton start pour passer, HOLD YOUR FIRE!, et en bas PRESS START BUTTON, FREE PLAY et les messages INSERT COIN(S). Désactivé les masque.
+es: Los avisos que parpadean sobre las cinemáticas: arriba, el del botón de inicio para saltarlas, HOLD YOUR FIRE!, y abajo PRESS START BUTTON, FREE PLAY y los avisos INSERT COIN(S). Desactivado los oculta.
+it: Gli avvisi lampeggianti sopra i filmati: in alto quello del tasto start per saltarli, HOLD YOUR FIRE! e in basso PRESS START BUTTON, FREE PLAY e gli avvisi INSERT COIN(S). Disattivato li nasconde.
+ja: ムービーの上で点滅する表示：上のスタートボタンでのスキップ表示、HOLD YOUR FIRE!、下のPRESS START BUTTON、FREE PLAY、INSERT COIN(S)の表示。オフで隠します。
+
+= G-Sync / FreeSync stutter fix
+de: G-Sync-/FreeSync-Ruckelkorrektur
+fr: Correctif de saccades G-Sync / FreeSync
+es: Corrección de tirones G-Sync / FreeSync
+it: Correzione scatti G-Sync / FreeSync
+ja: G-Sync / FreeSyncのカクつき対策
+
+= Try this if the game stutters on a 120 Hz or faster G-Sync / FreeSync display. It sends each of the game's 60 pictures a second to the screen twice, so the display holds a steady 120 Hz instead of switching between 60 and 120 Hz by itself (FPS counters then read 120; the game still runs at 60).
+de: Probiere dies, wenn das Spiel auf einem G-Sync-/FreeSync-Bildschirm mit 120 Hz oder mehr ruckelt. Jedes der 60 Bilder pro Sekunde wird zweimal an den Bildschirm geschickt, sodass er gleichmäßig bei 120 Hz bleibt, statt selbst zwischen 60 und 120 Hz zu wechseln (FPS-Anzeigen zeigen dann 120; das Spiel läuft weiter mit 60).
+fr: Essayez ceci si le jeu saccade sur un écran G-Sync / FreeSync de 120 Hz ou plus. Chacune des 60 images par seconde du jeu est envoyée deux fois à l'écran, qui reste ainsi à 120 Hz au lieu de passer de lui-même de 60 à 120 Hz (les compteurs de FPS affichent alors 120 ; le jeu tourne toujours à 60).
+es: Pruébalo si el juego da tirones en una pantalla G-Sync / FreeSync de 120 Hz o más. Envía dos veces a la pantalla cada una de las 60 imágenes por segundo del juego, para que se mantenga estable a 120 Hz en lugar de cambiar ella sola entre 60 y 120 Hz (los contadores de FPS marcan entonces 120; el juego sigue a 60).
+it: Prova questa opzione se il gioco va a scatti su uno schermo G-Sync / FreeSync da 120 Hz o più. Ognuna delle 60 immagini al secondo del gioco viene inviata due volte allo schermo, che resta così fisso a 120 Hz invece di passare da solo tra 60 e 120 Hz (i contatori FPS indicano allora 120; il gioco gira sempre a 60).
+ja: 120 Hz以上のG-Sync / FreeSyncディスプレイでゲームがカクつく場合に試してください。ゲームの毎秒60枚の画面をそれぞれ2回ずつ送るので、ディスプレイが60 Hzと120 Hzを勝手に切り替えず、安定した120 Hzを保ちます（FPSカウンターは120と表示しますが、ゲームは60で動いています）。
+
+= Custom music
+de: Eigene Musik
+fr: Musique personnalisée
+es: Música personalizada
+it: Musica personalizzata
+ja: カスタム音楽
+
+= On: the tracks you have replaced below play your files. Off: the game's own music plays; your choices below are kept for when you turn it back on.
+de: An: Die Stücke, die du unten ersetzt hast, spielen deine Dateien. Aus: Die Musik des Spiels läuft; deine Auswahl unten bleibt für später erhalten.
+fr: Activé : les morceaux que vous avez remplacés ci-dessous jouent vos fichiers. Désactivé : la musique du jeu est jouée ; vos choix ci-dessous sont gardés pour quand vous le réactivez.
+es: Activado: las pistas que has sustituido abajo reproducen tus archivos. Desactivado: suena la música del juego; tus elecciones de abajo se guardan para cuando lo vuelvas a activar.
+it: Attivato: i brani che hai sostituito qui sotto riproducono i tuoi file. Disattivato: suona la musica del gioco; le tue scelte qui sotto restano per quando lo riattivi.
+ja: オン：下で置き換えた曲はあなたのファイルを再生します。オフ：ゲーム本来の音楽を再生します。下の選択は、再びオンにしたときのために保持されます。
+
+= HOTD2 Elevator
+de: HOTD2-Aufzug
+fr: Ascenseur HOTD2
+es: Ascensor de HOTD2
+it: Ascensore di HOTD2
+ja: HOTD2のエレベーター
+
+= Your own music in place of the game's: a WAV, OGG, MP3 or FLAC file for any track. The music that loops in the game loops your file from its start. Leave a track empty for the game's own.
+de: Deine eigene Musik statt der des Spiels: eine WAV-, OGG-, MP3- oder FLAC-Datei für jedes Stück. Musik, die im Spiel in Schleife läuft, wiederholt deine Datei von Anfang an. Lass ein Stück leer, um die Musik des Spiels zu behalten.
+fr: Votre propre musique à la place de celle du jeu : un fichier WAV, OGG, MP3 ou FLAC pour n'importe quel morceau. La musique qui boucle dans le jeu reprend votre fichier depuis le début. Laissez un morceau vide pour garder celui du jeu.
+es: Tu propia música en lugar de la del juego: un archivo WAV, OGG, MP3 o FLAC para cualquier pista. La música que se repite en el juego repite tu archivo desde el principio. Deja una pista vacía para usar la del juego.
+it: La tua musica al posto di quella del gioco: un file WAV, OGG, MP3 o FLAC per qualsiasi brano. La musica che nel gioco va in loop ripete il tuo file dall'inizio. Lascia vuoto un brano per usare quello del gioco.
+ja: ゲームの音楽の代わりに自分の音楽を：どの曲にもWAV、OGG、MP3、FLACのファイルを使えます。ゲーム内でループする音楽は、ファイルの最初からループします。空の曲はゲーム本来のものになります。
+
+= Stop
+de: Stopp
+fr: Arrêter
+es: Detener
+it: Ferma
+ja: 停止
+
+= Play the game's own track
+de: Das Stück des Spiels abspielen
+fr: Jouer le morceau du jeu
+es: Reproducir la pista del juego
+it: Riproduci il brano del gioco
+ja: ゲーム本来の曲を再生
+
+= Play your file
+de: Deine Datei abspielen
+fr: Jouer votre fichier
+es: Reproducir tu archivo
+it: Riproduci il tuo file
+ja: 自分のファイルを再生
+
+= The game's own
+de: Die des Spiels
+fr: Celui du jeu
+es: La del juego
+it: Quello del gioco
+ja: ゲーム本来のもの
+
+= This file can't be found: the game's own track is used.
+de: Diese Datei wurde nicht gefunden: Das Stück des Spiels wird verwendet.
+fr: Ce fichier est introuvable : le morceau du jeu est utilisé.
+es: No se encuentra este archivo: se usa la pista del juego.
+it: Impossibile trovare questo file: viene usato il brano del gioco.
+ja: このファイルが見つかりません：ゲーム本来の曲を使います。
+
+= Controllers must be using a wired connection for the speaker to work.
+de: Die Controller müssen per Kabel verbunden sein, damit der Lautsprecher funktioniert.
+fr: Les manettes doivent être branchées par câble pour que le haut-parleur fonctionne.
+es: Los mandos tienen que estar conectados por cable para que funcione el altavoz.
+it: I controller devono essere collegati via cavo perché l'altoparlante funzioni.
+ja: スピーカーを使うには、コントローラーを有線で接続する必要があります。
+
+= The home version's elevator mini-game from HOTD2.
+de: Das Aufzug-Minispiel aus HOTD2 aus der Heimversion.
+fr: Le mini-jeu de l'ascenseur de HOTD2, de la version console.
+es: El minijuego del ascensor de HOTD2 de la versión doméstica.
+it: Il minigioco dell'ascensore di HOTD2 della versione casalinga.
+ja: 家庭用版のHOTD2のエレベーターミニゲーム。
+
+= Set credits (set by the host)
+de: Feste Credits (vom Host festgelegt)
+fr: Crédits fixes (choisis par l'hôte)
+es: Créditos fijos (los elige el anfitrión)
+it: Crediti fissi (scelti dall'host)
+ja: クレジット固定（ホストが設定）
+
+= Shared by both players, with no coins. The game is over when they run out.
+de: Für beide Spieler gemeinsam, ohne Münzen. Das Spiel ist vorbei, wenn sie aufgebraucht sind.
+fr: Partagés par les deux joueurs, sans pièces. La partie est finie quand il n'y en a plus.
+es: Compartidos por ambos jugadores, sin monedas. La partida termina cuando se acaban.
+it: Condivisi da entrambi i giocatori, senza monete. La partita finisce quando sono esauriti.
+ja: 2人で共有、コインの追加なし。なくなるとゲームオーバー。
+
+= Free play.
+de: Freispiel.
+fr: Jeu gratuit.
+es: Juego gratis.
+it: Gioco gratuito.
+ja: フリープレイ。
+
+= Calibrate Player 1
+de: Spieler 1 kalibrieren
+fr: Calibrer le joueur 1
+es: Calibrar jugador 1
+it: Calibra giocatore 1
+ja: プレイヤー1を補正
+
+= Calibrate Player 2
+de: Spieler 2 kalibrieren
+fr: Calibrer le joueur 2
+es: Calibrar jugador 2
+it: Calibra giocatore 2
+ja: プレイヤー2を補正
+
+= Calibrate aim?
+de: Zielen kalibrieren?
+fr: Calibrer la visée ?
+es: ¿Calibrar la puntería?
+it: Calibrare la mira?
+ja: 照準を補正しますか？
+
+= Calibrate the aim for Player 1?
+de: Das Zielen für Spieler 1 kalibrieren?
+fr: Calibrer la visée du joueur 1 ?
+es: ¿Calibrar la puntería del jugador 1?
+it: Calibrare la mira del giocatore 1?
+ja: プレイヤー1の照準を補正しますか？
+
+= Calibrate the aim for Player 2?
+de: Das Zielen für Spieler 2 kalibrieren?
+fr: Calibrer la visée du joueur 2 ?
+es: ¿Calibrar la puntería del jugador 2?
+it: Calibrare la mira del giocatore 2?
+ja: プレイヤー2の照準を補正しますか？
+
+= This will open the game on its calibration screen.
+de: Das Spiel wird auf seinem Kalibrierungsbildschirm geöffnet.
+fr: Le jeu s'ouvrira sur son écran de calibrage.
+es: El juego se abrirá en su pantalla de calibración.
+it: Il gioco si aprirà sulla sua schermata di calibrazione.
+ja: ゲームが補正画面で起動します。
+
+= Opens the game on its Gun Adjustment screen for this player. Shoot the marks it shows, and the launcher comes back when you're done.
+de: Öffnet das Spiel auf seinem Gun-Adjustment-Bildschirm für diesen Spieler. Schieße auf die angezeigten Markierungen; danach kehrt der Launcher zurück.
+fr: Ouvre le jeu sur son écran Gun Adjustment pour ce joueur. Tirez sur les repères affichés, puis le lanceur revient.
+es: Abre el juego en su pantalla Gun Adjustment para este jugador. Dispara a las marcas que muestra y el lanzador volverá al terminar.
+it: Apre il gioco sulla schermata Gun Adjustment per questo giocatore. Spara ai segni mostrati e il launcher tornerà al termine.
+ja: このプレイヤーのGun Adjustment画面でゲームを起動します。表示されるマークを撃つと、終了後にランチャーに戻ります。
+
+= Credit sharing
+de: Credit-Aufteilung
+fr: Partage des crédits
+es: Reparto de créditos
+it: Condivisione dei crediti
+ja: クレジットの分配
+
+= With individual coin chutes, Set credits are shared out between the players (odd numbers round down, at least 1 each). Off: each player gets the full amount.
+de: Bei einzelnen Münzschächten werden die festgelegten Credits zwischen den Spielern aufgeteilt (ungerade Zahlen werden abgerundet, mindestens 1 pro Spieler). Aus: Jeder Spieler bekommt die volle Anzahl.
+fr: Avec des monnayeurs individuels, les crédits fixés sont répartis entre les joueurs (les nombres impairs sont arrondis à l'inférieur, au moins 1 chacun). Désactivé : chaque joueur reçoit le montant complet.
+es: Con ranuras de monedas individuales, los créditos fijados se reparten entre los jugadores (los impares se redondean hacia abajo, al menos 1 cada uno). Desactivado: cada jugador recibe la cantidad completa.
+it: Con gettoniere individuali, i crediti impostati sono divisi tra i giocatori (i numeri dispari sono arrotondati per difetto, almeno 1 ciascuno). Disattivato: ogni giocatore riceve l'importo completo.
+ja: 個別のコインシュートでは、設定クレジットをプレイヤー間で分けます（奇数は切り捨て、各1以上）。オフ：各プレイヤーが全数を受け取ります。
+
+= Can't calibrate a gamepad
+de: Ein Gamepad kann nicht kalibriert werden
+fr: Impossible de calibrer une manette
+es: No se puede calibrar un mando
+it: Impossibile calibrare un gamepad
+ja: ゲームパッドは補正できません
+
+= Player 1 has their aiming device set to a gamepad.
+de: Spieler 1 zielt mit einem Gamepad.
+fr: Le joueur 1 vise avec une manette.
+es: El jugador 1 apunta con un mando.
+it: Il giocatore 1 mira con un gamepad.
+ja: プレイヤー1の照準デバイスはゲームパッドに設定されています。
+
+= Player 2 has their aiming device set to a gamepad.
+de: Spieler 2 zielt mit einem Gamepad.
+fr: Le joueur 2 vise avec une manette.
+es: El jugador 2 apunta con un mando.
+it: Il giocatore 2 mira con un gamepad.
+ja: プレイヤー2の照準デバイスはゲームパッドに設定されています。
+
+= You cannot calibrate a gamepad controller.
+de: Ein Gamepad-Controller kann nicht kalibriert werden.
+fr: Une manette ne peut pas être calibrée.
+es: No se puede calibrar un mando.
+it: Non è possibile calibrare un gamepad.
+ja: ゲームパッドコントローラーは補正できません。
+
+= Reset Player 1 to Default
+de: Spieler 1 auf Standard zurücksetzen
+fr: Rétablir le joueur 1 par défaut
+es: Restablecer jugador 1
+it: Ripristina giocatore 1
+ja: プレイヤー1を初期設定に戻す
+
+= Reset Player 2 to Default
+de: Spieler 2 auf Standard zurücksetzen
+fr: Rétablir le joueur 2 par défaut
+es: Restablecer jugador 2
+it: Ripristina giocatore 2
+ja: プレイヤー2を初期設定に戻す
+
+= Puts this player's aim calibration (the game's Gun Adjustment) back to this port's default.
+de: Setzt die Zielkalibrierung dieses Spielers (die Gun Adjustment des Spiels) auf den Standard dieser Portierung zurück.
+fr: Rétablit le calibrage de visée de ce joueur (le Gun Adjustment du jeu) par défaut de ce portage.
+es: Devuelve la calibración de puntería de este jugador (el Gun Adjustment del juego) al valor por defecto de este port.
+it: Riporta la calibrazione della mira di questo giocatore (il Gun Adjustment del gioco) al valore predefinito di questo port.
+ja: このプレイヤーの照準補正（ゲームのGun Adjustment）をこの移植版の初期設定に戻します。
+
+= Would you like to reset the aim calibration for Player 1 to default?
+de: Möchtest du die Zielkalibrierung für Spieler 1 auf Standard zurücksetzen?
+fr: Voulez-vous rétablir le calibrage de visée du joueur 1 par défaut ?
+es: ¿Quieres restablecer la calibración de puntería del jugador 1?
+it: Vuoi ripristinare la calibrazione della mira del giocatore 1?
+ja: プレイヤー1の照準補正を初期設定に戻しますか？
+
+= Would you like to reset the aim calibration for Player 2 to default?
+de: Möchtest du die Zielkalibrierung für Spieler 2 auf Standard zurücksetzen?
+fr: Voulez-vous rétablir le calibrage de visée du joueur 2 par défaut ?
+es: ¿Quieres restablecer la calibración de puntería del jugador 2?
+it: Vuoi ripristinare la calibrazione della mira del giocatore 2?
+ja: プレイヤー2の照準補正を初期設定に戻しますか？
+
+= Player 1's calibration reset to default.
+de: Kalibrierung von Spieler 1 auf Standard zurückgesetzt.
+fr: Calibrage du joueur 1 rétabli par défaut.
+es: Calibración del jugador 1 restablecida.
+it: Calibrazione del giocatore 1 ripristinata.
+ja: プレイヤー1の補正を初期設定に戻しました。
+
+= Player 2's calibration reset to default.
+de: Kalibrierung von Spieler 2 auf Standard zurückgesetzt.
+fr: Calibrage du joueur 2 rétabli par défaut.
+es: Calibración del jugador 2 restablecida.
+it: Calibrazione del giocatore 2 ripristinata.
+ja: プレイヤー2の補正を初期設定に戻しました。
+
+= Full zombie shadows
+de: Volle Zombie-Schatten
+fr: Ombres complètes des zombies
+es: Sombras completas de zombis
+it: Ombre complete degli zombi
+ja: ゾンビの完全な影
+
+= Gives the zombies in crowded scenes the same full shadows they have elsewhere, not the simple round ones the arcade game uses there. Not how the original looks; a few zombie types only have round shadows.
+de: Gibt den Zombies in Szenen mit vielen Gegnern dieselben vollen Schatten wie anderswo, statt der einfachen runden, die das Arcade-Spiel dort verwendet. Nicht wie im Original; einige Zombie-Arten haben nur runde Schatten.
+fr: Donne aux zombies des scènes bondées les mêmes ombres complètes qu'ailleurs, au lieu des simples ombres rondes que le jeu d'arcade utilise. Différent de l'original ; quelques types de zombies n'ont que des ombres rondes.
+es: Da a los zombis de las escenas con muchos enemigos las mismas sombras completas que tienen en otras partes, en lugar de las sombras redondas simples que usa el juego arcade. No es como el original; algunos tipos de zombi solo tienen sombras redondas.
+it: Dà agli zombi nelle scene affollate le stesse ombre complete che hanno altrove, invece delle semplici ombre rotonde che il gioco arcade usa lì. Diverso dall'originale; alcuni tipi di zombi hanno solo ombre rotonde.
+ja: 敵が多い場面のゾンビにも、他の場面と同じ完全な影を付けます（アーケード版ではそこで簡単な丸い影を使います）。オリジナルとは異なります。一部のゾンビは丸い影しかありません。

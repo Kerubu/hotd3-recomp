@@ -55,7 +55,7 @@ namespace {
 
 // Packets: "HD3N", protocol version, type, then the type's fields (little endian).
 constexpr char kMagic[4] = {'H', 'D', '3', 'N'};
-constexpr uint8_t kProto = 9;  // (9: the lobby's Game mode)
+constexpr uint8_t kProto = 11;  // (9: the lobby's Game mode; 10: its HOTD2 Elevator, and three more cheats; 11: Set credits)
 // (Read once: the network thread must not call getenv while the main thread sets variables -- setenv
 // can move the environment under it: a crash seen in testing.)
 bool g_trace_on() { static const bool on = std::getenv("HOTD3_NETPLAY_TRACE") != nullptr; return on; }
@@ -96,7 +96,7 @@ bool same_settings(const Lobby& a, const Lobby& b) {
            a.delay_frames == b.delay_frames && a.cheats == b.cheats && a.quality == b.quality &&
            a.synced_pause == b.synced_pause && a.difficulty == b.difficulty && a.initial_life == b.initial_life &&
            a.max_life == b.max_life && a.violence == b.violence && a.blood == b.blood &&
-           a.advertise == b.advertise && a.game_mode == b.game_mode;
+           a.advertise == b.advertise && a.game_mode == b.game_mode && a.set_credits == b.set_credits;
 }
 void copy_settings(Lobby& to, const Lobby& from) {
     to.host_slot = from.host_slot; to.buffer = from.buffer; to.delay_auto = from.delay_auto;
@@ -105,6 +105,7 @@ void copy_settings(Lobby& to, const Lobby& from) {
     to.difficulty = from.difficulty; to.initial_life = from.initial_life; to.max_life = from.max_life;
     to.violence = from.violence; to.blood = from.blood; to.advertise = from.advertise;
     to.game_mode = from.game_mode;
+    to.set_credits = from.set_credits;
 }
 
 struct Buf {
@@ -142,12 +143,12 @@ void put_lobby(Buf& b, const Lobby& l) {
     b.u8(l.delay_fixed); b.u8(l.widescreen); b.u8(l.wide_aim); b.u8(l.wide_hud); b.u8(l.cutscene_zoom); b.u8(l.subtitles);
     b.u8(l.region); b.u8(l.free_play); b.u8(l.coin_chute); b.u8(l.synced_pause);
     b.u8(l.difficulty); b.u8(l.initial_life); b.u8(l.max_life); b.u8(l.violence); b.u8(l.blood); b.u8(l.advertise);
-    b.u8(l.language); b.u8(l.game_mode);
+    b.u8(l.language); b.u8(l.game_mode); b.u8(l.set_credits);
 }
 Lobby get_lobby(Reader& r) {
     Lobby l;
     l.seq = r.u32(); l.settings_seq = r.u32(); l.host_slot = r.u8() & 1; l.buffer = Buffer(r.u8() & 1); l.delay_auto = r.u8() & 1;
-    l.delay_frames = std::min<uint8_t>(r.u8(), 10); l.cheats = r.u8() & 15; l.quality = std::min<uint8_t>(r.u8(), 3); l.host_ready = r.u8() & 1;
+    l.delay_frames = std::min<uint8_t>(r.u8(), 10); l.cheats = r.u8() & kCheatMask; l.quality = std::min<uint8_t>(r.u8(), 3); l.host_ready = r.u8() & 1;
     l.guest_ready = r.u8() & 1; l.starting = r.u8() & 1;
     l.delay_fixed = std::min<uint8_t>(r.u8(), 10); l.widescreen = std::min<uint8_t>(r.u8(), 3); l.wide_aim = r.u8() & 1;
     l.wide_hud = r.u8() & 1; l.cutscene_zoom = std::min<uint8_t>(r.u8(), 2); l.subtitles = r.u8() & 1;
@@ -160,7 +161,11 @@ Lobby get_lobby(Reader& r) {
     l.blood = std::min<uint8_t>(r.u8(), 7);
     l.advertise = std::min<uint8_t>(r.u8(), 1);
     l.language = std::min<uint8_t>(r.u8(), 5);
-    l.game_mode = std::min<uint8_t>(r.u8(), 1);
+    l.game_mode = std::min<uint8_t>(r.u8(), 2);
+    {
+        const uint8_t c = r.u8();
+        l.set_credits = c >= 2 && c <= 9 ? c : 0;
+    }
     return l;
 }
 
@@ -740,24 +745,25 @@ static void load_game_assignments(Lobby& l) {
     l.blood = uint8_t(std::min(v[4], 1u));  // (the game has red and green only)
     l.advertise = uint8_t(std::min(v[5], 1u));
     // The host's other lobby settings from last time: side, input buffer, delay, cheats, synced pause, game mode.
-    unsigned o[7] = {0, 0, 1, 2, 0, 1, 0};
+    unsigned o[8] = {0, 0, 1, 2, 0, 1, 0, 0};
     const std::string t = settings::get("netplay_lobby");
-    if (!t.empty()) std::sscanf(t.c_str(), "%u,%u,%u,%u,%u,%u,%u", &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6]);
+    if (!t.empty()) std::sscanf(t.c_str(), "%u,%u,%u,%u,%u,%u,%u,%u", &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6], &o[7]);
     l.host_slot = uint8_t(std::min(o[0], 1u));
     l.buffer = o[1] ? Buffer::HostInputAuthority : Buffer::FairInputDelay;
     l.delay_auto = uint8_t(std::min(o[2], 1u));
     l.delay_frames = uint8_t(std::min(o[3], 10u));
-    l.cheats = uint8_t(o[4] & 0x0F);
+    l.cheats = uint8_t(o[4] & kCheatMask);
     l.synced_pause = uint8_t(std::min(o[5], 1u));
-    l.game_mode = uint8_t(std::min(o[6], 1u));
+    l.game_mode = uint8_t(std::min(o[6], 2u));
+    l.set_credits = uint8_t(o[7] >= 2 && o[7] <= 9 ? o[7] : 0);
 }
 
 static void save_game_assignments(const Lobby& l) {
     char s[48];
     std::snprintf(s, sizeof s, "%u,%u,%u,%u,%u,%u", l.difficulty, l.initial_life, l.max_life, l.violence, l.blood, l.advertise);
     char t[48];
-    std::snprintf(t, sizeof t, "%u,%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats,
-                  l.synced_pause, l.game_mode);
+    std::snprintf(t, sizeof t, "%u,%u,%u,%u,%u,%u,%u,%u", l.host_slot, unsigned(l.buffer), l.delay_auto, l.delay_frames, l.cheats,
+                  l.synced_pause, l.game_mode, l.set_credits);
     if (settings::get("netplay_game_assign") == s && settings::get("netplay_lobby") == t) return;
     settings::set("netplay_game_assign", s);
     settings::set("netplay_lobby", t);
@@ -778,6 +784,22 @@ bool host(const std::string& name, uint16_t port, std::string& err) {
     }
     start_thread();
     return true;
+}
+
+// Debug mode's "Test netplay menu" (Harry: "open the netplay menu with a fake 2nd player that does nothing"): the
+// lobby as the host sees it with a player joined, with no network at all. The other player never readies, so no
+// game starts from it; Disconnect leaves it.
+void test_lobby(const std::string& name) {
+    disconnect();
+    std::lock_guard lk(g_mu);
+    g_st = Status{};
+    g_st.state = State::Connected;
+    g_st.is_host = true;
+    g_st.my_name = name.empty() ? "Host" : name;
+    g_st.peer_name = "Test player";
+    g_st.peer_address = "127.0.0.1:" + std::to_string(kDefaultPort);
+    g_st.ping_ms = 20;
+    load_game_assignments(g_st.lobby);
 }
 
 bool join(const std::string& name, const std::string& address, std::string& err) {
@@ -930,7 +952,8 @@ void start() {
     {
         // (The game's language, for the Export region: each PC's own before -- the two games then went apart and
         // crashed, a GitHub report: "connecting in Japanese" against English.)
-        const std::string lg = settings::get("language");
+        std::string lg = settings::get("language");
+        if (lg == "system") lg = io::baseboard::system_language();
         l.language = lg == "english" ? 1 : lg == "german" ? 2 : lg == "french" ? 3 : lg == "spanish" ? 4 : lg == "italian" ? 5 : 0;
     }
     {
@@ -1165,6 +1188,7 @@ int auto_delay_target() { return g_st.ping_ms < 0 ? g_delay : delay_for(g_st.pin
 std::string g_end_msg;
 bool g_peer_started = false;  // the other side's game sent its first frame (the synced start)
 uint32_t g_return_frame = 0xFFFFFFFFu;  // the frame the game reached the logo screen (the session ends)
+std::atomic<bool> g_end_pending{false};  // (sync_mark_game_end: the session ends at the next frame)
 bool g_played = false;        // a start button was pressed in this session (the logo screen after it ends it)
 // Desync check
 std::map<uint32_t, uint64_t> g_fp_mine, g_fp_theirs;
@@ -1324,14 +1348,19 @@ void force_game_settings() {
     platform::set_env("HOTD3_CHEAT_OFFSCREEN_RELOAD", (l.cheats & kCheatOffscreenReload) ? "1" : "0");
     platform::set_env("HOTD3_CHEAT_SHOW_SCORE", (l.cheats & kCheatShowScore) ? "1" : "0");
     platform::set_env("HOTD3_CHEAT_FAST_FORWARD", "0");
-    platform::set_env("HOTD3_CHEAT_TURBO", "0");
-    platform::set_env("HOTD3_CHEAT_INSTANT_RELOAD", "0");
-    platform::set_env("HOTD3_CHEAT_SLOW_RELOAD", "0");
+    platform::set_env("HOTD3_CHEAT_TURBO", (l.cheats & kCheatTurbo) ? "1" : "0");
+    platform::set_env("HOTD3_CHEAT_INSTANT_RELOAD", (l.cheats & kCheatInstantReload) ? "1" : "0");
+    platform::set_env("HOTD3_CHEAT_SLOW_RELOAD", (l.cheats & kCheatSlowReload) ? "1" : "0");
     static const char* const ws[] = {"0", "16:9", "16:10", "21:9"};
     platform::set_env("HOTD3_WIDESCREEN", ws[l.widescreen & 3]);
     platform::set_env("HOTD3_WIDE_AIM", l.wide_aim ? "1" : "0");
     platform::set_env("HOTD3_UNCENSORED", "1");
-    platform::set_env("HOTD3_GAME_MODE", l.game_mode == 1 ? "time_attack" : "arcade");  // (the lobby's, the host's to set)
+    // (Custom music: its own BGM.AFS, whose tracks the game streams into its memory -- with one PC's own music the
+    // games went apart as the music played. The game's own on both.)
+    platform::set_env("HOTD3_CUSTOM_MUSIC", "0");
+    // (Full zombie shadows: each zombie's spawn data in the game's memory -- the same on both, off.)
+    platform::set_env("HOTD3_FULL_SHADOWS", "off");
+    platform::set_env("HOTD3_GAME_MODE", l.game_mode == 2 ? "hotd2_elevator" : l.game_mode == 1 ? "time_attack" : "arcade");  // (the lobby's, the host's to set)
     platform::set_env("HOTD3_RECOMP_CREDITS", "1");
     platform::unset_env("HOTD3_BOARD_ID_LINE1");  // (custom Board ID text: written in RAM, so the board's own for both)
     platform::unset_env("HOTD3_BOARD_ID_LINE2");  // (the staff roll's list in RAM: the same for both players)  // (cutscene timing differs: the same for both players)
@@ -1349,8 +1378,10 @@ void force_game_settings() {
     platform::set_env("HOTD3_RATING_SCREEN", "0");  // (the USA region's age rating screen: the same)
     platform::set_env("HOTD3_JAPAN_WARNING", "0");  // (the Japan region's start-up warning: skipped on both PCs)
     // (Netplay: always free play, with a common coin chute -- one PRESS START BUTTON / FREE PLAY prompt.)
-    platform::set_env("HOTD3_FREE_PLAY", "on");
+    // (Or the lobby's Set credits: that many credits in one pool for both, no coins, free play off.)
+    platform::set_env("HOTD3_FREE_PLAY", l.set_credits ? "off" : "on");
     platform::set_env("HOTD3_COIN_CHUTE", "common");
+    platform::set_env("HOTD3_SET_CREDITS", l.set_credits ? std::to_string(l.set_credits).c_str() : "off");
     platform::set_env("HOTD3_TEST_MODE", "");
     const std::string ga = std::to_string(l.difficulty) + "," + std::to_string(l.initial_life) + "," + std::to_string(l.max_life) + "," +
                            std::to_string(l.violence) + "," + std::to_string(l.blood) + "," + std::to_string(l.advertise);
@@ -1540,6 +1571,12 @@ void sync_frame(uint64_t frame64, io::PadFrame* pads) {
         pads[0].flags = pads[1].flags = 0;
     }
     if ((pads[0].bits | pads[1].bits) & io::kPadStart) g_played = true;
+    // (A game mode's own end with no logos after it: the HOTD2 Elevator -- Harry: "its supposed to take the players back
+    // to the netplay menu, not return them to the title screen".)
+    if (g_end_pending.exchange(false) && g_return_frame == kNone) {
+        g_return_frame = n;
+        std::fprintf(stderr, "[netplay] the game mode ended at frame %u: the session ends\n", n);
+    }
     // Back at the SEGA / WOW logos after the game was played (the board ID lines under them drawn again
     // after none for 5 s): decided here, by game frames, so both PCs decide on the same frame.
     {
@@ -1572,6 +1609,8 @@ int sync_paused_by() {
     return g_paused_by;
 }
 
+void sync_mark_game_end() { g_end_pending.store(true); }
+
 bool sync_return_due() {
     std::lock_guard lk(g_sy_mu);
     return g_return_frame != kNone;
@@ -1593,7 +1632,7 @@ void clear_game_env() {
     settings::forget_applied_env();
     for (const char* e : {"HOTD3_DETERMINISTIC", "HOTD3_HDD_DIR", "HOTD3_TEST_MODE", "HOTD3_CHEAT_AMMO", "HOTD3_CHEAT_LIVES",
                           "HOTD3_CHEAT_OFFSCREEN_RELOAD", "HOTD3_CHEAT_SHOW_SCORE", "HOTD3_CHEAT_FAST_FORWARD", "HOTD3_CHEAT_TURBO", "HOTD3_CHEAT_INSTANT_RELOAD", "HOTD3_CHEAT_SLOW_RELOAD",
-                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_GAME_MODE", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_RATING_SCREEN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE"})
+                          "HOTD3_WIDESCREEN", "HOTD3_WIDE_AIM", "HOTD3_UNCENSORED", "HOTD3_CUSTOM_MUSIC", "HOTD3_FULL_SHADOWS", "HOTD3_GAME_MODE", "HOTD3_RECOMP_CREDITS", "HOTD3_BOARD_ID_LINE1", "HOTD3_BOARD_ID_LINE2", "HOTD3_CUTSCENE_ZOOM", "HOTD3_REGION", "HOTD3_LANGUAGE", "HOTD3_JAPAN_WARNING", "HOTD3_RATING_SCREEN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_SET_CREDITS"})
         platform::unset_env(e);
 }
 
@@ -1645,7 +1684,7 @@ void apply_resumed_lobby() {
     want.buffer = Buffer(v[1] & 1);
     want.delay_auto = uint8_t(v[2] & 1);
     want.delay_frames = uint8_t(std::min(v[3], 10u));
-    want.cheats = uint8_t(v[4] & 15);
+    want.cheats = uint8_t(v[4] & kCheatMask);
     want.quality = uint8_t(std::min(v[5], 3u));
     want.synced_pause = uint8_t(v[6] & 1);
     want.difficulty = uint8_t(std::min(v[7], 4u));

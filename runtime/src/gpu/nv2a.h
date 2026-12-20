@@ -42,6 +42,10 @@ void toggle_fullscreen();
 // Settings changed while playing (the pause menu): fullscreen (including the borderless kind),
 // VSync, the crosshairs.
 bool fullscreen_on();
+// The pause menu's backdrop: the paused picture, dimmed (as the console ports' pause menus do), as the window
+// shows it -- black outside the picture -- for window pixels x0..x0+w, y0..y0+h of a ww x wh window, 0xFFRRGGBB.
+// false until the presenter has taken the dimmed copy (a frame or so after pausing). version: changes with it.
+bool pause_backdrop(int ww, int wh, int x0, int y0, int w, int h, uint32_t* out, uint64_t& version);
 void set_vsync(bool on);
 // While held (the fast-forward key): the game runs HOTD3_CHEAT_FAST_FORWARD (2, 4, 8) times as fast; 0: off.
 void set_fast_forward(bool on);
@@ -54,6 +58,9 @@ bool crosshair_wanted(int p);
 
 // How many pictures the game has finished, and the GPU side's state in a line (the stuck report).
 unsigned long long flip_count();
+// Debug frame step (F4): once picture n is out, vblanks stop and the GPU waits until the next call (0: no stop,
+// everything goes on).
+void stop_vblanks_at_flip(unsigned long long n);
 std::string state_line();
 
 void shutdown();

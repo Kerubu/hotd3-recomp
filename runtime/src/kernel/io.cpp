@@ -5,6 +5,7 @@
 // host directories. Lookups are case-insensitive like FATX.
 #include <chrono>
 #include "staff_credits.h"
+#include "audio/custom_music.h"
 #include "det.h"
 #include "platform.h"
 #include <dirent.h>
@@ -352,11 +353,11 @@ bool resolve_object_path(const std::string& p, fs::path& out) {
     if (p.rfind("\\<host>", 0) == 0) {
         const std::string rest = p.substr(7);
         const size_t cut = rest.find('\\');
-        out = ::hotd3::staff_credits::patched_spr(maybe_uncensored(resolve_ci(rest.substr(0, cut), cut == std::string::npos ? "" : rest.substr(cut + 1))));
+        out = ::hotd3::audio::custom_music::patched_bgm(::hotd3::staff_credits::patched_spr(maybe_uncensored(resolve_ci(rest.substr(0, cut), cut == std::string::npos ? "" : rest.substr(cut + 1)))));
         return true;
     }
     if (!to_host(p, out)) return false;
-    out = ::hotd3::staff_credits::patched_spr(maybe_uncensored(out));
+    out = ::hotd3::audio::custom_music::patched_bgm(::hotd3::staff_credits::patched_spr(maybe_uncensored(out)));
     return true;
 }
 
@@ -476,6 +477,63 @@ KEXPORT(NtCreateFile) {
     return open_common(a[0], a[2], a[3], a[7], a[8], a[1] & (kGenericWrite | kFileWriteData | kFileAppendData));
 }
 
+// The game's own voice lines: a read starting at one of VOICE_US.AFS's entries is that line being loaded, for the
+// AI partner's lines at moments in the stages (hooks.cpp extra_lines; Harry: "add special dialogue that happens at
+// certain points in the stages") -- the line's number, whatever the language, where the screen's text is not.
+namespace {
+std::atomic<int> g_game_voice{-1};
+std::atomic<uint32_t> g_game_voice_n{0};
+void note_voice_read(const File& f, u64 off) {
+    static std::vector<std::pair<u32, u32>> table;  // (offset, size) of each entry
+    static const File* read_from = nullptr;
+    if (read_from != &f) {
+        read_from = &f;
+        table.clear();
+        u32 h[2] = {0, 0};
+        if (pread(f.fd, h, 8, 0) == 8 && !std::memcmp(h, "AFS", 3) && h[1] > 0 && h[1] < 20000) {
+            table.resize(h[1]);
+            if (pread(f.fd, table.data(), table.size() * 8, 8) != ssize_t(table.size() * 8)) table.clear();
+        }
+    }
+    const auto it = std::lower_bound(table.begin(), table.end(), std::make_pair(u32(off), 0u));
+    if (it == table.end() || it->first != off || !it->second) return;
+    const int id = int(it - table.begin());
+    g_game_voice.store(id, std::memory_order_relaxed);
+    g_game_voice_n.fetch_add(1, std::memory_order_release);
+    std::fprintf(stderr, "[voice] the game loads its line %d\n", id);
+}
+// The language the game shows its text in, by what it reads: its subtitle lettering (SPR.AFS entries 10, 45, 79,
+// 113, 147 and 181: spr_au/aj/af/ag/ai/as_font.zip) or its subtitles (JIMAKU.AFS: 0-11 English, 12-24 Japanese,
+// 25-38 French, 39-52 German, 53-66 Italian, 67-80 Spanish), for the AI partner's subtitles (gpu/ai_subtitles.cpp).
+std::atomic<int> g_game_lang{-1};  // 0 English, 1 German, 2 French, 3 Spanish, 4 Italian, 5 Japanese
+void note_lang_read(const File& f, u64 off, bool jimaku) {
+    static std::map<const File*, std::vector<std::pair<u32, u32>>> tables;
+    auto& table = tables[&f];
+    if (table.empty()) {
+        u32 h[2] = {0, 0};
+        if (pread(f.fd, h, 8, 0) == 8 && !std::memcmp(h, "AFS", 3) && h[1] > 0 && h[1] < 20000) {
+            table.resize(h[1]);
+            if (pread(f.fd, table.data(), table.size() * 8, 8) != ssize_t(table.size() * 8)) table.assign(1, {0u, 0u});
+        } else {
+            table.assign(1, {0u, 0u});
+        }
+    }
+    int id = -1;
+    for (size_t i = 0; i < table.size(); ++i)
+        if (table[i].second && table[i].first == off) { id = int(i); break; }
+    if (id < 0) return;
+    int lang = -1;
+    if (jimaku) lang = id <= 11 ? 0 : id <= 24 ? 5 : id <= 38 ? 2 : id <= 52 ? 1 : id <= 66 ? 4 : id <= 80 ? 3 : -1;
+    else lang = id == 10 ? 0 : id == 45 ? 5 : id == 79 ? 2 : id == 113 ? 1 : id == 147 ? 4 : id == 181 ? 3 : -1;
+    if (lang < 0 || g_game_lang.exchange(lang) == lang) return;
+    static const char* const kName[] = {"English", "German", "French", "Spanish", "Italian", "Japanese"};
+    std::fprintf(stderr, "[subtitles] the game's text is in %s (%s entry %d)\n", kName[lang], jimaku ? "JIMAKU.AFS" : "SPR.AFS", id);
+}
+}  // namespace
+// (The last one, and a count that goes up with each.)
+int game_voice(uint32_t& n) { n = g_game_voice_n.load(std::memory_order_acquire); return g_game_voice.load(std::memory_order_relaxed); }
+int game_language() { return g_game_lang.load(std::memory_order_relaxed); }
+
 // NtReadFile(HANDLE, HANDLE Event, PIO_APC_ROUTINE, PVOID ApcContext, PIO_STATUS_BLOCK, PVOID Buffer, ULONG Length,
 //            PLARGE_INTEGER ByteOffset)
 KEXPORT(NtReadFile) {
@@ -486,6 +544,20 @@ KEXPORT(NtReadFile) {
     if (a[7]) {
         const s64 o = rd<s64>(a[7]);
         if (o >= 0) off = u64(o);  // -2 (FILE_USE_FILE_POINTER_POSITION) keeps the current position
+    }
+    // (The music archive: each jump in it -- a track starting, or looping -- for the log, to follow Custom music.)
+    if (!f->raw_device) {
+        static u64 next = ~0ull;
+        static int lines = 0;
+        static const File* last = nullptr;
+        const std::string name = lower(f->host.filename().string());
+        if (name.rfind("voice", 0) == 0 && name.size() > 4 && name.compare(name.size() - 4, 4, ".afs") == 0) note_voice_read(*f, off);
+        if (name == "spr.afs" || name == "jimaku.afs") note_lang_read(*f, off, name == "jimaku.afs");
+        if (name.rfind("bgm", 0) == 0) {
+            if ((off != next || last != f.get()) && lines < 400)
+                ++lines, std::fprintf(stderr, "[music] read at %llu (%u bytes) of %s\n", (unsigned long long)off, unsigned(a[6]), name.c_str());
+            next = off + a[6], last = f.get();
+        }
     }
     const auto t0 = std::chrono::steady_clock::now();
     ssize_t n = (f->raw_device && f->raw_device->rd) ? f->raw_device->rd(off, host_ptr(a[5]), a[6])
@@ -646,7 +718,9 @@ KEXPORT(NtQueryDirectoryFile) {
     // FILE_DIRECTORY_INFORMATION (one entry per call, ANSI name)
     const std::string n = f->dir_entries[f->dir_index++];
     struct stat st{};
-    ::stat((f->host / n).string().c_str(), &st);
+    // (Custom music: the size listed is the served archive's -- the game takes the file's size from this
+    // listing, and never plays a track that starts past it.)
+    ::stat(::hotd3::audio::custom_music::patched_bgm(f->host / n).string().c_str(), &st);
     const u32 out = a[5];
     if (a[6] < 0x40 + n.size()) return STATUS_BUFFER_TOO_SMALL;
     wr<u32>(out + 0x00, 0);  // NextEntryOffset

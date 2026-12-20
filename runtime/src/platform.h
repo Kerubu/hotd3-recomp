@@ -65,6 +65,12 @@ int run_self_and_wait(const std::vector<std::string>& args, unsigned timeout_ms)
 // game depends on (its vblank timer, the USB controller's 1 ms frames), kBackground for helpers
 // that may wait (shader compile workers). Windows only; elsewhere the defaults stay (raising needs
 // privileges on Linux, and the Steam Deck's timing is proven as is).
+// Compatibility mode for a GPU (both renderers; logged). HOTD3_GPU_SAFE=1/0 sets it; left to itself it is on for
+// AMD integrated graphics on Windows and after a run that lost the graphics device on this GPU and driver
+// (gpu_lost_note, called when that happens). On: the Vulkan device works as v1.0.0's did (vk_device.h) and the
+// monitor's vblanks are not watched (the compositor's timing is used, as v1.0.0 did).
+bool gpu_compat(const char* gpu_name, const char* driver, bool amd, bool integrated);
+void gpu_lost_note();
 enum class Priority { kTimeCritical, kBackground };
 void set_thread_priority(Priority p);
 #ifdef _WIN32

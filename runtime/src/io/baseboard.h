@@ -13,9 +13,11 @@ namespace hotd3::io::baseboard {
 void init();  // loads EEPROM dumps, attaches both functions to USB0
 // Launcher, "Reset Aim Calibration to Default": the saved base board EEPROM (work/hdd) gets the default gun
 // adjustment for both guns again (the rest of the game's settings block kept). False: the file couldn't be written.
-bool reset_gun_adjustment();
+bool reset_gun_adjustment(int player = -1);  // -1 both, else 0/1
 // The region "From your system" picks on this PC: "japan", "usa" or "export".
 const char* system_region();
+// "english", "german", "french", "spanish" or "italian": the system's language if the game has it, else English.
+const char* system_language();
 // Netplay: the board as if work/bios had no EEPROM dumps, the same on both PCs.
 void forget_dumps();
 // Launcher, Game page: a rankings table back to the game's own first one (TFF 80000 ...), in the save (work/hdd):

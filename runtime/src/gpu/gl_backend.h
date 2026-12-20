@@ -137,7 +137,37 @@ void set_time_attack(bool on);
 bool choice_screen();
 // The RESCUE! popup is on screen (players can't shoot until it goes: the crosshair shows the reload mark).
 bool rescue_shown();
+bool twin_shot_shown(int p);  // player p's TWIN SHOT rating is up
+// The BOSS health bar is on screen (a boss fight; it may blink or go for a moment).
+bool boss_bar_shown();
+// Who P2 is, by the arm and hand drawn on P2's side (the last one drawn): 1 G, 2 Daniel (Chapter 5), 0 not seen yet.
+int p2_character();
+bool ai_mark_wanted();
+bool rescue_coming(int p);  // player p's own figure is on the screen: a RESCUE! event of theirs is starting
+bool rescue_text_shown();  // the RESCUE! word itself (not the DANGER box after it)  // (the AI is playing and a BOSS bar is up: measure the green weak-point mark)
+constexpr unsigned long long kAiMark = 0x534c4f54484d4b31ull;  // (its name among the AI's boxes, in place of a texture)
+float boss_red();  // (its red meter, 0..1; -1 when it isn't up)
+float boss_green();  // (its green health bar, 0..1; -1 when it isn't up)
+// The AI Partner's targets that are found by their draws: the last finished frame's boxes (640x480 game pixels)
+// and each one's texture.
+struct AiBox { float x0, y0, x1, y1; u64 tex; float w0 = 0, w1 = 0; };  // (w: the draw's depth, nearest and farthest, in depth buffer units)
+std::vector<AiBox> ai_targets();
+void set_ai_active(bool on);  // (ai_player.cpp: the AI plays a side now)
+// The AI Partner's look at what's drawn in front of its targets: the points it asks about (640x480 game pixels,
+// each with its own key), and the depth buffer's value (0..1) at each, from a frame or two later.
+struct DepthProbe { u32 key; float x, y; float depth = -1; int patch = 0; float ref = 0; };  // (patch, ref: the asker's own notes)
+void ai_depth_probe(std::vector<DepthProbe> pts);
+std::vector<DepthProbe> ai_depth_results();
+bool ai_bounds_wanted(const detail::DrawState& d);  // (pgraph.cpp: measure this draw's screen bounds)
 bool cutscene_hides_crosshair(int p);
+// The chapter RESULT screen: the grade shown for player p, 0 (S) to 5 (E), or -1 when not on the screen.
+int chapter_grade(int p);
+// The LIFE BONUS or TIME BONUS popup over the chapter result screen drawn lately.
+bool bonus_popup();
+// Player p's SS on the end ranking (the agent level after the ending) drawn lately.
+bool end_rank_ss(int p);
+// The floor choice (kind 0) or Chapter 1's approach choice (kind 1) drawn lately.
+bool choice_screen_up(int kind);
 bool ranking_screen();  // the name entry / rankings screen is up (its banner lately)
 u64 board_id_draws();    // draws of the board ID lines under the SEGA / WOW logos so far
 bool instructions_shown(u64 start_ns);  // the "Game Instructions" banner or the tutorial after it (start_ns: the player's last start press)

@@ -41,6 +41,7 @@ struct GuestThread {
     u32 stack_lo = 0, stack_hi = 0;
     u32 start = 0, context = 0, system_routine = 0;
     int suspend_count = 0;
+    bool parked = false;  // waiting to be resumed (under g_threads_m)
     std::condition_variable resume_cv;
     // Scheduling priority: process base (8) + base-priority increment, 1..15.
     std::atomic<int> priority{8};
@@ -175,10 +176,12 @@ void park_if_suspended() {
     }
     std::unique_lock lk(g_threads_m);
     while (t->suspend_count > 0 || g_paused.load()) {
+        t->parked = true;  // (NtResumeThread then waits for this thread to queue for the lock again)
         lk.unlock();
         sched::gil_release();
         lk.lock();
         t->resume_cv.wait(lk, [&] { return t->suspend_count <= 0 && !g_paused.load(); });
+        t->parked = false;
         lk.unlock();
         sched::gil_acquire();
         lk.lock();  // loop: the thread may have been suspended again meanwhile
@@ -263,7 +266,7 @@ KEXPORT(PsTerminateSystemThread) { throw ThreadExit{a[0]}; }
 KEXPORT(NtResumeThread) {
     GuestThread* t = find_by_kthread(handle_to_object(a[0]));
     if (!t) return STATUS_INVALID_HANDLE;
-    bool resumed = false;
+    bool resumed = false, was_parked = false;
     if (g_trace_threads) std::fprintf(stderr, "[thr] %u resumes %u (count %d, prio %d)\n", t_self ? t_self->id : 0, t->id, t->suspend_count, t->priority.load());
     {
         std::lock_guard lk(g_threads_m);
@@ -271,6 +274,7 @@ KEXPORT(NtResumeThread) {
         if (t->suspend_count > 0 && --t->suspend_count == 0) {
             t->resume_cv.notify_all();
             resumed = true;
+            was_parked = t->parked;
         }
     }
     // A resumed thread that outranks us runs right away on the real kernel. CRI
@@ -280,6 +284,7 @@ KEXPORT(NtResumeThread) {
         t->det_parked = false;
         sched::det_ready(t->det);
     }
+    if (resumed && was_parked && t != t_self && !det::g_on && !g_paused.load(std::memory_order_relaxed)) sched::note_resumed(&t->priority);
     if (resumed && t != t_self) sched::preempt_for(t->priority.load());
     return STATUS_SUCCESS;
 }
@@ -294,6 +299,7 @@ KEXPORT(NtSuspendThread) {
         if (a[1]) wr<u32>(a[1], u32(t->suspend_count));
         ++t->suspend_count;  // takes effect when the thread next acquires the guest lock
     }
+    sched::forget_resumed(&t->priority);
     if (t == t_self) park_if_suspended();  // self-suspension stops right here
     return STATUS_SUCCESS;
 }

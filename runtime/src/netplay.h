@@ -18,7 +18,10 @@ enum class State { Idle, Hosting, Joining, Connected };
 enum class Buffer : uint8_t { FairInputDelay = 0, HostInputAuthority = 1 };
 
 // Cheats both games use (applied the same on both sides).
-enum Cheat : uint8_t { kCheatAmmo = 1, kCheatLives = 2, kCheatOffscreenReload = 4, kCheatShowScore = 8 };
+// (16, 32, 64: Rapid Fire, Instant Reload and Slower reloading -- Harry: "add the new cheats to the netplay menu".)
+enum Cheat : uint8_t { kCheatAmmo = 1, kCheatLives = 2, kCheatOffscreenReload = 4, kCheatShowScore = 8, kCheatTurbo = 16,
+                       kCheatInstantReload = 32, kCheatSlowReload = 64 };
+constexpr uint8_t kCheatMask = 127;
 
 struct Lobby {
     uint32_t seq = 0;           // any change
@@ -36,7 +39,8 @@ struct Lobby {
     uint8_t violence = 1;       // 0 GRATUITOUS, 1 MEDIUM, 2 MILD
     uint8_t blood = 1;          // 0 RED, 1 GREEN, 2 BLUE, 3 DARK, 4 LIGHT, 5 ORANGE, 6 PURPLE, 7 YELLOW
     uint8_t advertise = 1;      // ADVERTISE SOUND: 0 OFF, 1 ON
-    uint8_t game_mode = 0;      // 0 Arcade, 1 Time Attack (the Game page's Game mode, for both PCs)
+    uint8_t game_mode = 0;      // 0 Arcade, 1 Time Attack, 2 HOTD2 Elevator
+    uint8_t set_credits = 0;    // 0 free play (netplay's own), else 2..9: Set credits, a common pool (Harry: "with a minimum of 2") (the Game page's Game mode, for both PCs)
     uint8_t host_ready = 0, guest_ready = 0;
     uint8_t starting = 0;       // the host pressed Start with both ready
     // Fixed by the host at START (the game must see the same on both PCs):
@@ -64,6 +68,8 @@ struct Status {
 bool host(const std::string& name, uint16_t port, std::string& err);
 // Connect to "address" or "address:port" (port defaults to kDefaultPort).
 bool join(const std::string& name, const std::string& address, std::string& err);
+// Debug mode: the lobby with a pretend player who does nothing (no network).
+void test_lobby(const std::string& name);
 // Leave: tells the other side, then back to Idle.
 void disconnect();
 
@@ -137,6 +143,9 @@ bool sync_played();
 void sync_mark_played();
 // The game reached the SEGA / WOW logos after it was played (the same frame on both PCs): time to return_to_lobby().
 bool sync_return_due();
+// A game mode's own end with no logos after it (the HOTD2 Elevator: back to the title screen): the session ends at
+// the next frame, as at the logos. Called from the game's own state, so on the same frame on both PCs.
+void sync_mark_game_end();
 // Synced pause: this player has the pause menu open (both games freeze at the frame the flag arrives).
 void set_pause_wanted(bool want);
 bool pause_wanted();

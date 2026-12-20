@@ -92,6 +92,8 @@ bool player_in_game(int p);
 // game; true once the chosen chapter is over (back to the launcher).
 bool debug_start_pressed(int p);
 bool debug_stage_return_due();
+// Set credits: the game is over and back at the logos, so the program quits (hooks.cpp).
+bool set_credits_quit_due();
 // A person is playing (not the attract demo): lives came up right after their start button.
 bool person_playing(int p);
 GuestFunc lookup_function(uint32_t addr);

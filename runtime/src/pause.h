@@ -6,6 +6,9 @@
 namespace hotd3::pause {
 
 bool active();
+// Debug mode's frame step (F3/F4, main.cpp): the game held as the pause menu holds it, with no menu.
+bool held();
+void hold(bool on);
 void set(bool paused);
 unsigned resumes();
 void freeze_now();  // stop the game outright, netplay or not (the netplay session ended)  // times the game was resumed (frame timing skips the paused gap)

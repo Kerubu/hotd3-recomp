@@ -46,6 +46,10 @@ CabinetState state();  // thread-safe snapshot (buttons: what the game is being 
 void begin_poll();
 unsigned long long poll_count();  // polls so far (for the log)
 
+// The AI player (ai_player.cpp) drives gun `p`: its aim (640x480 pixels), trigger, the shotgun's pump (reload) and
+// its start button. While on,
+// live input for that player is ignored. on=false gives the gun back.
+void set_ai_gun(int p, bool on, float x, float y, bool trigger, bool pump, bool start = false);
 // Live input (io/input.cpp). Aim in 640x480 screen pixels (off-screen positions allowed).
 void set_player(int p, float x, float y, bool offscreen);
 // A button's level now and how often it was pressed since the last call (a press already let

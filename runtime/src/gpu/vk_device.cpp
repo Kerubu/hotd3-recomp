@@ -48,10 +48,44 @@ VkSemaphore g_gpu_tl = VK_NULL_HANDLE, g_present_tl = VK_NULL_HANDLE;
         const VkResult r_ = (x);                                                                    \
         if (r_ != VK_SUCCESS) {                                                                     \
             std::fprintf(stderr, "[vk] %s failed: %d (%s:%d)\n", #x, int(r_), __FILE__, __LINE__);  \
+            if (r_ == VK_ERROR_DEVICE_LOST) hotd3::gpu::dev::vk::device_lost();                     \
             std::abort();                                                                           \
         }                                                                                           \
     } while (0)
 
+}  // namespace
+void device_lost() {
+    Context& c = ctx();
+    std::fprintf(stderr, "[vk] the graphics device was lost (the driver or Windows reset the GPU)%s\n",
+                 c.safe ? " -- in compatibility mode" : "; the next start uses compatibility mode");
+    platform::gpu_lost_note();
+    if (!c.fault || !c.device) return;
+    using Fn = VkResult(VKAPI_PTR*)(VkDevice, VkDeviceFaultCountsEXT*, VkDeviceFaultInfoEXT*);
+    const auto get = reinterpret_cast<Fn>(vkGetDeviceProcAddr(c.device, "vkGetDeviceFaultInfoEXT"));
+    if (!get) return;
+    VkDeviceFaultCountsEXT n{VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
+    if (get(c.device, &n, nullptr) != VK_SUCCESS) return;
+    n.vendorBinarySize = 0;
+    std::vector<VkDeviceFaultAddressInfoEXT> addr(n.addressInfoCount);
+    std::vector<VkDeviceFaultVendorInfoEXT> ven(n.vendorInfoCount);
+    VkDeviceFaultInfoEXT info{VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
+    info.pAddressInfos = addr.data();
+    info.pVendorInfos = ven.data();
+    const VkResult r = get(c.device, &n, &info);
+    if (r != VK_SUCCESS && r != VK_INCOMPLETE) return;
+    info.description[VK_MAX_DESCRIPTION_SIZE - 1] = 0;
+    std::fprintf(stderr, "[vk] driver's fault report: \"%s\" (%u addresses, %u vendor entries)\n", info.description,
+                 n.addressInfoCount, n.vendorInfoCount);
+    for (uint32_t i = 0; i < n.addressInfoCount && i < 8; ++i)
+        std::fprintf(stderr, "[vk]   address type %d at %llx (precision %llx)\n", int(addr[i].addressType),
+                     (unsigned long long)addr[i].reportedAddress, (unsigned long long)addr[i].addressPrecision);
+    for (uint32_t i = 0; i < n.vendorInfoCount && i < 8; ++i) {
+        ven[i].description[VK_MAX_DESCRIPTION_SIZE - 1] = 0;
+        std::fprintf(stderr, "[vk]   vendor: \"%s\" code %llx data %llx\n", ven[i].description,
+                     (unsigned long long)ven[i].vendorFaultCode, (unsigned long long)ven[i].vendorFaultData);
+    }
+}
+namespace {
 bool has_ext(const std::vector<VkExtensionProperties>& exts, const char* name) {
     for (const auto& e : exts)
         if (!std::strcmp(e.extensionName, name)) return true;
@@ -207,6 +241,7 @@ bool init(SDL_Window* window) {
         }
 #endif
     }
+    const bool fault_ext = has_ext(dexts, "VK_EXT_device_fault");
     if (!has_ext(dexts, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) {
         std::fprintf(stderr, "[vk] %s lacks VK_KHR_push_descriptor\n", c.props.deviceName);
         return false;
@@ -219,7 +254,12 @@ bool init(SDL_Window* window) {
     VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     f2.pNext = &f12;
     f12.pNext = &f13;
+    VkPhysicalDeviceFaultFeaturesEXT flt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
     if (has_ext(dexts, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME)) f13.pNext = &cb;
+    if (fault_ext) {
+        flt.pNext = f13.pNext;
+        f13.pNext = &flt;
+    }
     vkGetPhysicalDeviceFeatures2(c.phys, &f2);
     if (!f13.dynamicRendering || !f13.synchronization2 || !f12.timelineSemaphore) {
         std::fprintf(stderr, "[vk] %s lacks dynamic rendering / synchronization2 / timeline semaphores\n", c.props.deviceName);
@@ -238,6 +278,21 @@ bool init(SDL_Window* window) {
         on13.pNext = &cb_on;
         dext.push_back(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
         c.custom_border = true;
+    }
+    VkPhysicalDeviceFaultFeaturesEXT flt_on{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
+    if (fault_ext && flt.deviceFault) {
+        flt_on.deviceFault = VK_TRUE;
+        flt_on.deviceFaultVendorBinary = VK_FALSE;
+        flt_on.pNext = on13.pNext;
+        on13.pNext = &flt_on;
+        dext.push_back("VK_EXT_device_fault");
+        c.fault = true;
+    }
+    {
+        char drv[32];
+        std::snprintf(drv, sizeof drv, "%x", unsigned(c.props.driverVersion));
+        c.safe = platform::gpu_compat(c.props.deviceName, drv, c.props.vendorID == 0x1002,
+                                      c.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
     }
     VkPhysicalDeviceFeatures2 on{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     on.pNext = &on12;
@@ -438,7 +493,7 @@ public:
         warm_up();
         {
             const char* t = std::getenv("HOTD3_VK_THREAD");
-            threaded_ = !(t && !std::strcmp(t, "0")) && std::thread::hardware_concurrency() >= 4;
+            threaded_ = !(t && !std::strcmp(t, "0")) && std::thread::hardware_concurrency() >= 4 && !c_.safe;
             if (threaded_) {
                 recs_.reset(new Rec[kRecs]);
                 std::thread([this] { rec_loop(); }).detach();
@@ -910,7 +965,8 @@ public:
         // (No vertex data -- positions from the vertex index: the pipelines' vertex strides are dynamic state
         // all the same, so a binding must still be set. Without one AMD's Linux driver (RADV) read undefined
         // strides and crashed in vkCmdDraw: issue #7, VUID-vkCmdDraw-pStrides-04913.)
-        vkCmdBindVertexBuffers2(c, 0, nb ? nb : 1, rec.bufs, rec.offs, nullptr, rec.strides);
+        // (Compatibility mode: as v1.0.0, none bound then.)
+        if (nb || !c_.safe) vkCmdBindVertexBuffers2(c, 0, nb ? nb : 1, rec.bufs, rec.offs, nullptr, rec.strides);
         // Descriptors
         VkWriteDescriptorSet w[11]{};
         u32 nw = 0;
@@ -927,7 +983,7 @@ public:
         wbuf(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &rec.hb);
         for (u32 i = 0; i < 8; ++i) {
             // (Textures the same as the last draw's in this command buffer stay pushed.)
-            if (dyn_valid_ && pushed_tex_[i].sampler == ii[i].sampler && pushed_tex_[i].imageView == ii[i].imageView) continue;
+            if (!c_.safe && dyn_valid_ && pushed_tex_[i].sampler == ii[i].sampler && pushed_tex_[i].imageView == ii[i].imageView) continue;
             pushed_tex_[i] = ii[i];
             w[nw].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[nw].dstBinding = 4 + i;
@@ -966,7 +1022,7 @@ public:
         }
         std::memcpy(ds.blend, r.blend_color, sizeof ds.blend);
         DynState& o = dyn_;
-        const bool all = !dyn_valid_;
+        const bool all = !dyn_valid_ || c_.safe;  // (compatibility mode: all of it for every draw, as v1.0.0)
         if (all || o.vw != ds.vw || o.vh != ds.vh) {
             VkViewport vp{0, 0, float(target_w_), float(target_h_), 0.0f, 1.0f};
             vkCmdSetViewport(c, 0, 1, &vp);
