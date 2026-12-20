@@ -46,6 +46,7 @@ HOTD3_RENDERER=vulkan HOTD3_RES_SCALE=3 HOTD3_WIDESCREEN=16:9 ./hotd3
 | `HOTD3_CROSSHAIR_SIZE` | Crosshair size | `0.5` - `3` (1 = 5% of the screen height) |
 | `HOTD3_SINDEN_BORDER` | Sinden lightgun border | `0` off, or its thickness in percent of the screen height (`1` - `7`) |
 | `HOTD3_VSYNC` | Vertical sync | `1`, `0` |
+| `HOTD3_VRR_DOUBLE` | G-Sync / FreeSync stutter fix | `1`, `0` |
 | `HOTD3_AUDIO` | Sound | `1`, `0` |
 | `HOTD3_VOLUME` | Volume | `1` (100%) down to `0.1` (10%) in the launcher; any factor works (e.g. `0.25`) |
 | `HOTD3_OUTPUTS` | Recoil / lamp outputs (Controls tab) | `1` on (default), `0` off -- see below |
