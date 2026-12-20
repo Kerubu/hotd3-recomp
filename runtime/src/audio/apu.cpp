@@ -1,5 +1,7 @@
 #include "platform.h"
 #include "apu.h"
+#include "custom_music.h"
+#include "audio/pad_speaker.h"
 
 #include <SDL3/SDL.h>
 
@@ -81,6 +83,8 @@ struct VoiceHost {
     float a[2] = {}, b[2] = {};
     double frac = 0;
     bool primed = false;
+    // (The DualSense speakers, pad_speaker.cpp: whose controller this sound also plays on -- -2 not decided yet.)
+    int pad_mask = 0, pad_tries = 0;
     // Stream voices: the two segment lists and the play position in them.
     uint32_t ssl_base[2] = {};
     uint8_t ssl_count[2] = {};
@@ -674,6 +678,7 @@ void process_voice(uint16_t v, float (*mix)[kFrame]) {
             if (live && !fetch(v, h.b)) h.b[0] = h.b[1] = 0;
             h.frac = 0;
             h.primed = true;
+            h.pad_mask = -2, h.pad_tries = 0;
         }
         for (int i = 0; i < kFrame && live; ++i) {
             const float t = float(h.frac);
@@ -710,6 +715,52 @@ void process_voice(uint16_t v, float (*mix)[kFrame]) {
     // sound is played twice (too loud). Voices sent only to FX (the gun shots) keep them.
     bool dry = false;
     for (int b = 0; b < 8 && !dry; ++b) dry = bin[b] < kI3dl2Bin && attenuate(vol[b]) != 0.0f;
+    // (A player's own sounds on their DualSense's speaker too: at the level of the loudest of its sends.)
+    if (!(fmt & FMT_MULTIPASS)) {
+        VoiceHost& h = g_vh[v];
+        // (Asked again each frame for its first 40 ms: the sound can start before what the player did is noted.)
+        if (h.pad_mask == -2) {
+            int m = 0;
+            // (Never the music: its one stereo voice, which loops for the whole stage -- once taken for a sound started
+            // by a press, it stayed on the controller -- Harry: "its playing the games music thru the speaker".)
+            // (Looked at with the speaker off too, for the light bars' bonus pickups -- tag_voice sends nothing then.)
+            if (!stereo) {
+                // (Its signature: its format, length and first 16 bytes -- the same wherever the game put it.)
+                const uint32_t ba = vget(v, V_BA) & 0xFFFFFF;
+                uint32_t sig = 2166136261u;
+                const auto mixin = [&](uint32_t x) { for (int k = 0; k < 4; ++k) sig = (sig ^ ((x >> (8 * k)) & 0xFF)) * 16777619u; };
+                mixin(fmt & 0xF01F0000u), mixin(vget(v, V_NEXT) & 0xFFFFFF);
+                for (uint32_t i = 0; i < 16; i += 4) mixin(rd<uint32_t>(sge_addr(ba + i) & 0x7FFFFFF));
+                // (The game's spoken lines: its one mono looping voice of 16384 16-bit samples, the line played into it as
+                // it's read -- seen starting just after each "[voice] the game loads its line"; the music is the stereo
+                // one.)
+                const bool dialogue = !is3d && (fmt & (FMT_LOOP | FMT_STEREO | FMT_STREAM)) == FMT_LOOP && (fmt >> 30) == 1 &&
+                                      (vget(v, V_NEXT) & 0xFFFFFF) == 0x3FFF;
+                // (A second one from further in, 16 bytes at 0x400, for the sounds whose first one another sound shares.)
+                uint32_t sig2 = 0;
+                if (!dialogue && (vget(v, V_NEXT) & 0xFFFFFF) >= 4096) {
+                    sig2 = 2166136261u;
+                    for (uint32_t i = 0; i < 16; ++i) sig2 = (sig2 ^ rd<uint8_t>(sge_addr(ba + 0x400 + i) & 0x7FFFFFF)) * 16777619u;
+                    sig2 |= 1u;
+                }
+                m = pad_speaker::tag_voice(!dry, is3d, sig | 1u, ba, dialogue, (fmt & (FMT_LOOP | FMT_STREAM)) != 0, sig2);
+            }
+            if (m > 0) h.pad_mask = m;
+            else if (!pad_speaker::enabled() || ++h.pad_tries > 60) h.pad_mask = 0;
+        }
+        if (h.pad_mask > 0) {
+            float gmax = 0;
+            for (int b = 0; b < 8; ++b) {
+                if (bin[b] == kI3dl2Bin || (bin[b] > kI3dl2Bin && bin[b] < kFirstFxBin)) continue;
+                const float k = bin[b] >= kFirstFxBin ? g_fx_gain : 1.0f;
+                gmax = std::max(gmax, k * ea * attenuate(vol[b]) / float(1 << ((is3d && b < 4) ? g_hrtf_headroom : g_submix_headroom[bin[b]])));
+            }
+            float mono[kFrame];
+            for (int i = 0; i < kFrame; ++i) mono[i] = smp[i][0];
+            for (int p = 0; p < 2; ++p)
+                if (h.pad_mask & (1 << p)) pad_speaker::add(p, mono, kFrame, gmax);
+        }
+    }
     if (g_trace) {  // loud voices: total gain into the speaker bins (one line per sample address and level)
         float tot = 0;
         for (int b = 0; b < 8; ++b)
@@ -1079,6 +1130,7 @@ bool run_frame(float* out) {
             for (int i = 0; i < kFrame; ++i) g_bin_energy[b] += double(mix[b][i]) * mix[b][i];
     downmix(mix, out);
     if (!g_stems.empty() || g_stems_auto) stems_write();
+    pad_speaker::end_frame(kFrame);
     return true;
 }
 
@@ -1131,7 +1183,15 @@ void wav_header() {
     std::fflush(g_wav);
 }
 
-void output(const float* buf, int frames) {
+void output(const float* in, int frames) {
+    // (With the AI partner's extra lines mixed in: custom_music.cpp play_voice.)
+    float buf[kFrame * kFramesPerChunk * 2];
+    std::memcpy(buf, in, sizeof(float) * 2 * size_t(frames));
+    // (At the game's own level for its voice lines in play: mono, sent to the front left and right at 0.30 each
+    // (HOTD3_TRACE_VOLGAIN, the dialogue voice in a game; the attract demo's is 0.36, which was a little loud next to
+    // the game's own lines in play -- Harry); full level was far too loud. And a little under it: at 0.30 still "a tiny
+    // amount louder than what it should be", "try 0.25" -- Harry.)
+    custom_music::mix_voices(buf, frames, 0.25f * g_sfx_volume);
     int16_t pcm[kFrame * kFramesPerChunk * 2];
     // Safety limiter: peaks over the ceiling turn the level down briefly (fast attack,
     // ~100 ms release) instead of being clipped, which crackles like static.
@@ -1146,6 +1206,7 @@ void output(const float* buf, int frames) {
         pcm[2 * i + 1] = int16_t(std::lrint(std::clamp(r * gain, -1.0f, 1.0f) * 32767.0f));
     }
     if (g_stream) SDL_PutAudioStreamData(g_stream, pcm, frames * 4);
+    pad_speaker::flush();
     if (netplay::streaming()) netplay::host_audio(pcm, frames);  // (to the other player)
     if (g_wav) {
         std::fwrite(pcm, 4, frames, g_wav);

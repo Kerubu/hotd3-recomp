@@ -1,3 +1,4 @@
+#include "ui/i18n.h"
 #include "pause_menu.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "audio/apu.h"
+#include "audio/pad_speaker.h"
 #include "gpu/gl_backend.h"
 #include "gpu/nv2a.h"
 #include "imgui.h"
@@ -21,6 +23,11 @@
 #include "pause.h"
 #include "settings.h"
 
+namespace hotd3::ai { std::vector<std::string> debug_lines(); }
+namespace hotd3::ui {
+extern const unsigned char kNameFont[];  // Cinzel Bold (ui/name_font.cpp): the netplay names' font
+extern const std::size_t kNameFontSize;
+}  // namespace hotd3::ui
 namespace hotd3::pause_menu {
 
 namespace {
@@ -38,9 +45,11 @@ gpu::dev::OverlayImage g_img{};
 bool g_has_img = false;
 Uint64 g_last_ns = 0;
 float g_content_h[2] = {0, 0};  // each page's height as last laid out (the panel fits it)
+ImFont* g_title_font = nullptr;  // PAUSED / OPTIONS: Cinzel Bold, as the netplay names
+std::vector<uint32_t> g_backdrop;  // the dimmed game picture behind the panel (see-through: gpu::pause_backdrop)
 
 // The live settings (key, as in settings.cpp).
-const char* const kOptionKeys[] = {"volume", "music_volume", "sfx_volume", "fullscreen", "vsync", "crosshair", "crosshair_size", "show_cursor", "wide_aim", "wide_hud"};
+const char* const kOptionKeys[] = {"volume", "music_volume", "sfx_volume", "ds_speaker_volume", "fullscreen", "vsync", "crosshair", "crosshair_size", "show_cursor", "wide_aim", "wide_hud"};
 
 void destroy() {
     if (g_ctx) {
@@ -68,7 +77,7 @@ void style(float scale) {  // the launcher's layout, in the game's green
     s.WindowBorderSize = 2 * scale;
     ImVec4* c = s.Colors;
     c[ImGuiCol_Border] = kGreenMid;
-    c[ImGuiCol_WindowBg] = ImVec4(0.035f, 0.05f, 0.035f, 1.0f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.035f, 0.05f, 0.035f, 0.72f);  // see-through, as the launcher's panels (Harry)
     c[ImGuiCol_PopupBg] = ImVec4(0.06f, 0.09f, 0.06f, 0.98f);
     c[ImGuiCol_FrameBg] = ImVec4(0.10f, 0.14f, 0.10f, 1.0f);
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.14f, 0.21f, 0.13f, 1.0f);
@@ -100,6 +109,12 @@ void ensure(int w, int h, float scale) {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
     ui::load_fonts(17.0f * scale);
+    {
+        ImFontConfig cfg;
+        cfg.FontDataOwnedByAtlas = false;  // (static data)
+        g_title_font = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(ui::kNameFont), int(ui::kNameFontSize),
+                                                     34.0f * scale, &cfg);
+    }
     style(scale);
     ImGui_ImplSDLRenderer3_Init(g_ren);
     g_w = w;
@@ -136,6 +151,7 @@ void apply(const char* key, const std::string& v) {
     if (!std::strcmp(key, "volume")) audio::apu::set_volume(float(std::atof(v.c_str())));
     else if (!std::strcmp(key, "music_volume")) audio::apu::set_music_volume(float(std::atof(v.c_str())));
     else if (!std::strcmp(key, "sfx_volume")) audio::apu::set_sfx_volume(float(std::atof(v.c_str())));
+    else if (!std::strcmp(key, "ds_speaker_volume")) audio::pad_speaker::set_volume(float(std::atof(v.c_str())));
     else if (!std::strcmp(key, "fullscreen")) {
         if ((v == "1") != gpu::fullscreen_on()) gpu::toggle_fullscreen();
     } else if (!std::strcmp(key, "vsync")) gpu::set_vsync(v != "0");
@@ -284,21 +300,29 @@ void frame(SDL_Window* win) {
     const Uint64 now = SDL_GetTicksNS();
     io.DeltaTime = g_last_ns ? std::clamp(float(now - g_last_ns) / 1e9f, 0.001f, 0.1f) : 1.0f / 60.0f;
     g_last_ns = now;
+    i18n::set_language(settings::get("launcher_language"));
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui::NewFrame();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
     ImGui::Begin("pause", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextColored(kGreen, remote >= 0 || g_page == Page::kMain ? "PAUSED" : "OPTIONS");
-    ImGui::SetWindowFontScale(1.0f);
+    {  // the title, centred, in the netplay names' font (Harry)
+        const char* title = remote >= 0 || g_page == Page::kMain ? TR("PAUSED") : TR("OPTIONS");
+        if (g_title_font) ImGui::PushFont(g_title_font);
+        else ImGui::SetWindowFontScale(1.6f);
+        const float tw = ImGui::CalcTextSize(title).x;
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - tw) / 2));
+        ImGui::TextColored(kGreen, "%s", title);
+        if (g_title_font) ImGui::PopFont();
+        else ImGui::SetWindowFontScale(1.0f);
+    }
     // Netplay: the connection as it is now (Harry: "show the ping ms in the pause menu ... and the frame delay").
     if (netplay::sync_active()) {
         const netplay::Status ns = netplay::status();
         // (In Harry's form: "65ms, 2f delay".)
         const std::string ping = ns.ping_ms >= 0 ? std::to_string(ns.ping_ms) + "ms" : "--ms";
         const std::string line = "Netplay: " + ping + ", " +
-                                 (netplay::sync_host_authority() ? std::string("Host Input Authority")
+                                 (netplay::sync_host_authority() ? std::string(TR("Host Input Authority"))
                                                                  : std::to_string(netplay::sync_input_delay()) + "f delay");
         const char* buf = line.c_str();
         ImGui::TextUnformatted(buf);
@@ -308,11 +332,11 @@ void frame(SDL_Window* win) {
     ImGui::Spacing();
     const float bw = ImGui::GetContentRegionAvail().x;
     if (remote >= 0) {
-        ImGui::TextWrapped("Player %d paused the game. It goes on when they resume.", remote + 1);
+        ImGui::TextWrapped(TR("Player %d paused the game. It goes on when they resume."), remote + 1);
     } else if (g_page == Page::kMain) {
         if (g_focus_first) ImGui::SetKeyboardFocusHere(), ImGui::SetNavCursorVisible(true), g_focus_first = false;
-        if (ImGui::Button("Resume", ImVec2(bw, 0))) close();
-        if (ImGui::Button("Options", ImVec2(bw, 0))) {
+        if (ImGui::Button(TR("Resume"), ImVec2(bw, 0))) close();
+        if (ImGui::Button(TR("Options"), ImVec2(bw, 0))) {
             g_page = Page::kOptions;
             g_focus_first = true;
         }
@@ -320,15 +344,15 @@ void frame(SDL_Window* win) {
         if (!netplay::sync_active()) {
             static Uint64 swapped_ms = 0;
             const bool just = swapped_ms && SDL_GetTicks() - swapped_ms < 1500;
-            if (ImGui::Button(just ? "Player controls swapped" : "Swap Player Controls", ImVec2(bw, 0))) {
+            if (ImGui::Button(just ? TR("Player controls swapped") : TR("Swap Player Controls"), ImVec2(bw, 0))) {
                 io::input::swap_players();
                 if (g_saving) settings::save();
                 swapped_ms = SDL_GetTicks();
             }
         }
         ImGui::Spacing();
-        if (ImGui::Button("Exit to launcher", ImVec2(bw, 0))) g_to_launcher = true;
-        if (ImGui::Button("Exit to desktop", ImVec2(bw, 0))) g_exit = true;
+        if (ImGui::Button(TR("Exit to launcher"), ImVec2(bw, 0))) g_to_launcher = true;
+        if (ImGui::Button(TR("Exit to desktop"), ImVec2(bw, 0))) g_exit = true;
     } else {
         const float label_w = bw * 0.48f;
         bool first = g_focus_first;
@@ -336,14 +360,16 @@ void frame(SDL_Window* win) {
         for (const char* key : kOptionKeys) {
             const settings::Option* o = find_option(key);
             if (!o) continue;
+            // (The controller speaker's volume: only with the DualSense speaker on -- Harry.)
+            if (!std::strcmp(key, "ds_speaker_volume") && !audio::pad_speaker::enabled()) continue;
             std::string cur = settings::get(key);
             if (!std::strcmp(key, "fullscreen")) cur = gpu::fullscreen_on() ? "1" : "0";  // (F11 may have switched)
             const char* cur_label = cur.c_str();
             for (const auto& c : o->choices)
-                if (cur == c.value) cur_label = c.label;
+                if (cur == c.value) cur_label = TR(c.label);
             const bool locked = settings::overridden(key);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(o->label);
+            ImGui::TextUnformatted(TR(o->label));
             ImGui::SameLine(label_w);
             ImGui::SetNextItemWidth(-1);
             ImGui::BeginDisabled(locked);
@@ -351,7 +377,7 @@ void frame(SDL_Window* win) {
             if (ImGui::BeginCombo((std::string("##") + key).c_str(), cur_label)) {
                 for (const auto& c : o->choices) {
                     const bool sel = cur == c.value;
-                    if (ImGui::Selectable(c.label, sel) && !sel) {
+                    if (ImGui::Selectable(TR(c.label), sel) && !sel) {
                         settings::set(key, c.value);
                         if (g_saving) settings::save();
                         apply(key, c.value);
@@ -363,7 +389,7 @@ void frame(SDL_Window* win) {
             ImGui::EndDisabled();
         }
         ImGui::Spacing();
-        if (ImGui::Button("Back", ImVec2(bw, 0))) back();
+        if (ImGui::Button(TR("Back"), ImVec2(bw, 0))) back();
     }
     // The page's height, for the panel's size from the next frame on. A frame drawn at another size isn't
     // shown (the panel jumped when a page opened: first a default size, then the fitted one).
@@ -394,6 +420,19 @@ void frame(SDL_Window* win) {
             for (const ImDrawCmd& c : l->CmdBuffer) mix(&c.ClipRect, sizeof c.ClipRect);
         }
     }
+    // The backdrop: the dimmed picture under the panel (none yet: the presenter takes it a frame after pausing).
+    g_backdrop.resize(size_t(pw) * size_t(ph));
+    uint64_t backdrop_version = 0;
+    const bool backdrop = gpu::pause_backdrop(ww, wh, g_x, g_y, pw, ph, g_backdrop.data(), backdrop_version);
+    sum = (sum ^ backdrop_version ^ (backdrop ? 0x5bd1e995u : 0u)) * 1099511628211ull;
+    // (Until it comes, nothing: the panel would show solid for a frame. Not for long, though: a present that never
+    // took it -- a minimised window -- still gets the menu, solid.)
+    static int waited = 0;
+    if (!backdrop && g_has_img == false && ++waited < 30) {
+        ImGui::SetCurrentContext(prev);
+        return;
+    }
+    if (backdrop) waited = 0;
     static uint64_t last_sum = 0;
     if (sum == last_sum && g_has_img && g_img.w == pw && g_img.h == ph && fitted && shown()) {
         ImGui::SetCurrentContext(prev);
@@ -417,7 +456,19 @@ void frame(SDL_Window* win) {
             const auto* row = reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(g_surf->pixels) + size_t(y) * size_t(g_surf->pitch));
             for (int x = 0; x < pw; ++x) {
                 const uint32_t c = row[x];
-                g_px[size_t(y) * size_t(pw) + size_t(x)] = (c >> 24) >= 128 ? (c | 0xFF000000u) : 0u;
+                uint32_t& o = g_px[size_t(y) * size_t(pw) + size_t(x)];
+                if (!backdrop) {
+                    o = (c >> 24) >= 128 ? (c | 0xFF000000u) : 0u;
+                    continue;
+                }
+                // Over the backdrop: the software renderer's colours are already weighted by their alpha.
+                const uint32_t a = c >> 24, bg = g_backdrop[size_t(y) * size_t(pw) + size_t(x)];
+                uint32_t r = 0xFF000000u;
+                for (int k = 0; k < 24; k += 8) {
+                    const uint32_t v = ((c >> k) & 0xFFu) + (((bg >> k) & 0xFFu) * (255u - a) + 127u) / 255u;
+                    r |= std::min(v, 255u) << k;
+                }
+                o = r;
             }
         }
         SDL_UnlockSurface(g_surf);
@@ -440,7 +491,15 @@ void debug_frame(SDL_Window* win, bool presented) {
     static const bool fps_on = std::getenv("HOTD3_DEBUG_FPS") && !std::strcmp(std::getenv("HOTD3_DEBUG_FPS"), "1");
     static const bool guns_on = std::getenv("HOTD3_DEBUG_GUNS") && !std::strcmp(std::getenv("HOTD3_DEBUG_GUNS"), "1");
     static const bool outs_on = std::getenv("HOTD3_DEBUG_OUTPUTS") && !std::strcmp(std::getenv("HOTD3_DEBUG_OUTPUTS"), "1");
-    if (!fps_on && !guns_on && !outs_on) return;
+    static const bool ai_on = std::getenv("HOTD3_DEBUG_AI") && !std::strcmp(std::getenv("HOTD3_DEBUG_AI"), "1");
+    // (The developer keys F6, F7 and F8, while one is off: under the rest up there -- Harry: "add them as text at the top
+    // left like the FPS counter ... put them below anything else displayed up there".)
+    namespace glb = gpu::pgraph::glb;
+    const bool no_depth = glb::debug_no_depth(), no_alpha = glb::debug_no_alpha(), no_cull = glb::no_cull();
+    if (!fps_on && !guns_on && !outs_on && !ai_on && !no_depth && !no_alpha && !no_cull) {
+        g_dbg_has = false;  // (the last key turned back on: its line goes)
+        return;
+    }
     // Frames per second and the longest frame, over about the last half second: the intervals between the presents
     // in it, first to last. (It used to count presents in a window that closed at the first check past 500 ms: 30
     // or 31 presents in 500-517 ms, so a perfectly steady 60 read anywhere from 58 to 62 -- Harry's "still goes
@@ -505,6 +564,11 @@ void debug_frame(SDL_Window* win, bool presented) {
         lines.push_back("OUT     " + item(o::Lamp2, "Lamp2", false) + item(o::Lamp3, "Lamp3", false) + item(o::Lamp5, "Lamp5", false) +
                         item(o::Lamp6, "Lamp6", false) + "pause " + std::to_string(int(o::paused())));
     }
+    if (ai_on)
+        for (std::string& l : ai::debug_lines()) lines.push_back(std::move(l));
+    if (no_depth) lines.push_back("Depth test OFF (F6)");
+    if (no_alpha) lines.push_back("Alpha test OFF (F7)");
+    if (no_cull) lines.push_back("Face culling OFF (F8)");
     int ww = 0, wh = 0;
     SDL_GetWindowSizeInPixels(win, &ww, &wh);
     // Drawn again only when its text changes, and at most 20 times a second: it was drawn in software and sent to the

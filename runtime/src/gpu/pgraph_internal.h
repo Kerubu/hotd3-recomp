@@ -160,7 +160,12 @@ struct DrawState {
         hud2d = flat;
     }
     float bx0 = 0, bx1 = 0, by0 = 0, by1 = 0;
+    // The AI Partner's targets: the whole draw's screen box (bx0.. can be a part of it: in widescreen, big 3D draws
+    // are measured by their first vertices only). Set for its target textures and the draw trace; ax1 < ax0 none.
+    float ax0 = 0, ax1 = -1, ay0 = 0, ay1 = 0;
     float bw0 = 0, bw1 = 0, bz0 = 0, bz1 = 0;
+    float aw0 = 0, aw1 = 0;  // (with the AI box: its vertices' w, nearest and farthest)
+    bool ai_mark = false;    // (the green weak-point mark of a boss: gl_backend.cpp kAiMark)
     u64 mesh_key = 0; u32 mesh_lo = 0, mesh_hi = 0;  // GPU vertex path: the vertex buffer drawn (base, stride) and index range; 0 unknown
     // w and z ranges of a small draw's vertices (CPU path)
     void classify_wide(bool flat, float x0, float x1, float y0, float y1) {

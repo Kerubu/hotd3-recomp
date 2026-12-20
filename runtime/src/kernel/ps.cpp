@@ -41,6 +41,7 @@ struct GuestThread {
     u32 stack_lo = 0, stack_hi = 0;
     u32 start = 0, context = 0, system_routine = 0;
     int suspend_count = 0;
+    bool parked = false;  // waiting to be resumed (under g_threads_m)
     std::condition_variable resume_cv;
     // Scheduling priority: process base (8) + base-priority increment, 1..15.
     std::atomic<int> priority{8};
@@ -175,10 +176,12 @@ void park_if_suspended() {
     }
     std::unique_lock lk(g_threads_m);
     while (t->suspend_count > 0 || g_paused.load()) {
+        t->parked = true;  // (NtResumeThread then waits for this thread to queue for the lock again)
         lk.unlock();
         sched::gil_release();
         lk.lock();
         t->resume_cv.wait(lk, [&] { return t->suspend_count <= 0 && !g_paused.load(); });
+        t->parked = false;
         lk.unlock();
         sched::gil_acquire();
         lk.lock();  // loop: the thread may have been suspended again meanwhile
@@ -263,7 +266,7 @@ KEXPORT(PsTerminateSystemThread) { throw ThreadExit{a[0]}; }
 KEXPORT(NtResumeThread) {
     GuestThread* t = find_by_kthread(handle_to_object(a[0]));
     if (!t) return STATUS_INVALID_HANDLE;
-    bool resumed = false;
+    bool resumed = false, was_parked = false;
     if (g_trace_threads) std::fprintf(stderr, "[thr] %u resumes %u (count %d, prio %d)\n", t_self ? t_self->id : 0, t->id, t->suspend_count, t->priority.load());
     {
         std::lock_guard lk(g_threads_m);
@@ -271,6 +274,7 @@ KEXPORT(NtResumeThread) {
         if (t->suspend_count > 0 && --t->suspend_count == 0) {
             t->resume_cv.notify_all();
             resumed = true;
+            was_parked = t->parked;
         }
     }
     // A resumed thread that outranks us runs right away on the real kernel. CRI
@@ -280,6 +284,7 @@ KEXPORT(NtResumeThread) {
         t->det_parked = false;
         sched::det_ready(t->det);
     }
+    if (resumed && was_parked && t != t_self && !det::g_on && !g_paused.load(std::memory_order_relaxed)) sched::note_resumed(&t->priority);
     if (resumed && t != t_self) sched::preempt_for(t->priority.load());
     return STATUS_SUCCESS;
 }
@@ -294,6 +299,7 @@ KEXPORT(NtSuspendThread) {
         if (a[1]) wr<u32>(a[1], u32(t->suspend_count));
         ++t->suspend_count;  // takes effect when the thread next acquires the guest lock
     }
+    sched::forget_resumed(&t->priority);
     if (t == t_self) park_if_suspended();  // self-suspension stops right here
     return STATUS_SUCCESS;
 }
@@ -312,8 +318,23 @@ KEXPORT(KeDelayExecutionThread) {
     // HOTD3_FAST_MEDIA=0: off.
     static const bool fast_media = !(std::getenv("HOTD3_FAST_MEDIA") && !std::strcmp(std::getenv("HOTD3_FAST_MEDIA"), "0"));
     s64 wait = rel;
-    if (current_caller3() == 0x0007B020u)  // (the main thread waiting for its loads: see objects.cpp)
-        g_loading_until_ns.store(std::chrono::steady_clock::now().time_since_epoch().count() + 20'000'000, std::memory_order_relaxed);
+    if (current_caller3() == 0x0007B020u) {  // (the main thread waiting for its loads: see objects.cpp)
+        const s64 now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+        g_loading_until_ns.store(now_ns + 20'000'000, std::memory_order_relaxed);
+        // How long each load took (load times that vary run to run): a load is a run of these
+        // waits less than 100 ms apart; its line is written when the next one begins.
+        static s64 load_start = 0, load_last = 0, load_first_ever = now_ns;
+        static u32 load_sleeps = 0;
+        if (now_ns - load_last > 100'000'000) {
+            if (load_start && load_last - load_start >= 50'000'000)
+                std::fprintf(stderr, "[load] the load %.1f s after the first one took %.0f ms (%u waits of %.1f ms asked)\n",
+                             double(load_start - load_first_ever) / 1e9, double(load_last - load_start) / 1e6, load_sleeps, double(rel) / 1e4);
+            load_start = now_ns;
+            load_sleeps = 0;
+        }
+        load_last = now_ns;
+        ++load_sleeps;
+    }
     if (fast_media && current_caller3() == 0x0011C9ABu && wait > 10000) wait = 10000;
     if (det::g_on) {  // a wait on nothing, on the virtual clock
         wait_for_objects({}, false, s64(-wait));

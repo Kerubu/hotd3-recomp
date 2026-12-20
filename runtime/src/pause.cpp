@@ -14,6 +14,7 @@ namespace hotd3::pause {
 
 namespace {
 std::atomic<bool> g_active{false};
+std::atomic<bool> g_held{false};
 }
 
 bool active() { return g_active.load(std::memory_order_relaxed); }
@@ -21,8 +22,26 @@ bool active() { return g_active.load(std::memory_order_relaxed); }
 std::atomic<unsigned> g_resumes{0};
 unsigned resumes() { return g_resumes.load(); }
 
+bool held() { return g_held.load(std::memory_order_relaxed); }
+void hold(bool on) {
+    if (on == held() || active() || netplay::sync_active()) return;
+    if (on) {
+        kernel::ke::pause_clock(true);
+        g_held = true;
+        audio::apu::set_paused(true);
+        kernel::ps::pause_threads(true);
+    } else {
+        kernel::ps::pause_threads(false);
+        audio::apu::set_paused(false);
+        g_held = false;
+        kernel::ke::pause_clock(false);
+        ++g_resumes;
+    }
+}
+
 void set(bool paused) {
     if (paused == active()) return;
+    if (paused && held()) g_held = false;  // (the pause menu over a held frame: its own freeze takes over)
     if (netplay::sync_active()) {
         // Netplay: both games freeze together at the frame the pause reaches the other PC (netplay sync_frame);
         // the clocks, sound and threads aren't stopped here (that would make this PC's game differ).

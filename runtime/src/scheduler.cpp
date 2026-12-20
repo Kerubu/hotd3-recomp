@@ -77,6 +77,14 @@ int g_owner_priority = 0;
 int64_t g_seq = 0, g_front_seq = 0;
 std::vector<Waiter*> g_waiters;
 std::atomic<int> g_best_waiting{INT_MIN};  // highest priority among waiters (INT_MIN: none)
+// (threads resumed but perhaps not queued yet: see note_resumed)
+const std::atomic<int>* g_resumed[4];
+std::atomic<int> g_nresumed{0};  // (written under g_m)
+void drop_resumed(const std::atomic<int>* source) {  // (g_m held)
+    const int n = g_nresumed.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i)
+        if (g_resumed[i] == source) { g_resumed[i] = g_resumed[n - 1]; g_nresumed.store(n - 1, std::memory_order_relaxed); return; }
+}
 // Handoff timing for the log: from being granted the lock to running.
 std::atomic<unsigned long long> g_handoffs{0}, g_handoff_ns_sum{0}, g_handoff_ns_max{0};
 std::atomic<int64_t> g_owner_since{0};      // steady-clock ns when the current owner got the lock
@@ -138,6 +146,7 @@ static void note_owner();
 static void acquire_raw(bool front = false) {
     const int prio = my_priority();
     std::unique_lock lk(g_m);
+    if (g_nresumed.load(std::memory_order_relaxed) > 0 && t_priority) drop_resumed(t_priority);  // (a resumed thread, here for the lock: see note_resumed)
     if (!g_owned && g_waiters.empty()) {
         g_owned = true;
         g_owner_priority = prio;
@@ -350,8 +359,10 @@ void take_max_hold(uint64_t& ns, int& priority) {
     priority = g_max_hold_prio.load();
 }
 
+static void wait_for_resumed();
 void gil_release() {
     if (det::g_on) return;  // deterministic mode: the lock changes hands only through det_* (below)
+    wait_for_resumed();  // (threads this owner resumed are in the queue before the lock moves on)
 #ifdef _WIN32
     void* wake_after = nullptr;
 #endif
@@ -452,6 +463,65 @@ void preempt_for(int prio) {
         std::this_thread::yield();
     }
     yield_preempted();
+}
+
+// Threads the lock's owner resumed (NtResumeThread) whose host threads may not have queued for the lock yet.
+// A resumed thread is ready at once on the Xbox, whatever its priority; here it first has to wake up. Until
+// then the lock could go to a thread below it, and CRI's lock depends on that never happening: it resumes a
+// spinning priority-10 thread so that nothing below 10 runs while the lock's holder is blocked. When the
+// holder blocked before the spinner had queued, the game's main thread (8) got in, took the lock nested (no
+// raise) and was then starved by the spinner for good, the lock never released: a freeze on a still picture
+// (Harry, Chapter 1's lift). So before the lock moves on, its owner waits a moment for such a thread to
+// queue -- unless a thread of its priority or above is queued already (that one goes first either way; the
+// resumed one stays noted for the next hand-over). Most of CRI's locks are released again without the
+// holder blocking: no wait at all then (forget_resumed). (All under g_m.)
+void note_resumed(const std::atomic<int>* source) {
+    if (det::g_on || g_fifo || !source) return;
+    std::lock_guard lk(g_m);
+    int n = g_nresumed.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i)
+        if (g_resumed[i] == source) return;
+    if (n == 4) g_resumed[0] = g_resumed[--n];  // (never seen: a handful of threads are ever suspended)
+    g_resumed[n++] = source;
+    g_nresumed.store(n, std::memory_order_relaxed);
+}
+void forget_resumed(const std::atomic<int>* source) {
+    std::lock_guard lk(g_m);
+    drop_resumed(source);
+}
+static void wait_for_resumed() {
+    if (g_nresumed.load(std::memory_order_relaxed) == 0) return;  // (only this thread, the lock's owner, adds to it)
+    static const bool trace = std::getenv("HOTD3_TRACE_RESUME") != nullptr;
+    static std::atomic<unsigned> calls{0}, late{0};
+    static std::atomic<uint64_t> ns{0};
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto deadline = t0 + std::chrono::milliseconds(5);
+    for (int i = 0;; ++i) {
+        bool wait = false;
+        const bool out = i > 0 && std::chrono::steady_clock::now() > deadline;
+        {
+            std::lock_guard lk(g_m);
+            int n = g_nresumed.load(std::memory_order_relaxed);
+            for (int k = 0; k < n; ++k) {
+                const int prio = g_resumed[k]->load(std::memory_order_relaxed);
+                if (g_best_waiting.load(std::memory_order_relaxed) >= prio) continue;  // (stays noted)
+                if (out) { g_resumed[k--] = g_resumed[--n]; continue; }  // (gave up on it)
+                wait = true;
+            }
+            g_nresumed.store(n, std::memory_order_relaxed);
+        }
+        if (!wait) {
+            if (trace && i > 0) {
+                if (out) ++late;
+                ns += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+                if (++calls % 500 == 0)
+                    std::fprintf(stderr, "[resume] %u waits for a resumed thread to queue, %.1f ms for the last 500, %u gave up after 5 ms\n",
+                                 calls.load(), double(ns.exchange(0)) / 1e6, late.load());
+            }
+            return;
+        }
+        if (i > 200) std::this_thread::yield();
+    }
 }
 
 // A strictly higher-priority thread is waiting (preemption, not time-slice end).

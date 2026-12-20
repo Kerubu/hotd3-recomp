@@ -1967,6 +1967,7 @@ void draw_primitives_gl(DrawState d, const std::vector<Vertex>& v) {
         default: warn_once("primitive type", g_prim); return;
     }
     d.gl_prim = 0x0004;
+    if (glb::tracing_now()) std::fprintf(stderr, "[flush]   %zu triangles after culling, of %zu vertices\n", tris.size() / 3, n);
     glb::draw(d, tris);
 }
 
@@ -2163,15 +2164,23 @@ bool try_draw_ff_gpu_impl() {
     if (glb::widescreen() && !hud_vertices && hi - lo < 2048) hud_vertices = size_t(hi - lo + 1);
     glb::set_hud_triangles(hud_bounds, hud_corners, hud_vertices);
     // A capture: every draw's screen bounds (vertices in front of the eye) for draws.txt.
-    if (glb::tracing_now() && hi - lo < 65536 && (d.bx0 == 0 && d.bx1 == 0)) {
-        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+    // (The green ring a boss's fight puts on the weak point to shoot -- the sloth's hands, Chapter 4: it has no
+    // texture, so it's known by its model, 348 indices over 88 vertices, from Harry's F9 capture of it.)
+    d.ai_mark = idx.size() == 348 && hi - lo + 1 == 88 && !(d.tex_used && d.tex[0].enabled) && glb::ai_mark_wanted();
+    const bool ai_box = d.ai_mark || glb::ai_bounds_wanted(d);
+    if ((glb::tracing_now() || ai_box) && hi - lo < 65536 && (ai_box || (d.bx0 == 0 && d.bx1 == 0))) {
+        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f, w0 = 1e30f, w1 = -1e30f;
         for (u32 i = lo; i <= hi; ++i) {
             const Vertex vx = fetch_array_vertex(i);
             if (!(vx.w > 0)) continue;
             x0 = std::min(x0, vx.x); x1 = std::max(x1, vx.x);
             y0 = std::min(y0, vx.y); y1 = std::max(y1, vx.y);
+            w0 = std::min(w0, vx.w); w1 = std::max(w1, vx.w);
         }
-        if (x0 <= x1) { d.bx0 = x0; d.bx1 = x1; d.by0 = y0; d.by1 = y1; }
+        if (x0 <= x1) {
+            d.ax0 = x0; d.ax1 = x1; d.ay0 = y0; d.ay1 = y1; d.aw0 = w0; d.aw1 = w1;
+            if (d.bx0 == 0 && d.bx1 == 0) { d.bx0 = x0; d.bx1 = x1; d.by0 = y0; d.by1 = y1; }
+        }
     }
     if (d.samples_own_target() && hi - lo < 8192) {
         static std::vector<Vertex> own;
@@ -2208,7 +2217,16 @@ void flush_draw_impl() {
     if (trace_draws)
         std::fprintf(stderr, "[draw] prim %u tex0 %08x color %08x inline %zu indices %zu ranges %zu\n", g_prim, k(0x1B00),
                      k(0x210), g_inline.size(), g_indices.size(), g_ranges.size());
+    // F9 capture (development): every draw the game sends in the captured frame, before anything can drop it -- its
+    // texture and vertex counts, to compare with draws.txt (what reached the picture). Harry: the elevator's year
+    // drums never appear, and no draw with their texture was in a capture.
+    const bool trace_flush = glb::tracing_now();
+    if (trace_flush)
+        std::fprintf(stderr, "[flush] prim %u tex0 %08x fmt %08x ctl %08x program %d inline %zu immediate %zu indices %zu ranges %zu target %08x\n", g_prim,
+                     k(0x1B00), k(0x1B04), k(0x1B0C), int((k(0x1E94) & 3) == 2), g_inline.size(), g_immediate.size(), g_indices.size(),
+                     g_ranges.size(), k(0x210));
     if (try_draw_ff_gpu()) {
+        if (trace_flush) std::fprintf(stderr, "[flush]   gpu path\n");
         g_inline.clear();
         g_indices.clear();
         g_ranges.clear();
@@ -2274,6 +2292,13 @@ void flush_draw_impl() {
         verts.reserve(verts.size() + order.size());
         for (u32 o : order) verts.push_back(xf[o]);
     }
+    }
+    if (trace_flush) {
+        int behind = 0;
+        for (const Vertex& v : verts) behind += !(v.w > 0.0f);
+        std::fprintf(stderr, "[flush]   cpu path: %zu vertices (%d behind the eye)\n", verts.size(), behind);
+        if (!verts.empty())
+            std::fprintf(stderr, "[flush]   first vertex x %g y %g z %g w %g\n", verts[0].x, verts[0].y, verts[0].z, verts[0].w);
     }
     draw_primitives(verts);
     g_inline.clear();

@@ -61,6 +61,7 @@
 using namespace hotd3;
 
 namespace hotd3::hwwatch { void init(); }
+namespace hotd3::ai { bool both_over(); }
 
 namespace {
 // F9: save what's needed to look into a problem seen on screen, in work/captures/<time>/:
@@ -209,6 +210,9 @@ int main(int argc, char** argv) {
             platform::set_env("HOTD3_CHEAT_LIVES", (l.cheats & netplay::kCheatLives) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_OFFSCREEN_RELOAD", (l.cheats & netplay::kCheatOffscreenReload) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_SHOW_SCORE", (l.cheats & netplay::kCheatShowScore) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_TURBO", (l.cheats & netplay::kCheatTurbo) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_INSTANT_RELOAD", (l.cheats & netplay::kCheatInstantReload) ? "1" : "0");
+            platform::set_env("HOTD3_CHEAT_SLOW_RELOAD", (l.cheats & netplay::kCheatSlowReload) ? "1" : "0");
             platform::set_env("HOTD3_CHEAT_FAST_FORWARD", "0");
             std::fprintf(stderr, "[netplay] %s: you are Player %d, the other player is Player %d\n",
                          netplay::game_role() == netplay::Role::Host ? "hosting" : "joined", netplay::my_player() + 1,
@@ -221,6 +225,9 @@ int main(int argc, char** argv) {
             platform::set_env("HOTD3_DEBUG_FPS", settings::get("debug_fps") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_GUNS", settings::get("debug_gun_readout") == "on" ? "1" : "0");
             platform::set_env("HOTD3_DEBUG_OUTPUTS", settings::get("debug_outputs") == "on" ? "1" : "0");
+            platform::set_env("HOTD3_DEBUG_AI", settings::get("debug_ai") == "on" ? "1" : "0");
+            platform::set_env("HOTD3_DEBUG_AI_LEVEL", settings::get("debug_ai_level").c_str());  // (auto, or 1-5)
+            platform::set_env("HOTD3_DEBUG_AI_CROSSHAIR", settings::get("debug_ai_crosshair") == "on" ? "1" : "0");
             if (settings::get("debug_native") == "on") {
                 std::fprintf(stderr, "[debug] native graphics for this run\n");
                 for (const auto& kv : std::initializer_list<std::pair<const char*, const char*>>{
@@ -245,6 +252,7 @@ int main(int argc, char** argv) {
                 platform::set_env("HOTD3_DEBUG_STAGE_RETURN", game::debug_mode() ? settings::get("debug_stage_return").c_str() : "off");
                 platform::set_env("HOTD3_FREE_PLAY", "on");
                 platform::set_env("HOTD3_COIN_CHUTE", "common");
+                platform::set_env("HOTD3_SET_CREDITS", "off");
                 // On a copy of the saves (free play would otherwise be kept in the board's settings).
                 std::error_code ec;
                 std::filesystem::remove_all("work/debug_hdd", ec);
@@ -252,6 +260,24 @@ int main(int argc, char** argv) {
                 platform::set_env("HOTD3_HDD_DIR", "work/debug_hdd");
                 std::fprintf(stderr, "[debug] stage selection: chapter %s, start as %s\n", settings::get("debug_stage").c_str(),
                              settings::get("debug_start_as").c_str());
+            }
+        }
+        // Debug mode: the AI plays both sides (ai_player.cpp), with free play on a copy of the saves -- so its
+        // scores are never kept.
+        {
+            platform::unset_env("HOTD3_AI_BOTH");
+            if (netplay::game_role() == netplay::Role::None && game::debug_mode() && settings::get("debug_ai_both") == "on") {
+                platform::set_env("HOTD3_AI_BOTH", "1");
+                platform::set_env("HOTD3_FREE_PLAY", "on");
+                platform::set_env("HOTD3_COIN_CHUTE", "common");
+                platform::set_env("HOTD3_SET_CREDITS", "off");
+                if (!std::getenv("HOTD3_HDD_DIR")) {
+                    std::error_code ec;
+                    std::filesystem::remove_all("work/debug_hdd", ec);
+                    std::filesystem::copy("work/hdd", "work/debug_hdd", std::filesystem::copy_options::recursive, ec);
+                    platform::set_env("HOTD3_HDD_DIR", "work/debug_hdd");
+                }
+                std::fprintf(stderr, "[debug] the AI plays both sides\n");
             }
         }
         // Launcher skipped: still look for an update (the window title tells about one).
@@ -497,6 +523,15 @@ int main(int argc, char** argv) {
             capture_at.pop_back();
             capture();
         }
+        // (A frame step under way: held again once the game's next picture is out.)
+        static unsigned long long frame_step_to = 0;
+        // (Not held and no step: nothing stopped -- the pause menu over a held frame lets it go on when it closes.)
+        if (!frame_step_to && !pause::held() && !pause::active()) gpu::stop_vblanks_at_flip(0);
+        if (frame_step_to && gpu::flip_count() >= frame_step_to) {
+            frame_step_to = 0;
+            pause::hold(true);  // (the GPU stays stopped at the picture until the next step or F3)
+            std::fprintf(stderr, "[debug] one frame on (F4): picture %llu\n", (unsigned long long)gpu::flip_count());
+        }
         SDL_Event e;
         const Uint64 ev_t0 = SDL_GetTicksNS();
         while (SDL_PollEvent(&e)) {
@@ -507,7 +542,32 @@ int main(int argc, char** argv) {
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
                 (e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))))
                 gpu::toggle_fullscreen();
-            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9 && game::debug_mode()) capture();
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F9 && game::debug_mode()) {
+                capture();
+                // (A held frame has no next frame for the capture to trace: F9 then steps one frame, as F4 does, and
+                // that frame is the one saved -- Harry: "it is too hard to land on one frame".)
+                if (pause::held() && !frame_step_to && !pause::active()) {
+                    frame_step_to = gpu::flip_count() + 1;
+                    gpu::stop_vblanks_at_flip(frame_step_to);
+                    pause::hold(false);
+                }
+            }
+            // F3 / F4 (Debug page's "Frame step keys"): hold the game on its frame or let it play on; while held, one
+            // frame on (it runs until its next picture, then is held again).
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && (e.key.key == SDLK_F3 || e.key.key == SDLK_F4) && game::debug_mode() &&
+                settings::get("debug_frame_step") == "on" && !pause::active()) {
+                if (e.key.key == SDLK_F3) {
+                    frame_step_to = 0;
+                    gpu::stop_vblanks_at_flip(0);
+                    pause::hold(!pause::held());
+                    std::fprintf(stderr, "[debug] frame %s (F3), picture %llu\n", pause::held() ? "held" : "playing", (unsigned long long)gpu::flip_count());
+                    SDL_SetWindowTitle(win, pause::held() ? (std::string(game::window_title()) + " - frame held (F3: play, F4: next frame)").c_str() : game::window_title());
+                } else if (pause::held() && !frame_step_to) {
+                    frame_step_to = gpu::flip_count() + 1;
+                    gpu::stop_vblanks_at_flip(frame_step_to);
+                    pause::hold(false);
+                }
+            }
             // F6 (developer): depth test off / on, for telling a surface hidden by a wrong depth.
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F6 && game::debug_mode()) {
                 const bool off = gpu::pgraph::glb::toggle_no_depth_test();
@@ -563,7 +623,7 @@ int main(int argc, char** argv) {
                 netplay::clear_game_env();
             }
             settings::forget_applied_env();
-            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_AI_BOTH", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_SET_CREDITS", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
             io::input::reset_feedback();
             audio::apu::shutdown();
@@ -584,7 +644,7 @@ int main(int argc, char** argv) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, game::window_title(), why.c_str(), win);
                 SDL_HideWindow(win);
                 settings::forget_applied_env();
-                for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+                for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_AI_BOTH", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_SET_CREDITS", "HOTD3_HDD_DIR"})
                     platform::unset_env(v);
                 io::input::reset_feedback();
                 audio::apu::shutdown();
@@ -623,15 +683,18 @@ int main(int argc, char** argv) {
         }
         // Debug mode, Stage Selection: the chosen chapter is over: straight back to the launcher (this run's free
         // play, coin chute and save copy left behind).
-        if (debug_stage_return_due()) {
+        // Set credits: after a game that ended with no credits left, the launcher again instead of the SEGA logo
+        // (Harry: "Id like it so the launcher reopens instead of fully quitting"; hooks.cpp set_credits_tick). Not in
+        // netplay: there the game goes back to the lobby at the logos, as after any netplay game.
+        if (debug_stage_return_due() || ai::both_over() || (set_credits_quit_due() && netplay::game_role() == netplay::Role::None)) {
             SDL_HideWindow(win);
             settings::forget_applied_env();
-            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_HDD_DIR"})
+            for (const char* v : {"HOTD3_DEBUG_STAGE", "HOTD3_DEBUG_START_AS", "HOTD3_DEBUG_ENDING", "HOTD3_DEBUG_REVERSED", "HOTD3_DEBUG_STAGE_RETURN", "HOTD3_AI_BOTH", "HOTD3_FREE_PLAY", "HOTD3_COIN_CHUTE", "HOTD3_SET_CREDITS", "HOTD3_HDD_DIR"})
                 platform::unset_env(v);
             io::input::reset_feedback();
             audio::apu::shutdown();
             SDL_SetWindowFullscreen(win, false);
-            log::end("debug stage selection: chapter cleared");
+            log::end(set_credits_quit_due() ? "set credits: the game is over" : "debug stage selection: chapter cleared");
             platform::relaunch_launcher();
             std::_Exit(0);
         }

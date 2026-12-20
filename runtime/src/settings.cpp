@@ -64,6 +64,10 @@ const std::vector<Option> kOptions = {
     {"subtitles", "HOTD3_SUBTITLES", "Display", "Subtitles",
      "The subtitles under the cutscenes' dialogue. Off hides the lines and the dark box behind them.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"cutscene_prompts", "HOTD3_CUTSCENE_PROMPTS", "Display", "Cutscene prompts",
+     "The blinking prompts over the cutscenes: the start button's skip prompt at the top, HOLD YOUR FIRE!, and "
+     "PRESS START BUTTON, FREE PLAY and the INSERT COIN(S) prompts at the bottom. Off hides them.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"fmv_zoom", "HOTD3_FMV_ZOOM", "Graphics", "Movies in widescreen",
      "How the game's movies (the intro and story scenes played as video) fill a widescreen display. Zoom "
      "fills the width and cuts off a little at the top and bottom.",
@@ -87,6 +91,11 @@ const std::vector<Option> kOptions = {
      "the arcade's CRT screen showed it. Adjusted - Darker: the same, twice as strong. Adjusted - Darkest: as Darker, "
      "with a deeper black level, so dark areas look blacker. Applies to the whole screen, HUD included.",
      {{"0", "Original"}, {"1", "Adjusted"}, {"2", "Adjusted - Darker"}, {"3", "Adjusted - Darkest"}}, "0"},
+    // (Issue #28: the game gives the zombies in its crowded scenes a round shadow on the ground, not their own shape's.)
+    {"full_shadows", "HOTD3_FULL_SHADOWS", "Graphics", "Full zombie shadows",
+     "Gives the zombies in crowded scenes the same full shadows they have elsewhere, not the simple round ones the "
+     "arcade game uses there. Not how the original looks; a few zombie types only have round shadows.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     // Debug page (only with --debug-mode). Launcher-only values: main.cpp turns them into the run's own
     // environment, for that run only (the saved settings stay as they are).
     {"debug_ending", nullptr, "Debug", "Ending",
@@ -97,6 +106,18 @@ const std::vector<Option> kOptions = {
      "Back to launcher: the run ends at the chapter's results. Keep playing: the game carries on (on to the "
      "ending after the final chapter) until you quit.",
      {{"on", "Back to launcher"}, {"off", "Keep playing"}}, "off"},
+    {"debug_ai_both", "HOTD3_DEBUG_AI_BOTH", "Debug", "AI plays both sides",
+     "On: the AI plays as Player 1 and Player 2. The game starts by itself (free play, on a copy of your saves, so "
+     "nothing is kept), the AI continues when it runs out of lives, and once the game is over the run goes back to "
+     "the launcher after the rankings, as a netplay game does. Not in netplay.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_ai_level", nullptr, "Debug", "AI level",
+     "Auto: the AI Partner's level follows the chapter, one up for a boss and two up while it must make a rescue. "
+     "Level 1-5: that level for the whole run, bosses and rescues included.",
+     {{"auto", "Auto"}, {"1", "Level 1"}, {"2", "Level 2"}, {"3", "Level 3"}, {"4", "Level 4"}, {"5", "Level 5"}}, "auto"},
+    {"debug_ai_crosshair", nullptr, "Debug", "AI crosshair",
+     "On: a crosshair where the AI Partner aims. Off: the AI's side has no crosshair.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_native", nullptr, "Debug", "Use Native Graphics",
      "On: this run shows the game as the arcade did: 640x480, 4:3, no widescreen HUD, aim or cutscene changes, no "
      "anti-aliasing, no anisotropic filtering, no added crosshair, original contrast. Your saved graphics settings "
@@ -105,12 +126,23 @@ const std::vector<Option> kOptions = {
     {"debug_fps", nullptr, "Debug", "FPS overlay",
      "Frames per second and frame time in the top left corner of the game window.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
+    // (Harry: "a button that toggles the game between holding 1 frame and playing the game fps normally, with another
+    // button to advance the game by one frame".)
+    {"debug_frame_step", nullptr, "Debug", "Frame step keys",
+     "On: F3 holds the game on its current frame (and lets it play on again), and while it's held F4 moves it on by "
+     "one frame. For looking at problems that only last a frame or two.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_gun_readout", nullptr, "Debug", "Gun position readout",
      "Each gun's position (window and game screen), trigger, reload and start state, in the top left corner.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_outputs", nullptr, "Debug", "Outputs readout",
      "The recoil / lamp outputs sent to MAMEHooker, QMamehook and the like, live in the top left corner: each one's "
      "value, a * for half a second when it changes, and how many times recoil and damage have fired.",
+     {{"off", "Off"}, {"on", "On"}}, "off"},
+    {"debug_ai", nullptr, "Debug", "AI readout",
+     "The AI Partner's state, live in the top left corner: each AI side's level (and when a boss puts it up one), "
+     "what it is doing, the kind of thing it aims at, its aim and target point, the enemies it sees, its shells and "
+     "its shots a second over the last 2 seconds.",
      {{"off", "Off"}, {"on", "On"}}, "off"},
     {"debug_model_trace", nullptr, "Debug", "Lift/model trace",
      "Writes which models the game's objects ask for into hotd3.log (for the final chapter's missing lift).",
@@ -154,6 +186,11 @@ const std::vector<Option> kOptions = {
     {"vsync", "HOTD3_VSYNC", "Display", "Vertical sync",
      "Wait for the display refresh (no tearing). Leave on unless you know you need it off.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    {"vrr_double", "HOTD3_VRR_DOUBLE", "Display", "G-Sync / FreeSync stutter fix",
+     "Try this if the game stutters on a 120 Hz or faster G-Sync / FreeSync display. It sends each of the game's 60 "
+     "pictures a second to the screen twice, so the display holds a steady 120 Hz instead of switching between 60 "
+     "and 120 Hz by itself (FPS counters then read 120; the game still runs at 60).",
+     {{"1", "On"}, {"0", "Off"}}, "0"},
     {"crosshair", "HOTD3_CROSSHAIR", "Display", "Crosshair",
      "A crosshair at each player's aim point, shown while that player can shoot.",
      {{"on", "On"}, {"off", "Off"}}, "on"},
@@ -192,6 +229,27 @@ const std::vector<Option> kOptions = {
     // Custom crosshair images (file paths; empty: the built-in crosshair). Edited by their own launcher rows.
     {"crosshair_image_p1", "HOTD3_CROSSHAIR_IMAGE_P1", "Display", "", "", {}, ""},
     {"crosshair_image_p2", "HOTD3_CROSSHAIR_IMAGE_P2", "Display", "", "", {}, ""},
+    // Custom music (Audio page, launcher.cpp custom_music_box): a file per track of BGM.AFS; empty: the game's own.
+    {"music_01", "HOTD3_MUSIC_01", "Audio", "", "", {}, ""},
+    {"music_02", "HOTD3_MUSIC_02", "Audio", "", "", {}, ""},
+    {"music_03", "HOTD3_MUSIC_03", "Audio", "", "", {}, ""},
+    {"music_04", "HOTD3_MUSIC_04", "Audio", "", "", {}, ""},
+    {"music_05", "HOTD3_MUSIC_05", "Audio", "", "", {}, ""},
+    {"music_06", "HOTD3_MUSIC_06", "Audio", "", "", {}, ""},
+    {"music_07", "HOTD3_MUSIC_07", "Audio", "", "", {}, ""},
+    {"music_08", "HOTD3_MUSIC_08", "Audio", "", "", {}, ""},
+    {"music_09", "HOTD3_MUSIC_09", "Audio", "", "", {}, ""},
+    {"music_10", "HOTD3_MUSIC_10", "Audio", "", "", {}, ""},
+    {"music_11", "HOTD3_MUSIC_11", "Audio", "", "", {}, ""},
+    {"music_12", "HOTD3_MUSIC_12", "Audio", "", "", {}, ""},
+    {"music_13", "HOTD3_MUSIC_13", "Audio", "", "", {}, ""},
+    {"music_14", "HOTD3_MUSIC_14", "Audio", "", "", {}, ""},
+    {"music_15", "HOTD3_MUSIC_15", "Audio", "", "", {}, ""},
+    {"music_16", "HOTD3_MUSIC_16", "Audio", "", "", {}, ""},
+    {"music_17", "HOTD3_MUSIC_17", "Audio", "", "", {}, ""},
+    {"music_18", "HOTD3_MUSIC_18", "Audio", "", "", {}, ""},
+    {"music_19", "HOTD3_MUSIC_19", "Audio", "", "", {}, ""},
+    {"music_20", "HOTD3_MUSIC_20", "Audio", "", "", {}, ""},
     {"show_cursor", "HOTD3_SHOW_CURSOR", "Display", "Mouse cursor",
      "Show the system mouse pointer over the game while playing, whether the crosshair is on or off.",
      {{"off", "Hidden"}, {"on", "Shown"}}, "off"},
@@ -230,10 +288,28 @@ const std::vector<Option> kOptions = {
      {{"1", "100%"}, {"0.9", "90%"}, {"0.8", "80%"}, {"0.7", "70%"}, {"0.6", "60%"}, {"0.5", "50%"},
       {"0.4", "40%"}, {"0.3", "30%"}, {"0.2", "20%"}, {"0.1", "10%"}, {"0", "0% (muted)"}},
      "1"},
+    // (Harry's choices; in Audio since Harry's "and move it into the Audio settings menu?".)
+    // (Named for both pads -- Harry: "rename the DualSense speaker setting", "since it works on DualShock 4 too".)
+    {"ds_speaker", nullptr, "Audio", "Controller speaker",
+     "Your own gun sounds, hits, bonus item pickups and menu sounds (choices, coins, start) also come out of the "
+     "speaker in your DualSense or DualShock 4. Your character's lines do too, unless you pick without voice dialogue. "
+     "The controller has to be plugged in with a USB cable: over Bluetooth it stays silent.",
+     {{"on", "On"}, {"nodialogue", "On, without voice dialogue"}, {"voiceonly", "On, only voice dialogue"}, {"nogun", "On, no gun sounds"}, {"items", "On, only bonus items"}, {"gun", "On, only gun sounds"}, {"menu", "On, only menu sounds"}, {"off", "Off"}}, "on"},
+    // (The DualSense speaker's own level, apart from the main sound -- Harry: "a Controller speaker volume option in
+    // the Audio settings and in the in-game pause settings menu".)
+    {"ds_speaker_volume", nullptr, "Audio", "Controller speaker volume",
+     "Loudness of the sounds from your controller's speaker (Audio > Controller speaker).",
+     {{"1", "100%"}, {"0.9", "90%"}, {"0.8", "80%"}, {"0.7", "70%"}, {"0.6", "60%"}, {"0.5", "50%"},
+      {"0.4", "40%"}, {"0.3", "30%"}, {"0.2", "20%"}, {"0.1", "10%"}, {"0", "0% (muted)"}},
+     "1"},
     {"sfx_3d_level", "HOTD3_3D_GAIN", "Audio", "Positioned sounds",
      "Level of the sounds the game places around you (bosses, the chapter title cards, enemies) against "
      "the music, guns and voices. Balanced matches them to the gunshots.",
      {{"0.18", "Quieter"}, {"0.25", "Balanced"}, {"0.4", "Louder"}, {"0.586", "As in v3"}, {"1", "Original (very loud)"}}, "0.586"},
+    {"custom_music", "HOTD3_CUSTOM_MUSIC", "Audio", "Custom music",
+     "On: the tracks you have replaced below play your files. Off: the game's own music plays; your choices "
+     "below are kept for when you turn it back on.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"check_updates", "HOTD3_CHECK_UPDATES", "Updates", "Check for updates",
      "When the program starts, look on GitHub for a newer version. If there is one, its changes are shown "
      "and you choose whether to update (only the program is replaced: the installed game, settings and "
@@ -243,7 +319,7 @@ const std::vector<Option> kOptions = {
      "Arcade is the original game. Time Attack is the home versions' mode, found unused in the arcade game's own "
      "files: a clock replaces the lives. It runs down as you play, each hit takes time off, and the game ends "
      "when it reaches zero. In netplay the host picks the mode in the lobby.",
-     {{"arcade", "Arcade"}, {"time_attack", "Time Attack"}}, "arcade"},
+     {{"arcade", "Arcade"}, {"time_attack", "Time Attack"}, {"hotd2_elevator", "HOTD2 Elevator"}}, "arcade"},
     {"pause_key_action", "HOTD3_PAUSE_KEY_ACTION", "Game", "Pause key (Esc)",
      "What the pause key does during play: open the pause menu, or quit the game straight away.",
      {{"pause", "Open the pause menu"}, {"quit", "Quit the game"}}, "pause"},
@@ -254,9 +330,34 @@ const std::vector<Option> kOptions = {
      {{"system", "From your system"}, {"auto", "From the board dump"}, {"japan", "Japan"}, {"usa", "USA"}, {"export", "Export"}}, "system"},
     {"language", "HOTD3_LANGUAGE", "Game", "Game language",
      "The game's language (the test menu's GAME ASSIGNMENTS > LANGUAGE), for the Export region. Japan always "
-     "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there.",
-     {{"auto", "From the Test Menu"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
+     "plays in Japanese and the USA in English. \"From the Test Menu\" keeps what was last set there. \"From your "
+     "system\" uses your computer's language if the game has it, and English otherwise.",
+     {{"auto", "From the Test Menu"}, {"system", "From your system"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
       {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}}, "auto"},
+    // The test menu's GAME ASSIGNMENTS (io/baseboard.cpp: apply_own_game_assignments). Single player only: netplay
+    // uses the host's lobby ones.
+    {"ga_difficulty", "HOTD3_GA_DIFFICULTY", "Game", "Game difficulty",
+     "How hard the game is (the test menu's GAME ASSIGNMENTS > GAME DIFFICULTY). \"From the Test Menu\" keeps "
+     "what was last set there. In netplay the host's lobby settings are used instead.",
+     {{"auto", "From the Test Menu"}, {"0", "Very easy"}, {"1", "Medium easy"}, {"2", "Normal"}, {"3", "Medium hard"}, {"4", "Very hard"}}, "auto"},
+    {"ga_initial_life", "HOTD3_GA_INITIAL_LIFE", "Game", "Initial life",
+     "The lives each player starts with (GAME ASSIGNMENTS > INITIAL LIFE). \"From the Test Menu\" keeps what was "
+     "last set there.",
+     {{"auto", "From the Test Menu"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}, {"8", "8"}, {"9", "9"}}, "auto"},
+    {"ga_max_life", "HOTD3_GA_MAX_LIFE", "Game", "Max life",
+     "The most lives a player can hold (GAME ASSIGNMENTS > MAX LIFE). Never less than the initial life. \"From the "
+     "Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}, {"8", "8"}, {"9", "9"}}, "auto"},
+    {"ga_blood", "HOTD3_GA_BLOOD", "Game", "Blood color",
+     "The colour of the blood (GAME ASSIGNMENTS > BLOOD COLOR). \"From the Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"0", "Red"}, {"1", "Green"}}, "auto"},
+    {"ga_violence", "HOTD3_GA_VIOLENCE", "Game", "Violence",
+     "How much gore is shown (GAME ASSIGNMENTS > VIOLENCE). \"From the Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"0", "Gratuitous"}, {"1", "Medium"}, {"2", "Mild"}}, "auto"},
+    {"ga_advertise", "HOTD3_GA_ADVERTISE", "Game", "Advertise sound",
+     "Sound during the attract mode, while nobody is playing (GAME ASSIGNMENTS > ADVERTISE SOUND). \"From the "
+     "Test Menu\" keeps what was last set there.",
+     {{"auto", "From the Test Menu"}, {"1", "On"}, {"0", "Off"}}, "auto"},
     {"japan_warning", "HOTD3_JAPAN_WARNING", "Game", "Japan warning screen",
      "The Japan region's copyright warning at start-up (\"THIS GAME IS TO BE USED ONLY IN JAPAN\", for 10 "
      "seconds). Skip goes straight on to the SEGA logo. Always skipped in netplay.",
@@ -269,14 +370,27 @@ const std::vector<Option> kOptions = {
      "Restores the cutscene lines the arcade version toned down, as in the home versions. For example, Lisa's "
      "line about her car. Made from your own game files.",
      {{"1", "On"}, {"0", "Off"}}, "1"},
+    // (Harry's: a set number of credits each time the game starts, 1 coin to 1 credit, the coin buttons off, and the
+    // credits the save had before put back when the game closes -- baseboard.cpp.)
+    {"set_credits", "HOTD3_SET_CREDITS", "Coin settings", "Set credits",
+     "Starts the game with this many credits, every time. You cannot add anymore credits with this setting. A player "
+     "with no lives or credits left gets GAME OVER at once, and the game ends when both players are out. The game "
+     "closes after its ranking screen. The credits your "
+     "save had before are kept: they are back when this is Off.",
+     {{"off", "Off"}, {"1", "1 credit"}, {"2", "2 credits"}, {"3", "3 credits"}, {"4", "4 credits"}, {"5", "5 credits"},
+      {"6", "6 credits"}, {"7", "7 credits"}, {"8", "8 credits"}, {"9", "9 credits"}}, "off"},
     {"free_play", "HOTD3_FREE_PLAY", "Coin settings", "Free play",
      "Start and continue without inserting coins (the Chihiro's coin/credit setting). \"From the board "
      "dump\" keeps what the base board EEPROM says.",
      {{"auto", "From the board dump"}, {"on", "On"}, {"off", "Off"}}, "on"},
     {"coin_chute", "HOTD3_COIN_CHUTE", "Coin settings", "Coin chute type",
-     "Common: shared credits, INSERT COIN / FREE PLAY text in the middle; Individual: credits per player, "
-     "the text on each player's side.",
+     "Common: both players share the same credits. Individual: each player has their own credits.",
      {{"auto", "From the board dump"}, {"common", "Common"}, {"individual", "Individual"}}, "common"},
+    // (Shown only with Set credits on and individual chutes.) io/baseboard.cpp write_credits.
+    {"credit_sharing", "HOTD3_CREDIT_SHARING", "Coin settings", "Credit sharing",
+     "With individual coin chutes, Set credits are shared out between the players (odd numbers round down, at "
+     "least 1 each). Off: each player gets the full amount.",
+     {{"on", "On"}, {"off", "Off"}}, "on"},
     // (Shown only with Free play off.) The game's own table of coin/credit settings 1-9.
     {"coin_rate", "HOTD3_COIN_RATE", "Coin settings", "Coin to credit rate",
      "How many coins buy how many credits (the Chihiro's COIN CHUTE COIN TO CREDIT RATE). With individual "
@@ -284,6 +398,15 @@ const std::vector<Option> kOptions = {
      {{"1", "1 coin, 1 credit"}, {"2", "2 coins, 1 credit"}, {"3", "3 coins, 1 credit"}, {"4", "4 coins, 1 credit"},
       {"5", "5 coins, 1 credit"}, {"6", "1 coin, 2 credits"}, {"7", "1 coin, 3 credits"}, {"8", "1 coin, 4 credits"},
       {"9", "1 coin, 5 credits"}}, "1"},
+    // (Both descriptions are shown whole under their rows, launcher.cpp -- Harry's wording.)
+    {"ai_partner", "HOTD3_AI_PARTNER", "Cheats", "AI Partner",
+     "Don't want to play solo, or don't have a friend to play with?\nYou can have an AI Partner that will help you "
+     "throughout the game!\n\nYour partner will improve its skill throughout your playthrough.",
+     {{"0", "Off"}, {"1", "On"}}, "0"},
+    {"ai_dialogue", "HOTD3_AI_DIALOGUE", "Cheats", "AI dialogue",
+     "Your partner can talk to you as you play through the game!\nEach character has their own entertaining and "
+     "helpful dialogue depending on which player you are.",
+     {{"1", "On"}, {"0", "Off"}}, "1"},
     {"cheat_fast_forward", "HOTD3_CHEAT_FAST_FORWARD", "Cheats", "Fast-forward",
      "While its key (Tab unless changed, next to this) is held, the game runs this many times as fast -- to "
      "get through a section quickly. Sound and music don't keep up while it's held.",
@@ -388,6 +511,8 @@ const std::vector<Option> kOptions = {
     {"pause", nullptr, "Controls", "", "", {}, "key:Escape,pad:guide"},
     {"fast_forward", nullptr, "Controls", "", "", {}, "key:Tab"},  // held: fast-forward (cheat_fast_forward)
     {"install_dir", nullptr, "Files", "", "", {}, ""},
+    // (Set once Picture shift has been put back to Off for an update to v1.3.0: see load().)
+    {"pixel_shift_v130", nullptr, "Files", "", "", {}, ""},
     {"calibration_prompted", nullptr, "Files", "", "", {}, "0"},
     {"gunmarks_tried", nullptr, "Files", "", "", {}, "0"},  // 1: the gun marks were taken (or tried) from the Test Menu  // 1: the first-run gun calibration question was asked  // game data folder (empty: per-user data folder)
     // Netplay page (kept from one time to the next; not written to the log).
@@ -396,6 +521,11 @@ const std::vector<Option> kOptions = {
     {"netplay_port", nullptr, "Netplay", "", "", {}, ""},
     {"netplay_game_assign", nullptr, "Netplay", "", "", {}, ""},  // the host's game assignments
     {"netplay_lobby", nullptr, "Netplay", "", "", {}, ""},        // the host's other lobby settings
+    {"launcher_language", "HOTD3_LAUNCHER_LANGUAGE", "Launcher", "Menu language",
+     "The language of this launcher and the pause menu. \"From your system\" uses your computer's language if it is "
+     "one of these, and English otherwise. The game's own language is set on the Game page.",
+     {{"system", "From your system"}, {"english", "English"}, {"german", "Deutsch"}, {"french", "Fran\u00e7ais"},
+      {"spanish", "Espa\u00f1ol"}, {"italian", "Italiano"}, {"japanese", "\u65e5\u672c\u8a9e"}}, "system"},
     {"skip_launcher", nullptr, "Launcher", "Show this launcher",
      "When skipped, start with --launcher to see it again.", {{"0", "At every start"}, {"1", "Skip it"}}, "0"},
     {"launcher_fullscreen", nullptr, "Launcher", "Launcher window",
@@ -422,13 +552,27 @@ const std::vector<Option>& options() { return kOptions; }
 bool hidden(const Option& o) { return !std::strcmp(o.key, "sfx_3d_level"); }
 bool shown(const Option& o) {
     if (hidden(o)) return false;
-    if (!std::strcmp(o.key, "coin_rate")) return get("free_play") == "off";
+    // (Set credits: free play off and 1 coin to 1 credit, so those two rows go while it's on.)
+    if (!std::strcmp(o.key, "free_play")) return get("set_credits") == "off";
+    if (!std::strcmp(o.key, "credit_sharing")) return get("set_credits") != "off" && get("coin_chute") == "individual";
+    if (!std::strcmp(o.key, "coin_rate")) return get("set_credits") == "off" && get("free_play") == "off";
+    if (!std::strcmp(o.key, "ai_dialogue")) return get("ai_partner") != "0";  // (hidden with the AI Partner off)
+    // (The controller speaker's volume: only with the DualSense speaker on -- Harry: "when enabled, show it".)
+    if (!std::strcmp(o.key, "ds_speaker_volume")) return get("ds_speaker") != "off";
     // Game language: the Export region's only (Japan plays in Japanese, the USA in English) -- Harry.
     if (!std::strcmp(o.key, "language")) {
         std::string r = get("region");
         static const std::string sys = io::baseboard::system_region();  // (once: the launcher asks every frame)
         if (r == "system") r = sys;
         return r != "japan" && r != "usa";
+    }
+    // Blood colour: not in the Japan region, which only has green (Harry: "it can only be set to green when set
+    // to Japan due to censorship").
+    if (!std::strcmp(o.key, "ga_blood")) {
+        std::string r = get("region");
+        static const std::string sys = io::baseboard::system_region();
+        if (r == "system") r = sys;
+        return r != "japan";
     }
     // The Japan warning: only shown in the Japan region (or a board dump's, which may be Japan's).
     if (!std::strcmp(o.key, "rating_screen")) {
@@ -508,6 +652,9 @@ void load() {
             if (v == c.value) g_values[k] = v;
     }
     f.close();
+    // Updating to v1.3.0: Picture shift starts Off for everyone, whatever a test build left it at (Harry: "make it
+    // so that anyone who updates to version v1.3.0 has theirs set to Off"). Once only: it can be turned on after.
+    if (g_values["pixel_shift_v130"] != "1") g_values["pixel_shift"] = "0", g_values["pixel_shift_v130"] = "1";
     if (!same_dir(fs::path(g_file).parent_path(), platform::user_data_dir())) {
         // A folder of the player's own: it is where settings.ini is (also after the folder was moved).
         g_values["install_dir"] = fs::path(g_file).parent_path().string();

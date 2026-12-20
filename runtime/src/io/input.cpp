@@ -37,9 +37,11 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #include "io/jvs.h"
 #include "settings.h"
 #include "netplay.h"
+#include "audio/pad_speaker.h"
 
-namespace hotd3 { bool player_in_game(int p); }  // hooks.cpp
+namespace hotd3 { bool player_in_game(int p); bool person_playing(int p); bool debug_ending_player(int p); }  // hooks.cpp
 
+namespace hotd3::ai { bool plays(int p); }
 namespace hotd3::io::input {
 
 const char* const kActions[6] = {"trigger", "reload", "pedal", "change", "start", "coin"};
@@ -820,6 +822,152 @@ std::string trigger_kind(int owner, int code) {
             if (in.kind == Input::kPad && in.code == code) return a == 0 ? "fire" : "pump";
     return "off";
 }
+// The DualSense speaker (setting ds_speaker, audio/pad_speaker.cpp), wired controllers only (over Bluetooth the
+// sound doesn't reach it -- Harry): each player's pad's place among the wired DualSenses, matched to the DualSense
+// sound devices in the same order; and each controller told once to play its sound on the speaker -- the right
+// channel there, the headphones muted, full volume, the preamp at ~30% (as Linux's hid-playstation does it).
+void update_speakers() {
+    if (!audio::pad_speaker::enabled()) return;
+    static std::vector<SDL_JoystickID> routed;
+    std::vector<SDL_Gamepad*> wired;
+    // (The DualShock 4 too -- Harry: "I found my DualShock 4 controller, i will test out the motion controls and
+    // speaker". Wired, its second model is a sound device named "Wireless Controller" as well; it takes none of the
+    // DualSense's routing below, but its own -- further down.)
+    for (SDL_Gamepad* g : g_pads)
+        if (const SDL_GamepadType ty = SDL_GetGamepadType(g); (ty == SDL_GAMEPAD_TYPE_PS5 || ty == SDL_GAMEPAD_TYPE_PS4) && SDL_GetGamepadConnectionState(g) == SDL_JOYSTICK_CONNECTION_WIRED)
+            wired.push_back(g);
+    // (The DualSenses first, so their places are as they were: a DualShock 4 Windows shows no speaker for -- Harry's,
+    // beside his DualSense: "it only shows my dualsense" -- then comes after the last sound device and gets none,
+    // not the DualSense's.)
+    std::stable_partition(wired.begin(), wired.end(), [](SDL_Gamepad* g) { return SDL_GetGamepadType(g) == SDL_GAMEPAD_TYPE_PS5; });
+    int idx[2] = {-1, -1};
+    const char* path[2] = {nullptr, nullptr};
+    for (int i = 0; i < 2; ++i)
+        for (size_t k = 0; k < wired.size(); ++k)
+            if (player_pad(g_p[i]) == wired[k]) idx[i] = int(k), path[i] = SDL_GetGamepadPath(wired[k]);
+    // (Lockstep netplay: this PC's Player 1 controller plays its side -- Player 2 on the guest -- so that side's sounds
+    // go to it, and the other side's, the other PC's, to none.)
+    if (netplay::sync_active()) {
+        const int me = netplay::my_player();
+        const int i0 = idx[0];
+        const char* p0 = path[0];
+        idx[0] = idx[1] = -1, path[0] = path[1] = nullptr;
+        idx[me] = i0, path[me] = p0;
+    }
+    audio::pad_speaker::set_players(idx[0], idx[1], path[0], path[1]);
+    // (The DualShock 4, second model, wired: its sound device plays on the headphone socket until feature report
+    // E0 00 03 sends the right channel to the speaker, and the speaker's volume is set by output report 5 -- flag
+    // 0x80, the volume (up to 0x4F) at byte 22, 0x85 at byte 23 as in the one report of it working. Left as it was,
+    // the game's sounds went to "Headset Earphone (2- Wireless Controller)" and nothing was heard -- Harry: "still
+    // no audio from the controller speaker". Written to the pad itself: SDL's own effect packet can't set that flag.)
+    // (Sent again as the game goes on -- every 2 s for the first 20, then every 10: sent once, before the sound
+    // device was opened, the pad took both and stayed silent; Harry: "no sound through the controllers speaker".
+    // Sent again and again, on his second-model DualShock 4: "it works now".)
+    struct Ds4Route { SDL_JoystickID id; SDL_hid_device* dev; Uint64 since, next; int sent; };
+    static std::vector<Ds4Route> ds4;
+    const Uint64 now_ms = SDL_GetTicks();
+    for (auto it = ds4.begin(); it != ds4.end();) {
+        if (std::any_of(wired.begin(), wired.end(), [&](SDL_Gamepad* g) { return SDL_GetGamepadID(g) == it->id; })) { ++it; continue; }
+        if (it->dev) SDL_hid_close(it->dev);
+        it = ds4.erase(it);
+    }
+    for (SDL_Gamepad* g : wired) {
+        if (SDL_GetGamepadType(g) != SDL_GAMEPAD_TYPE_PS4) continue;
+        const SDL_JoystickID id = SDL_GetGamepadID(g);
+        auto it = std::find_if(ds4.begin(), ds4.end(), [&](const Ds4Route& r) { return r.id == id; });
+        if (it == ds4.end()) {
+            const char* path = SDL_GetGamepadPath(g);
+            ds4.push_back({id, path && SDL_hid_init() == 0 ? SDL_hid_open_path(path) : nullptr, now_ms, now_ms, 0});
+            it = ds4.end() - 1;
+            if (!it->dev) std::fprintf(stderr, "[ds-speaker] %s: a DualShock 4, can't be opened to send its sound to its speaker: %s\n", SDL_GetGamepadName(g), SDL_GetError());
+        }
+        if (!it->dev || now_ms < it->next) continue;
+        const unsigned char route[3] = {0xE0, 0x00, 0x03};
+        const int fr = SDL_hid_send_feature_report(it->dev, route, sizeof route);
+        unsigned char out[32] = {};
+        out[0] = 0x05, out[1] = 0x80, out[22] = 0x4F, out[23] = 0x85;
+        const int wr = SDL_hid_write(it->dev, out, sizeof out);
+        unsigned char back[64] = {0xE0};
+        const int gr = SDL_hid_get_feature_report(it->dev, back, sizeof back);
+        if (it->sent < 3 || fr < 0 || wr < 0)
+            std::fprintf(stderr, "[ds-speaker] %s: a DualShock 4, its sound sent to its speaker (route %d, volume %d, read back %d: %02x %02x %02x%s%s)\n", SDL_GetGamepadName(g), fr,
+                         wr, gr, back[0], back[1], back[2], fr < 0 || wr < 0 ? ": " : "", fr < 0 || wr < 0 ? SDL_GetError() : "");
+        ++it->sent;
+        it->next = now_ms + (now_ms < it->since + 20000 ? 2000 : 10000);
+    }
+    for (SDL_Gamepad* g : wired) {
+        const SDL_JoystickID id = SDL_GetGamepadID(g);
+        if (std::find(routed.begin(), routed.end(), id) != routed.end()) continue;
+        routed.push_back(id);
+        if (SDL_GetGamepadType(g) != SDL_GAMEPAD_TYPE_PS5) continue;
+        Ds5Effects e{};
+        e.enable1 = 0x20 | 0x80;  // speaker volume, audio control
+        e.enable2 = 0x80;         // audio control 2 (the speaker's preamp)
+        e.speaker_vol = 0x64;
+        e.audio_enable = 0x30;    // output path 3: the right channel to the speaker, the headphones muted
+        e.unknown1[5] = 0x02;     // preamp gain
+        SDL_SendGamepadEffect(g, &e, sizeof e);
+        std::fprintf(stderr, "[ds-speaker] %s: its speaker on\n", SDL_GetGamepadName(g));
+    }
+}
+// Each update: a PlayStation pad's light bar in its player's crosshair colour while they play -- not before they start,
+// nor once their last credit's gone (Harry: "have the lights on the DualSense to light up to be the same as the
+// crosshair? Only light up when the player is in the game") -- and a red pulse when they're hit, fading back ("when
+// hit make the light on the controller pulse red once, and return back to the players colour").
+void update_lights(const bool (&hit)[2]) {
+    static Uint64 hit_at[2] = {}, item_at[2] = {};
+    static std::map<SDL_JoystickID, uint32_t> sent;
+    const Uint64 now = SDL_GetTicksNS();
+    for (int i = 0; i < 2; ++i) {
+        if (hit[i]) hit_at[i] = now;
+        if (audio::pad_speaker::take_pickup(i)) item_at[i] = now;
+    }
+    for (SDL_Gamepad* g : g_pads) {
+        const SDL_GamepadType type = SDL_GetGamepadType(g);
+        if (type != SDL_GAMEPAD_TYPE_PS5 && type != SDL_GAMEPAD_TYPE_PS4) continue;
+        int owner = -1;
+        for (int i = 0; i < 2; ++i)
+            if (player_pad(g_p[i]) == g) owner = i;
+        // (Lockstep netplay: this PC's Player 1 controller plays its side -- Player 2 on the guest -- so it shows that
+        // player's colour, and a Player 2 controller none -- Harry: "the light colours on the controller dont work properly".)
+        if (netplay::sync_active()) owner = owner == 0 ? netplay::my_player() : -1;
+        // (Its player lights too, the number SDL shows on it: the player it plays -- in netplay the guest's showed
+        // Player 1, Harry: "it says im player 1 but im actually player 2". -1: none, lights off.)
+        if (SDL_GetGamepadPlayerIndex(g) != owner) SDL_SetGamepadPlayerIndex(g, owner);
+        uint8_t c[3] = {0, 0, 0};
+        if (owner >= 0 && (hotd3::person_playing(owner) || hotd3::debug_ending_player(owner)) && !hotd3::ai::plays(owner)) {
+            gpu::crosshair::colour(owner, c);
+            // (A screen's colour is gamma-encoded, the light's LEDs aren't: decoded, or the in-between values come out
+            // too bright and the colour washes out -- Harry: "player one that looks peach than orange" at 246 101 32.)
+            // (P1's orange lighter -- Harry: "can you make the orange a bit lighter?", "it almost looks red" at 236 33 3.)
+            const double gamma = owner == 0 ? 1.35 : 2.2;
+            for (int j = 0; j < 3; ++j) c[j] = uint8_t(std::lround(255.0 * std::pow(c[j] / 255.0, gamma)));
+            // (Red at once, held a tenth of a second, then back to the colour over half a second -- not an even mix: red
+            // into blue went through pink, Harry: "its like you see pink as its fading to blue".)
+            const double t = hit_at[owner] ? double(now - hit_at[owner]) * 1e-9 : 1e9;
+            // (Then together, the red fading out as the colour fades in -- Harry: "fades red out and fade blue in at the same
+            // time" -- each on a curve, so the middle is dim rather than an even mix.)
+            if (t < 0.6) {
+                const double k = t < 0.1 ? 0.0 : (t - 0.1) / 0.5;
+                const double out = (1.0 - k) * (1.0 - k), in = k * k;
+                c[0] = uint8_t(std::min(255.0, std::round(255.0 * out + c[0] * in)));
+                c[1] = uint8_t(std::lround(c[1] * in)), c[2] = uint8_t(std::lround(c[2] * in));
+            }
+            // (A bonus item: dark green and green in turn, for 0.8 s; a hit's red over it. Pure greens: with
+            // red and blue in, the bright one looked white -- Harry: "maybe do dark green and green?")
+            const double ti = item_at[owner] ? double(now - item_at[owner]) * 1e-9 : 1e9;
+            if (ti < 0.8 && t >= 0.6) {
+                const bool bright = int(ti / 0.05) % 2 == 1;  // (0.05 s each -- Harry: "make it flash faster")
+                c[0] = 0, c[1] = bright ? 255 : 120, c[2] = 0;  // (the dark one brighter -- Harry: "make the lights brighter for the green bonus effect")
+            }
+        }
+        const uint32_t packed = uint32_t(c[0]) << 16 | uint32_t(c[1]) << 8 | c[2];
+        const SDL_JoystickID id = SDL_GetGamepadID(g);
+        auto it = sent.find(id);
+        if (it != sent.end() && it->second == packed) continue;
+        if (SDL_SetGamepadLED(g, c[0], c[1], c[2])) sent[id] = packed;
+    }
+}
 // Each update: a DualSense's gun triggers follow their pull (break away at the press, re-arm when let back up).
 void update_triggers(const bool (&shot)[2]) {
     static const bool on = settings::get("ds_triggers") != "off";
@@ -837,10 +985,15 @@ void update_triggers(const bool (&shot)[2]) {
         int owner = -1;
         for (int i = 0; i < 2; ++i)
             if (player_pad(g_p[i]) == g) owner = i;
+        // (The game player whose state the triggers follow: in lockstep netplay this PC's Player 1 controls play its
+        // side -- Player 2 for whoever plays it -- so its shells and crosshair, not Player 1's. With Player 1's, the
+        // triggers went normal when the other PC's player was grabbed -- Harry: "the adaptive triggers stop working in
+        // netplay when the netplay player needs rescuing".)
+        const int gp = netplay::sync_active() ? (owner == 0 ? netplay::my_player() : -1) : owner;
         // (In play only -- the player's shells or RELOAD prompt on screen: normal triggers on the menu screens that are
         // shot at, the entrance choice, the floor selection and the name entry. Harry.)
-        const bool in_play = owner >= 0 && !pause::active() && gpu::crosshair_wanted(owner) && gpu::pgraph::glb::shells_shown(owner);
-        const bool live = in_play && !gpu::crosshair::reload_shown(owner);
+        const bool in_play = gp >= 0 && !pause::active() && gpu::crosshair_wanted(gp) && gpu::pgraph::glb::shells_shown(gp);
+        const bool live = in_play && !gpu::crosshair::reload_shown(gp);
         const std::string kind[2] = {trigger_kind(owner, 101), trigger_kind(owner, 100)};
         const bool fire[2] = {kind[0] == "fire", kind[1] == "fire"};
         const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_AXIS_LEFT_TRIGGER};
@@ -850,7 +1003,7 @@ void update_triggers(const bool (&shot)[2]) {
                 it->fired[t] = false;
             } else if (!it->fired[t]) {
                 // (Fired: pulled through the stiff part, or the game took a shot from this player -- whichever is first.)
-                if (pos > kBiteEnd || (owner >= 0 && shot[owner] && pos > kBiteFrom)) it->fired[t] = true, it->deep[t] = false;
+                if (pos > kBiteEnd || (gp >= 0 && shot[gp] && pos > kBiteFrom)) it->fired[t] = true, it->deep[t] = false;
             } else {
                 if (pos > kRearmDeep) it->deep[t] = true;
                 if ((it->deep[t] && pos < kRearmDeep) || pos < kBiteFrom) it->fired[t] = false;
@@ -860,8 +1013,16 @@ void update_triggers(const bool (&shot)[2]) {
         // it stays on while reloading -- Harry: "always on when you are able to shoot in game".)
         // (Not during RESCUE! either: no shooting or pumping until it goes, so both triggers are normal. Harry.)
         const bool playing = in_play && !gpu::pgraph::glb::rescue_shown();
-        const bool off[2] = {fire[0] ? !live : !playing, fire[1] ? !live : !playing};
-        const bool empty = owner >= 0 && g_shells[owner].load(std::memory_order_relaxed) == 0;
+        // (Normal triggers on a pad whose player something else plays: the AI Partner, or the other PC in netplay --
+        // Harry: "a Dualsense controller bound to a player that is being controlled by something else ... disable the
+        // Adaptive Triggers". In lockstep netplay this PC's Player 1 controls play its side: Player 2's pad plays none.)
+        bool other = false;
+        if (owner >= 0) {
+            if (netplay::sync_active()) other = owner != 0 || ai::plays(netplay::my_player());
+            else other = (netplay::game_role() == netplay::Role::Host && owner == netplay::remote_player()) || ai::plays(owner);
+        }
+        const bool off[2] = {fire[0] ? !live || other : !playing || other, fire[1] ? !live || other : !playing || other};
+        const bool empty = gp >= 0 && g_shells[gp].load(std::memory_order_relaxed) == 0;
         std::string eff[2] = {off[0] ? "off" : kind[0], off[1] ? "off" : kind[1]};
         for (auto& e : eff)
             if (e == "fire" && empty) e = "empty";
@@ -1155,11 +1316,14 @@ void update() {
         static const bool rumble = settings::get("pad_rumble") != "off";
         static Uint64 hit_until[2] = {};
         const Uint64 ms = SDL_GetTicks();
-        bool shot_now[2] = {};
+        bool shot_now[2] = {}, hit_now[2] = {};
         for (int i = 0; i < 2; ++i) {
             const int shots = g_fb_shot[i].exchange(0), hits = g_fb_hit[i].exchange(0);
             shot_now[i] = shots > 0;
-            SDL_Gamepad* g = player_pad(g_p[i]);
+            hit_now[i] = hits > 0;
+            // (Lockstep netplay: game player i's pad is this PC's Player 1 controller if i is this PC's side, else none --
+            // the other PC's player's shots and hits shook this PC's controller.)
+            SDL_Gamepad* g = netplay::sync_active() ? (i == netplay::my_player() ? player_pad(g_p[0]) : nullptr) : player_pad(g_p[i]);
             if (!g || !rumble) continue;
             if (hits) {
                 SDL_RumbleGamepad(g, 0xFFFF, 0xFFFF, 400);  // heavy
@@ -1171,6 +1335,8 @@ void update() {
             }
         }
         update_triggers(shot_now);
+        update_speakers();
+        update_lights(hit_now);
     }
     // Presses on raw devices (counted by their reader threads), taken once per device.
     int raw_presses[2][16] = {};
@@ -1332,6 +1498,17 @@ void update() {
                        (long long)(pump ? now : pr[1] ? p.press_ns[1] : p.press_ns[3]), t);
         io::set_button(i, io::kStart, pr[4], st[4], (long long)p.press_ns[4], t);
         if (pr[4] > 0 || st[4]) g_start_seen_ns[i & 1] = now;
+        // (The DualSense speaker: the presses as they happen, before the game's sound for them starts.)
+        // (Lockstep netplay: this PC's Player 1 controls play its side -- Player 2 on the guest -- so the presses are that
+        // player's; the guest's reload with a full gun, known only by its press, missed its pump -- Harry: "the controller
+        // speaker wont play the reload sound when reloading with all 6 bullets".)
+        const int sp = netplay::sync_active() ? (i == 0 ? netplay::my_player() : -1) : i;
+        if (sp >= 0) {
+            if (pr[0] > 0) audio::pad_speaker::note(sp, audio::pad_speaker::kShot);
+            if (pr[1] > 0 || pump) audio::pad_speaker::note(sp, audio::pad_speaker::kReload);
+            if (pr[4] > 0) audio::pad_speaker::note(sp, audio::pad_speaker::kStart);
+            if (pr[5] > 0) audio::pad_speaker::note(sp, audio::pad_speaker::kCoin);
+        }
         if (pr[1] > 0) g_reload_seen_ns[i & 1] = now;
         io::set_button(i, io::kCoin, pr[5], st[5], (long long)p.press_ns[5], t);
     }
@@ -1415,6 +1592,14 @@ bool crosshair(int p, float& x, float& y) {
         if (me.aim == "none" || offscreen_reload_area(0)) return false;
         if (pad_aim(me)) return player_pad(me) != nullptr || takes_system_mouse(0);
         return true;
+    }
+    // The AI Partner's gun: its crosshair where it aims (ai_player.cpp), whatever this side's controls are.
+    if (hotd3::ai::plays(p)) {
+        aim_point(p & 1, x, y);
+        // (Shown only by debug mode's "AI crosshair" -- Harry: "please leave it off by default, but add an option
+        // in the debug mode to enable it".)
+        static const bool show = [] { const char* e = std::getenv("HOTD3_DEBUG_AI_CROSSHAIR"); return e && *e == '1'; }();
+        return show;
     }
     const Player& pl = g_p[p & 1];
     x = pl.x;

@@ -108,6 +108,23 @@ std::map<std::string, Rgba> zip_pictures(const std::vector<uint8_t>& zip) {
     return out;
 }
 
+std::map<std::string, std::vector<uint8_t>> zip_files(const std::vector<uint8_t>& zip) {
+    std::map<std::string, std::vector<uint8_t>> out;
+    mz_zip_archive z{};
+    if (!mz_zip_reader_init_mem(&z, zip.data(), zip.size(), 0)) return out;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&z); ++i) {
+        char name[256];
+        mz_zip_reader_get_filename(&z, i, name, sizeof name);
+        size_t n = 0;
+        void* p = mz_zip_reader_extract_to_heap(&z, i, &n, 0);
+        if (!p) continue;
+        out[name].assign(static_cast<uint8_t*>(p), static_cast<uint8_t*>(p) + n);
+        mz_free(p);
+    }
+    mz_zip_reader_end(&z);
+    return out;
+}
+
 Rgba sight(const std::map<std::string, Rgba>& pics, const std::string& name) {
     Rgba out;
     const int pos[4][2] = {{0, 0}, {32, 0}, {0, 32}, {32, 32}};

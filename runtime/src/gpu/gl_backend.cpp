@@ -1,8 +1,13 @@
 #include "stb_image_write.h"
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <thread>
 #include "../scheduler.h"
 #include "../log.h"
 #include "gl_backend.h"
+#include "gpu/ai_subtitles.h"
+#include "ui/game_art.h"
 #include "gpu/device.h"
 #include "gpu/gl_device.h"
 #include "gpu/smaa.h"
@@ -191,6 +196,15 @@ std::atomic<u64> g_shells_epoch[2] = {~0ull, ~0ull};  // when each player's shel
 std::atomic<u64> g_reload_epoch[2] = {~0ull, ~0ull};  // when each player's RELOAD prompt was last drawn
 std::atomic<u64> g_danger_epoch{~0ull};  // when the DANGER box (after RESCUE!, over the attackers) was last drawn
 std::atomic<u64> g_rescue_epoch{~0ull};  // when the RESCUE! popup was last drawn
+std::atomic<u64> g_twin_epoch[2] = {~0ull, ~0ull};  // when each player's TWIN SHOT rating was last drawn
+// The player about to be rescued, by their own figure being drawn (Lisa the first player, the man the second): when
+// last, and when this showing began.
+std::atomic<u64> g_surv_epoch[2] = {~0ull, ~0ull}, g_surv_start[2] = {~0ull, ~0ull};
+std::atomic<u64> g_boss_red_epoch{~0ull};  // (and its red meter: when, and how full, 0..1)
+std::atomic<float> g_boss_red{0.0f};
+std::atomic<u64> g_boss_green_epoch{~0ull};  // (and its green health bar: when, and how full, 0..1)
+std::atomic<float> g_boss_green{0.0f};
+std::atomic<u64> g_boss_bar_epoch{~0ull};  // when the BOSS health bar was last drawn
 std::atomic<u64> g_instructions_epoch{~0ull};  // when the "Game Instructions" banner was last drawn
 std::atomic<u64> g_instructions_ns{0};          // when it came up (SDL ticks)
 // Screens shown whole at 4:3 in widescreen (the name entry and rankings: their picture is drawn on 3D layers
@@ -204,6 +218,150 @@ std::atomic<u64> g_four3_epoch{~0ull};
 // and off to its right (Harry: "the ui for the time is stretched"; an F9 capture). Flat 2D while Time Attack is
 // played -- only then: a 3D sprite that faces the camera has one w too, and could land on one of these by chance.
 std::atomic<bool> g_time_attack{false};
+// Time Attack's rankings title (Harry: "when in TIME ATTACK mode, please use the time attack title"): the rankings
+// screen's picture set has a TIME ATTACK RANKING title the game never shows, its tiles (au_scr_ra_mozitime_000N) the
+// same sizes as the RANKINGS ones (mozira). In Time Attack each RANKINGS tile, known by its bytes, is shown with the
+// TIME ATTACK RANKING one instead. Read from the player's SPR.AFS on a thread of its own when Time Attack first
+// comes on (the archive is 24 MB). Every language's set: each has its own words.
+struct TitleSwap { std::vector<uint8_t> from, to_dds; u32 w = 0, h = 0, fmt = 0; };  // (fmt: the game's tile, 0x0C DXT1 or 0x0E DXT3)
+std::vector<TitleSwap> g_title_swaps;
+std::atomic<int> g_title_swaps_state{0};  // 0 not read, 1 reading, 2 ready
+// (The title goes by the Game mode setting, not the game's mode flag: in Time Attack every rankings table shown is
+// Time Attack's, but the flag is off on some of those screens -- the attract loop clears it, and two players'
+// PLAYER RANKING turns it off for a moment -- so the title showed RANKINGS, and flickered between the two as the flag
+// went on and off. Harry, in netplay: "it didnt say TIME ATTACK RANKINGS", "the text also glitches out and in".)
+bool time_attack_mode() {
+    const char* e = std::getenv("HOTD3_GAME_MODE");  // (read each time: a netplay game sets its own, then clears it)
+    return e && !std::strcmp(e, "time_attack");
+}
+void load_title_swaps() {
+    std::ifstream in("work/fs/FS/SPR.AFS", std::ios::binary);
+    const std::vector<uint8_t> afs((std::istreambuf_iterator<char>(in)), {});
+    std::vector<TitleSwap> out;
+    for (const char* lang : {"au", "aj", "af", "ag", "ai", "as"}) {
+        std::vector<uint8_t> zip;
+        if (!game_art::afs_entry(afs, (std::string("spr_") + lang + "_ranking.zip").c_str(), zip)) continue;
+        const auto files = game_art::zip_files(zip);
+        for (int t = 0; t < 8; ++t) {
+            char a[64], b[64];
+            std::snprintf(a, sizeof a, "%s_scr_ra_mozira_%04d.dds", lang, t);
+            std::snprintf(b, sizeof b, "%s_scr_ra_mozitime_%04d.dds", lang, t);
+            const std::vector<uint8_t>* fa = nullptr;
+            const std::vector<uint8_t>* fb = nullptr;
+            for (const auto& [n, f] : files) {
+                const size_t la = std::strlen(a), lb = std::strlen(b);
+                if (n.size() >= la && !n.compare(n.size() - la, la, a)) fa = &f;
+                if (n.size() >= lb && !n.compare(n.size() - lb, lb, b)) fb = &f;
+            }
+            // (Either DXT1 or DXT3, each its own: some RANKINGS tiles are DXT1 where the TIME ATTACK RANKING ones are
+            // DXT3 -- only DXT3 pairs were taken, and the title's last letter stayed the RANKINGS tile's.)
+            const auto kind = [](const std::vector<uint8_t>* f) { return !std::memcmp(f->data() + 84, "DXT1", 4) ? 8 : !std::memcmp(f->data() + 84, "DXT3", 4) ? 16 : 0; };
+            if (!fa || !fb || fa->size() <= 128 || fb->size() <= 128 || *fa == *fb || !kind(fa) || !kind(fb)) continue;
+            u32 wa, ha, wb, hb;
+            std::memcpy(&ha, fa->data() + 12, 4); std::memcpy(&wa, fa->data() + 16, 4);
+            std::memcpy(&hb, fb->data() + 12, 4); std::memcpy(&wb, fb->data() + 16, 4);
+            if (wa != wb || ha != hb || fb->size() - 128 < size_t((wb + 3) / 4) * ((hb + 3) / 4) * size_t(kind(fb))) continue;
+            TitleSwap s;
+            s.from.assign(fa->begin() + 128, fa->end());
+            s.to_dds = *fb;
+            s.w = wa, s.h = ha, s.fmt = kind(fa) == 8 ? 0x0Cu : 0x0Eu;
+            out.push_back(std::move(s));
+        }
+    }
+    std::fprintf(stderr, "[ranking] Time Attack's rankings title: %zu pictures ready\n", out.size());
+    g_title_swaps = std::move(out);
+    g_title_swaps_state.store(2, std::memory_order_release);
+}
+// The chapter RESULT screen's grade letters, S to E (spr_au_result.zip's au_scr_r_rank{s,a,b,c,d,e}_0000, the
+// letter's top tile; the same in every language): all six stay loaded while the screen is up, and the one drawn for
+// each player is known by its bytes (Harry's F9 captures of the screen, both players at S). For the AI Partner's
+// lines on it.
+std::vector<uint8_t> g_grade_pics[6];
+std::atomic<int> g_grade_pics_state{0};  // 0 not read, 1 reading, 2 ready
+std::atomic<int> g_grade_seen[2] = {-1, -1};
+std::atomic<u64> g_grade_epoch[2] = {~0ull, ~0ull};
+// And the LIFE BONUS (arcade) and TIME BONUS (Time Attack) popups over it, by their frames (au_scr_r_liwaku_0000,
+// 128x128, and au_scr_r_timebwaku_0000, 256x128: the first 2048 bytes of each; the same in every language). Harry: "the
+// dialogue should also start playing when it shows the LIFE BONUS or TIME BONUS popup".
+std::vector<uint8_t> g_bonus_pics[2];
+std::atomic<u64> g_bonus_epoch{~0ull};
+// And two choice screens, for the AI Partner's lines on them: the floor choice (spr_a?_stageselect.zip's frame and
+// "Shoot to select a floor." line; the archive keeps its name cut short, "spr_a?_stageselect.") and Chapter 1's approach
+// (ENTRANCE or PARKING: a piece of its map, spr_a?_stage1.zip's a?_scr_p_bmap_0001, 64x128), each language's (the
+// first 2048 bytes).
+struct ScreenPic { int kind; u32 w, h; std::vector<uint8_t> bytes; };
+std::vector<ScreenPic> g_screen_pics;
+std::atomic<u64> g_screen_epoch[2] = {~0ull, ~0ull};  // 0 floor choice, 1 approach
+// HOLD YOUR FIRE! in every language (spr_a?_game.zip's a?_scr_p_hold_0000-0002: 128x32, 32x32 and 16x32 tiles), for
+// its place in widescreen: it was known by the English tiles alone, and in German its pieces went their own ways --
+// Harry's F9 capture ("the HOLD YOUR FIRE text is not aligned").
+// And the end ranking's SS (the agent level after the ending: spr_au_pranking.zip's au_scr_pr_rankds_0000, 64x32, the
+// same in every language), by side, for the AI Partner's line on it.
+std::vector<uint8_t> g_ss_pic;
+std::atomic<u64> g_ss_epoch[2] = {~0ull, ~0ull};
+struct HoldPic { int tile; u32 w; std::vector<uint8_t> bytes; };
+std::vector<HoldPic> g_hold_pics;
+void load_grade_pics() {
+    std::ifstream in("work/fs/FS/SPR.AFS", std::ios::binary);
+    const std::vector<uint8_t> afs((std::istreambuf_iterator<char>(in)), {});
+    std::vector<uint8_t> zip;
+    int n = 0;
+    if (game_art::afs_entry(afs, "spr_au_result.zip", zip)) {
+        const auto files = game_art::zip_files(zip);
+        for (int g = 0; g < 6; ++g) {
+            const std::string name = std::string("au_scr_r_rank") + "sabcde"[g] + "_0000.dds";
+            const auto it = files.find(name);
+            if (it == files.end() || it->second.size() < 128 + 2048) continue;
+            g_grade_pics[g].assign(it->second.begin() + 128, it->second.begin() + 128 + 2048);
+            ++n;
+        }
+        const char* const kBonus[2] = {"au_scr_r_liwaku_0000.dds", "au_scr_r_timebwaku_0000.dds"};
+        for (int b = 0; b < 2; ++b)
+            if (const auto it = files.find(kBonus[b]); it != files.end() && it->second.size() >= 128 + 2048)
+                g_bonus_pics[b].assign(it->second.begin() + 128, it->second.begin() + 128 + 2048), ++n;
+    }
+    std::vector<ScreenPic> screens;
+    for (const char lang : {'u', 'j', 'f', 'g', 'i', 's'})
+        for (int kind = 0; kind < 2; ++kind) {
+            const std::string pre = std::string("a") + lang;
+            if (!game_art::afs_entry(afs, ("spr_" + pre + (kind ? "_stage1.zip" : "_stageselect.")).c_str(), zip)) continue;
+            const auto files = game_art::zip_files(zip);
+            // (Floor: its frame, or its "Shoot to select a floor." line, gun or pad -- Harry's screenshot of it. Approach:
+            // a piece of its map with no writing on it, the same in every language -- Harry: "wouldnt it be better if you
+            // used the picture of the approach map?"; his German F9 capture.)
+            struct Name { const char* name; u32 w, h; };
+            static const Name kNames[2][3] = {{{"_scr_ss_waku_0000.dds", 256, 64}, {"_scr_ss_egun_0000.dds", 256, 32}, {"_scr_ss_epad_0000.dds", 256, 32}},
+                                              {{"_scr_p_bmap_0001.dds", 64, 128}, {nullptr, 0, 0}, {nullptr, 0, 0}}};
+            for (const Name& nm : kNames[kind]) {
+                if (!nm.name) continue;
+                const auto it = files.find(pre + nm.name);
+                if (it == files.end() || it->second.size() < 128 + 2048) continue;
+                screens.push_back({kind, nm.w, nm.h, std::vector<uint8_t>(it->second.begin() + 128, it->second.begin() + 128 + 2048)});
+            }
+        }
+    std::vector<HoldPic> holds;
+    for (const char lang : {'u', 'j', 'f', 'g', 'i', 's'}) {
+        const std::string pre = std::string("a") + lang;
+        if (!game_art::afs_entry(afs, ("spr_" + pre + "_game.zip").c_str(), zip)) continue;
+        const auto files = game_art::zip_files(zip);
+        static const u32 kW[3] = {128, 32, 16};
+        for (int t = 0; t < 3; ++t) {
+            const auto it = files.find(pre + "_scr_p_hold_000" + char('0' + t) + ".dds");
+            const size_t n = size_t(kW[t]) * 32;  // (DXT3: a byte a pixel)
+            if (it != files.end() && it->second.size() >= 128 + n) holds.push_back({t, kW[t], std::vector<uint8_t>(it->second.begin() + 128, it->second.begin() + 128 + n)});
+        }
+    }
+    g_hold_pics = std::move(holds);
+    if (game_art::afs_entry(afs, "spr_au_pranking.zip", zip)) {
+        const auto files = game_art::zip_files(zip);
+        if (const auto it = files.find("au_scr_pr_rankds_0000.dds"); it != files.end() && it->second.size() >= 128 + 2048)
+            g_ss_pic.assign(it->second.begin() + 128, it->second.begin() + 128 + 2048);
+    }
+    g_screen_pics = std::move(screens);
+    std::fprintf(stderr, "[grade] the result screen's grade letters and bonus popups: %d of 8 ready; choice screens: %zu of 24; HOLD YOUR FIRE tiles: %zu of 18; end ranking SS: %d\n", n,
+                 g_screen_pics.size(), g_hold_pics.size(), int(!g_ss_pic.empty()));
+    g_grade_pics_state.store(2, std::memory_order_release);
+}
 bool sprite_depth_layer_w(float w, float first) {
     if (std::fabs(w - first) > 1e-4f * std::max(1.0f, first)) return false;
     w = w / g_layer_scale - 560.541f;
@@ -562,9 +720,12 @@ struct CachedTexture {
     u64 changed_epoch = 0;    // last frame its content changed
     int streak = 0;           // content changes in a row, a few frames apart at most (a movie playing)
     bool movie = false;       // has played as a movie: its full-screen draws are movie frames from then on
+    u64 shape = 0;            // hash of the top level alone, without the palette (the AI's targets: see ai_target_texture)
+    bool title_swapped = false;  // holds a Time Attack title tile (one level), not the game's own picture
 };
 std::map<std::array<u32, 7>, CachedTexture> g_textures;
 bool g_draw_tex0_moving = false;  // stage 0's texture changes every frame or two (movie frames)
+u64 g_draw_tex0_shape = 0;        // stage 0's texture's top-level hash (CachedTexture::shape)
 
 u32 level_bytes(const Texture& t, u32 w, u32 h) {
     switch (t.fmt) {
@@ -759,7 +920,7 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     CachedTexture& c = *recent[slot].c;
     struct Out {
         CachedTexture& c; u64* content;
-        ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.movie; } }
+        ~Out() { if (content) { *content = c.hash; g_draw_tex0_moving = c.movie; g_draw_tex0_shape = c.shape; } }
     } out{c, content};
     // Checked for changes once a guest frame -- while fast forward is held every third one: frames then
     // last 4 ms, and hashing every texture in use for each was a tenth of the GPU thread's time in the
@@ -780,6 +941,17 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     // (Its own hash, so the texture is decoded again when the aspect setting changes.)
     const bool sunset_fade = h == 0x65ee154827241727ull && t.w == 256 && t.h == 256 && game_widens();
     if (sunset_fade) h ^= 1;
+    // Time Attack: the rankings' TIME ATTACK RANKING title for its RANKINGS one (g_title_swaps). (Its own hash, so
+    // it's uploaded again when the mode changes.)
+    const TitleSwap* title_swap = nullptr;
+    if ((t.fmt == 0x0C || t.fmt == 0x0E) && t.w <= 256 && t.h <= 16 && !t.cube && !t.volume && time_attack_mode() &&
+        g_title_swaps_state.load(std::memory_order_acquire) == 2)
+        for (const TitleSwap& s : g_title_swaps)
+            if (s.fmt == t.fmt && s.w == t.w && s.h == t.h && s.from.size() <= bytes && !std::memcmp(ram(t.base), s.from.data(), s.from.size())) {
+                title_swap = &s;
+                h ^= 0x7173ull;
+                break;
+            }
     const auto fade_sunset = [&](const Texture& m, u32* p) {
         if (!sunset_fade) return;
         for (u32 y = 0; y < m.h; ++y) {
@@ -805,6 +977,9 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     // to change a few times left the start of each movie unzoomed for a quarter of a second.)
     if (!c.tex && t.linear && t.fmt == 0x12 && t.w == 640 && t.h == 480) c.movie = true;
     c.hash = h;
+    // Some textures hash differently from one run to the next (bytes past the picture, or past a short palette,
+    // that hold whatever was there before), so the AI also knows them by their top level alone.
+    c.shape = t.volume || t.cube ? h : hash_bytes(ram(t.base), std::min(bytes, level_bytes(t, t.w, t.h)));
     ProfScope prof_up(g_prof_tex_upload);
     if (t.volume) {  // slices side by side (the shader filters between them)
         const u32 aw = t.w * t.d;
@@ -825,10 +1000,29 @@ dev::Tex texture_for(const Texture& t, float* wide_k = nullptr, u64* content = n
     }
     const u32 levels = gl_levels(t);
     const dev::Fmt bc = g_dev->supports_bc() ? bc_format(t.fmt) : dev::Fmt::BGRA8;
-    if (c.tex && c.compressed != (bc != dev::Fmt::BGRA8)) {
+    // (One level, whatever the game's tile has: the game's copies come with a chain of mipmaps, which the title
+    // pictures don't have -- with only one-level tiles swapped, the title never changed. A 256x16 tile drawn at its
+    // size needs none.)
+    if (title_swap) {
+        // (Decoded and kept as BGRA8: the two tiles of a pair can be of different kinds, DXT1 and DXT3.)
+        if (c.tex && (!c.title_swapped || c.compressed)) { g_dev->destroy_texture(c.tex); c.tex = {}; }
+        if (!c.tex) c.tex = g_dev->create_texture(int(t.w), int(t.h), 1, dev::Fmt::BGRA8);
+        c.compressed = false;
+        c.title_swapped = true;
+        const game_art::Rgba im = game_art::decode_dds(title_swap->to_dds);
+        std::vector<u32> px(size_t(t.w) * t.h, 0);
+        for (size_t i = 0; i < px.size() && i * 4 + 3 < im.px.size(); ++i) {
+            const uint8_t* q = &im.px[i * 4];
+            px[i] = u32(q[3]) << 24 | u32(q[0]) << 16 | u32(q[1]) << 8 | q[2];
+        }
+        g_dev->upload(c.tex, 0, 0, 0, 0, int(t.w), int(t.h), px.data(), px.size() * 4);
+        return c.tex;
+    }
+    if (c.tex && (c.compressed != (bc != dev::Fmt::BGRA8) || c.title_swapped)) {
         g_dev->destroy_texture(c.tex);
         c.tex = {};
     }
+    c.title_swapped = false;
     if (!c.tex) {
         c.tex = g_dev->create_texture(int(t.w), int(t.h), int(levels), bc, t.cube);
         c.compressed = bc != dev::Fmt::BGRA8;
@@ -1319,6 +1513,7 @@ bool init() {
 
 bool active() { return g_active; }
 
+void run_depth_probe();
 void clear(const Surface& s, u32 flags, u32 rect_h, u32 rect_v, u32 color, u32 zs) {
     poll_readbacks();
     ColorSurface* cs = bind_target(s, true);
@@ -1546,6 +1741,104 @@ int zone_side(float x0, float y0, float x1, float y1) {
 // Per-vertex sides for the draw being set up (GPU path: from pgraph; CPU path: here),
 // read by the vertex shader from an SSBO at gl_VertexID - uHudBase.
 u64 g_draw_tex0_hash = 0;  // content hash of stage 0's texture for the draw being set up
+// The AI Partner's drawn targets (see draw()): the frame being drawn's boxes, and the last finished frame's.
+std::mutex g_ai_targets_m;
+std::atomic<int> g_p2_char{0};  // (p2_character)
+u64 g_ai_targets_frame = ~0ull;
+std::vector<AiBox> g_ai_targets_building, g_ai_targets_last;
+u64 g_ai_targets_last_frame = 0;
+std::atomic<bool> g_ai_active{false};  // the AI plays a side (only then are its targets' draws measured)
+dev::Tex g_scene_color;  // (and the colour surface it was drawn to)
+dev::Tex g_scene_zeta;  // the 3D scene's depth buffer this frame (GPU thread)
+int g_scene_zw = 0, g_scene_zh = 0;
+u64 g_scene_zeta_epoch = ~0ull;
+// The AI Partner's depth probes: points (640x480 game pixels) it asks about, and the depth (0..1) drawn there
+// at the end of a later frame, read back from the GPU without waiting (one probe in flight at a time).
+std::mutex g_probe_m;
+std::vector<DepthProbe> g_probe_want, g_probe_done;
+bool ai_target_texture(u64 h);
+// HOTD3_TRACE_AI_DRAWS's frames (from:to:step).
+const std::array<u64, 3>& ai_trace_frames() {
+    static const std::array<u64, 3> r = [] {
+        std::array<u64, 3> v{0, 0, 0};
+        if (const char* e = std::getenv("HOTD3_TRACE_AI_DRAWS")) std::sscanf(e, "%llu:%llu:%llu", (unsigned long long*)&v[0], (unsigned long long*)&v[1], (unsigned long long*)&v[2]);
+        return v;
+    }();
+    return r;
+}
+bool ai_target_texture(u64 h) {
+    static const std::vector<u64> list = [] {
+        // The Chapter 1 vultures: body and wings, head, and a third part (from a trace of their draws beside
+        // pictures of the same frames).
+        // The Chapter 1 boss (Death): its head, the weak point (two draws; from a trace of the fight). In the second
+        // fight, in the corridor, the head draws with two other textures (from a trace of that fight).
+        std::vector<u64> v{0x9e9c3d1802d93e2bull, 0x5b52207cb7b518ebull, 0x7d0c4ed0f6ed2e47ull, 0x0b83bbbd11f04deeull,
+                           0x85661de2fee7083dull, 0x4fb329dddc9e532aull,
+                           // The spiders at the start of Chapter 2 (after the Chapter 1 boss): body and legs, and
+                           // the head, which is the point aimed at (from a trace of that part).
+                           0x032b75468c7725c2ull, 0x69c7c863b8d527bcull,
+                           // (The big bugs in Chapter 3's lab, the spiders' model in other colours: Harry's F9
+                           // capture -- "it also wont shoot these bugs".)
+                           0xcd94a12467eac57aull,
+                           // (The slugs in Chapter 3's lab, by the three small parts at the head end: the same in
+                           // two of Harry's F9 captures, where the body's texture differed from run to run --
+                           // "here it stopped shooting the slugs".)
+                           0x5a5c459b38ce42a0ull, 0x753198ecb00898daull, 0xddeb8d5bd91a2175ull,
+                           // The tentacle plant after the spiders: the claw at the end of each tentacle (two draws;
+                           // from a trace of that part beside pictures of the same frames). These two are known by
+                           // their top level alone (CachedTexture::shape): their full hash changes from run to run.
+                           0x68d742ab5b5352d4ull, 0xd69b95b504f3ca33ull,
+                           // The tree boss (Chapter 2 after Chapter 1, or Stage Selection's Chapter 3): its arms'
+                           // claws are the plant's (above); its skulls and the glowing orb that comes at the player
+                           // (by their top level), and its head (its mouth, the part that comes down and spits).
+                           0xff3b799542ed9914ull, 0x67f4744cd882de39ull, 0x72ec68152e238004ull,
+                           0xe6721d9a2c3d1034ull,  // (and what the head spits)
+                           // (The spiky seeds it drops from above in its last part, by full hash and top level:
+                           // from Harry's F9 capture of them -- "it still does not shoot the white stuff".)
+                           0x6918f17272c644f1ull, 0xb2078ea5b70a5d1dull,
+                           // (The gold coin out of a broken jar: Harry's F9 capture of one.)
+                           0x6054b5a9dbfde8bfull, 0x9081d3344401c0f4ull,
+                           // (The bonus room's LIFE boxes, gold frog and zombie doll: Harry's F9 capture.)
+                           0xb80f1eae7ac29f06ull, 0xec5c57fd5879781cull, 0x6d044513dc96c0c3ull, 0xa547e5b643e5ce81ull,
+                           0x2fe6e80cfd676768ull, 0x3dad3d4cbb9b3227ull,
+                           // (Time Attack's secret TIME BONUS stopwatch: Harry's F9 capture of one.)
+                           0x38f5160ee0553baaull, 0x0927dd055e6b47d4ull, 0xe32f24263fb05c19ull,
+                           // (The corpses the sloth boss shakes down, Chapter 4: Harry's F9 capture of them.)
+                           0x7873ad05dc1036b0ull, 0xdbfa653d0fdc62dcull,
+                           0xaf6dadfdfbd74cf8ull, 0xbd8746d6aa8820f7ull,  // (and the sloth's hands)
+                           0x18798c30a1387dbfull,  // (the Wheel of Fate's weak point, Chapter 5: Harry's F9 capture)
+                           // (And what he throws: his lightning, his shield orb, the 20 frames of his charged
+                           // orbs and his last phase's starbursts -- Harry's F9 captures.)
+                           0xc522ac574fd06b1full, 0x5e6539dc4886c80aull, 0x196a445fb0ff632cull,
+                           0xb70efbb86e5096dbull, 0x5db853c93f573b09ull, 0x9c13e13b07fb81adull, 0x83a1564451ff899aull,
+                           0x76c8e66fd9df4733ull, 0x81e40c59a0d39658ull, 0x0cf39c7489449290ull, 0xaf990f0d0dd1eb57ull,
+                           0xc5579314a4d17d86ull, 0x02b28ae4428979cbull, 0xa66c3343391913d7ull, 0xffc2a2a1a02ed17bull,
+                           0x298047995d3a602bull, 0xad73b4b3ca206fbeull, 0xd8c08b881d510345ull, 0x653df61a46d8c55dull,
+                           0x9b770fb548329bd2ull, 0xecec42133f5591fcull, 0xb0bd43ba0a858e7cull, 0x68b1468c9e75663aull,
+                           // The bats in Chapter 2's corridors (by their top level, and their full hash).
+                           0xc50c83ee2a739b23ull, 0x9fb8a7ef64e23760ull,
+                           // The survivor in a RESCUE! event (ai_player.cpp: not a target, where they are).
+                           0xfe8296f75480e978ull, 0xa72855a3c136905full, 0x27210b311196d490ull, 0xb40c3fdc6b30858aull,
+                           0x1a049710be4f7c5cull, 0x14ae21b304410457ull, 0xabcdcc37485accd1ull,
+                           0xa0168c0202b7b4b8ull, 0x6ffa181b8092dcc0ull, 0x04a3d4e7c0589e8bull, 0x4716f2ede5909212ull,
+                           0x40e65400662002aeull, 0x020de4ab09325cc9ull, 0x4dd520e7e84f0f17ull,  // (Lisa's)
+                           // The birds in the sky outside (Chapter 4's way up the building; from Harry's F9 capture
+                           // of them): body and wings, head, and a third part, by their full hash and top level.
+                           0x9d7b708bee6bf6a8ull, 0xabc880aeabaf86c8ull, 0xc287e3c54f4c8fe4ull,
+                           0x34d13e2cbb0c89e5ull, 0xb7fa2f6c87530e5full, 0xaf7ae077c6cfd144ull,
+                           0x7a7e573b37253118ull};  // (the BOSS bar's red meter: measured, not a target)
+        if (const char* e = std::getenv("HOTD3_AI_TARGET_TEX"))
+            for (const char* q = e; *q;) {
+                char* end = nullptr;
+                v.push_back(std::strtoull(q, &end, 16));
+                q = end;
+                if (*q == ',') ++q; else break;
+            }
+        return v;
+    }();
+    if (h == ~0ull) return !list.empty();  // (is there a list at all)
+    return h && std::find(list.begin(), list.end(), h) != list.end();
+}
 bool title_logo_draw(const DrawState& d);
 // Per-vertex sides for the draw being set up, read by the vertex shader from an SSBO at
 // gl_VertexID - uHudBase.
@@ -1558,6 +1851,19 @@ std::vector<u32> g_draw_corners;    // their corner vertices (3 each)
 size_t g_draw_vertices = 0;
 int32_t g_hud_base = 0;
 
+// Which tile of HOLD YOUR FIRE! the draw is (0-2), or -1: the English tiles by their hash, any language's by content.
+int hold_fire_tile(const DrawState& d) {
+    const u64 h = g_draw_tex0_hash;
+    if (h == 0x5da2b17d0652311bull) return 0;
+    if (h == 0xa268743f0a79a783ull) return 1;
+    if (h == 0xaaaf36d3c8b77943ull) return 2;
+    if (!d.tex_used || !d.tex[0].enabled || d.tex[0].fmt != 0x0E || d.tex[0].h != 32 || (d.tex[0].w != 128 && d.tex[0].w != 32 && d.tex[0].w != 16) ||
+        g_grade_pics_state.load(std::memory_order_acquire) != 2)
+        return -1;
+    for (const HoldPic& hp : g_hold_pics)
+        if (hp.w == d.tex[0].w && !std::memcmp(ram(d.tex[0].base), hp.bytes.data(), hp.bytes.size())) return hp.tile;
+    return -1;
+}
 // Whether this draw's HUD pieces may move: not stretched full-screen draws, nor
 // anything that follows the aim (the crosshair).
 // The HUD only moves during gameplay -- frames after one that drew the score panel's
@@ -1651,8 +1957,29 @@ int hud_zone(float x0, float y0, float x1, float y1, bool strict = false, bool t
     const bool score_shape = y0 >= 40.0f && y1 <= 72.0f && y1 - y0 <= 26.0f && y1 - y0 >= 12.0f;
     // (The exception only for the score's own digit height, 19.)
     const auto recent = [&](u64 e) { return e != ~0ull && e + 900 >= g_epoch && y1 - y0 >= 17.0f && y1 - y0 <= 21.0f && x1 - x0 <= 130.0f; };
-    if (score_shape && x1 <= 200.0f && (g_epoch > g_cutscene_epoch + 2 || recent(score_epoch[0]))) { score_epoch[0] = g_epoch; return -1; }
-    if (score_shape && x0 >= 440.0f && (g_epoch > g_cutscene_epoch + 2 || recent(score_epoch[1]))) { score_epoch[1] = g_epoch; return 1; }
+    // (Or the shells are up: play has begun under the last of a chapter's opening bars, as they slide away -- the
+    // score showed in the 4:3 place till they were gone. Harry: "at the start of a chapter ... it will appear in the
+    // 4:3 area first, then appear back in the widescreen area".)
+    const bool play = g_epoch > g_cutscene_epoch + 2 || (shells_lately(2) && y1 - y0 >= 17.0f && y1 - y0 <= 21.0f && x1 - x0 <= 130.0f);
+    // (Or exactly where the score was when it last went out: on the first frame of play after a long cutscene the
+    // score is drawn before the shells, more than 15 s after it was last up, and showed in the 4:3 place for that one
+    // frame -- Harry's screenshot. The profiles' lines in cutscenes aren't at the score's very place.)
+    // (The digits are drawn one by one, 13 wide: the place kept is the row they make -- from the leftmost digit's left
+    // to the rightmost's right -- and a piece within it goes. Kept as the last piece's own box, the first digits never
+    // matched, and 108 still showed the glitch -- Harry.)
+    static float score_box[2][4] = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};  // x0, y0, x1, y1 of the row
+    const auto same_place = [&](int k) {
+        return std::fabs(y0 - score_box[k][1]) <= 1.5f && std::fabs(y1 - score_box[k][3]) <= 1.5f && x0 >= score_box[k][0] - 2.0f &&
+               x1 <= score_box[k][2] + 2.0f && x1 - x0 <= 130.0f;
+    };
+    const auto keep = [&](int k) {
+        score_epoch[k] = g_epoch;
+        float* b = score_box[k];
+        if (std::fabs(y0 - b[1]) <= 1.5f && std::fabs(y1 - b[3]) <= 1.5f) b[0] = std::min(b[0], x0), b[2] = std::max(b[2], x1);
+        else b[0] = x0, b[1] = y0, b[2] = x1, b[3] = y1;
+    };
+    if (score_shape && x1 <= 200.0f && (play || recent(score_epoch[0]) || same_place(0))) { keep(0); return -1; }
+    if (score_shape && x0 >= 440.0f && (play || recent(score_epoch[1]) || same_place(1))) { keep(1); return 1; }
     // The bottom band: what reaches below y 425 (the HUD sits at the very bottom). Cutscene subtitles
     // end above it (y ~410); they are typed out a letter at a time and used to come apart.
     // (No taller than 64: the demo loading pictures, the results and the name entry screen are drawn as
@@ -1832,6 +2159,24 @@ bool hud_enabled_impl(const DrawState& d) {
     // (The PLAYER RANKING too. Right after play -- Time Attack's time up leads straight to it -- the rules for the
     // game's own HUD still applied, and some of its chapter rows moved out of their panel to the left.)
     if (hotd3::player_ranking_screen() && d.by0 < 380.0f) HUD_NO;
+    // The score (show-score option): each digit is its own 16x32 texture, drawn 13x19 at y 45-64 -- known by that, it
+    // goes to its side on every frame, whatever the cutscene timing. (By place and timing alone it still showed a frame
+    // in the 4:3 place after cutscenes, more so between chapters -- Harry: "it works differently when you go from one
+    // stage to another, because of the score being different than 0000000?". The same textures, larger, are the
+    // continue countdown and results' digits elsewhere: only this size and row.)
+    {
+        static constexpr u64 kScoreDigits[] = {0x32698a5a8b251c58ull, 0xf9c53b160732db07ull, 0x65c719f51561bdb3ull,
+                                               0xcd0b74767f280c54ull, 0x898974e6f82316ffull, 0x1549827d7658f307ull,
+                                               0xc73c07fcb7e392f9ull, 0xc4bdcb59d739495dull, 0xc378e7a1e36db0c1ull,
+                                               0x3ae23755f8479c44ull};
+        const float w = d.bx1 - d.bx0, h = d.by1 - d.by0;
+        if (d.flat2d && !d.full_screen_2d && h >= 17.0f && h <= 21.0f && w >= 11.0f && w <= 15.0f && d.by0 >= 42.0f && d.by1 <= 67.0f &&
+            (d.bx1 <= 200.0f || d.bx0 >= 440.0f) &&
+            std::find(std::begin(kScoreDigits), std::end(kScoreDigits), g_draw_tex0_hash) != std::end(kScoreDigits)) {
+            g_hud_sides.assign(g_draw_vertices, d.bx1 <= 200.0f ? -1.0f : 1.0f);
+            return true;
+        }
+    }
     // HOTD3_TRACE_2D=1 (testing): every flat 2D draw (texture hash, bounding box), up to 40 per texture.
     if (static const bool t2 = std::getenv("HOTD3_TRACE_2D") != nullptr; t2 && !d.full_screen_2d && d.flat2d && !g_draw_tris.empty()) {
         static std::map<u64, int> seen;
@@ -2080,8 +2425,12 @@ bool hud_enabled_impl(const DrawState& d) {
     // (Not the red brackets on a boss's WEAK POINT card, 32x32 like one of RELOAD's tiles: the Fool's lower left
     // one, at x 128-160, y 264-296, went off to the left edge alone -- Harry's F9 capture. Known by their two pictures.)
     const bool weak_bracket = g_draw_tex0_hash == 0x97b7274e09096096ull || g_draw_tex0_hash == 0x1c17bafb54dc98d7ull;
+    // (Or with the RESCUE! popup up: the shells are hidden then and the frame's last copy counted as a cutscene, so
+    // a RELOAD under RESCUE! stayed in the 4:3 place -- Harry: "the reload text goes back to 4:3 when the RESCUE
+    // text is over it", F9 capture with cutscene_ago 1 and shells 121 frames before.)
+    const bool rescue_up = g_rescue_epoch != ~0ull && g_rescue_epoch + 30 >= g_epoch;
     if (!weak_bracket && hotd3_hud_layer_w(d.bw0) && d.by0 >= 220.0f && d.by1 <= 306.0f && d.by1 - d.by0 <= 56.0f &&
-        (g_epoch > g_cutscene_epoch + 30 || shells_back())) {
+        (g_epoch > g_cutscene_epoch + 30 || shells_back() || rescue_up)) {
         // (Or while that player's RELOAD has been up all along: with the shotgun left empty for more than ten
         // seconds the shells were long gone, RELOAD went out by another rule and "Pump the Shotgun!" under it stayed
         // in the 4:3 place -- Harry's F9 capture, shells last seen 748 frames before.)
@@ -2095,7 +2444,9 @@ bool hud_enabled_impl(const DrawState& d) {
     // "Pump the Shotgun!" under a RELOAD that went out: with it, whatever layer and glow it has (it stayed in the 4:3
     // place while RELOAD went to the edge -- a screenshot). Only while that player's RELOAD is up.
     if (!weak_bracket && d.flat2d && !d.full_screen_2d && (hotd3_hud_layer_w(d.bw0) || hotd3_text_layer_w(d.bw0) || hotd3_profile_layer_w(d.bw0)) &&
-        d.by0 >= 255.0f && d.by1 <= 320.0f && d.by1 - d.by0 <= 56.0f) {
+        d.by0 >= 255.0f && d.by1 <= 324.0f && d.by1 - d.by0 <= 56.0f) {
+        // (To 324: the Japanese prompt's second line ends right at 320, and its bottom row stayed in the 4:3 place --
+        // Harry's F9 capture.)
         const auto up = [](int p) { const u64 at = g_reload_epoch[p].load(std::memory_order_relaxed); return at != ~0ull && at + 2 >= g_epoch; };
         if (d.bx0 >= 20.0f && d.bx1 <= 290.0f && up(0)) { g_hud_sides.assign(g_draw_vertices, -1.0f); g_hud_prompt = true; return true; }
         if (d.bx0 >= 350.0f && d.bx1 <= 620.0f && up(1)) { g_hud_sides.assign(g_draw_vertices, 1.0f); g_hud_prompt = true; return true; }
@@ -2153,12 +2504,12 @@ bool hud_enabled_impl(const DrawState& d) {
     // HOLD YOUR FIRE! (its three tiles, by content) goes to the edge on its side wherever it is: along the bottom
     // in cutscenes, and mid-height under a player's side during a RESCUE! (it stayed in the 4:3 place there --
     // Harry: "the HOLD YOUR FIRE isnt aligned on the right").
-    if (g_draw_tex0_hash == 0x5da2b17d0652311bull || g_draw_tex0_hash == 0xa268743f0a79a783ull || g_draw_tex0_hash == 0xaaaf36d3c8b77943ull) {
+    if (const int hold_tile = hold_fire_tile(d); hold_tile >= 0) {
         static struct { float x0 = 0, y0 = 0; int side = 0; u64 epoch = ~0ull; } hyf;
         // (By its first tile's place, which every tile of it follows: the last tile alone sits right of centre.)
-        if (g_draw_tex0_hash == 0x5da2b17d0652311bull || hyf.epoch == ~0ull || hyf.epoch + 1 < g_epoch || std::fabs(box.y0 - hyf.y0) > 2.0f)
+        if (hold_tile == 0 || hyf.epoch == ~0ull || hyf.epoch + 1 < g_epoch || std::fabs(box.y0 - hyf.y0) > 2.0f)
             hyf = {box.x0, box.y0, 0, g_epoch};
-        if (g_draw_tex0_hash == 0x5da2b17d0652311bull) {
+        if (hold_tile == 0) {
             const float c = (box.x0 + box.x1) * 0.5f;
             hyf.side = c < 260.0f ? -1 : c > 380.0f ? 1 : 0;  // (one in the middle stays)
         }
@@ -2374,6 +2725,7 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     float scale[8], tex_wide[4] = {1, 1, 1, 1};
     g_draw_tex0_hash = 0;
     g_draw_tex0_moving = false;
+    g_draw_tex0_shape = 0;
     for (int i = 0; i < 4; ++i) {
         scale[2 * i] = scale[2 * i + 1] = 1.0f;
         const u32 mode = (d.stage_modes >> (5 * i)) & 0x1F;
@@ -2563,8 +2915,90 @@ void setup_draw(const DrawState& d, dev::Program prog) {
     // The RESCUE! popup (a survivor calls for help; no shooting until it goes): its word's textures, by content
     // (game data, found in F9 captures of the popup).
     if (g_draw_tex0_hash == 0xa942c56f3ffa4827ull || g_draw_tex0_hash == 0x09c0794f02811856ull) g_rescue_epoch = g_epoch;
+    // The TWIN SHOT rating, above the shells of the player who made it, by which side it's on -- for the AI's "Yeah!"
+    // (hooks.cpp). Its word's first tile (64x32) in each language's own picture: English (Japanese shows the same)
+    // German's DOPPELTREFFER, French's DOUBLE TIR, Spanish's TIRO DOBLE and Italian's DOPPIO SPARO, from Harry's F9 captures.
+    if ((g_draw_tex0_hash == 0x10ba9252ecc4dc80ull || g_draw_tex0_hash == 0xb51591bb18d14335ull || g_draw_tex0_hash == 0x2159acdc4582bc88ull ||
+         g_draw_tex0_hash == 0x9aedf08ef09e1f30ull || g_draw_tex0_hash == 0x2e95af259af684b6ull) &&
+        d.flat2d)
+        g_twin_epoch[d.bx0 + d.bx1 < 640.0f ? 0 : 1] = g_epoch;
     // The "Game Instructions" banner's words (game data, from an F9 capture): shown after the start button, with
     // the shells already up, but nothing to shoot -- no crosshair while it is up.
+    // The AI Partner's targets that keep no point of their own it can read (ai_player.cpp): their draws, by their
+    // texture's content; each frame's boxes (640x480 game pixels), for the next frames.
+    // (HOTD3_TRACE_AI_DRAWS=from:to:step, game frames: every textured 3D draw's texture and box, to find them.)
+    if (const auto& tr = ai_trace_frames();
+        tr[2] && g_epoch >= tr[0] && g_epoch <= tr[1] && (g_epoch - tr[0]) % tr[2] == 0)
+        std::fprintf(stderr, "[draw] frame %llu tex %016llx shape %016llx box %.0f,%.0f-%.0f,%.0f z %.3f..%.3f surf %dx%d flat %d textured %d\n", (unsigned long long)g_epoch,
+                     (unsigned long long)g_draw_tex0_hash, (unsigned long long)g_draw_tex0_shape, d.ax1 >= d.ax0 ? d.ax0 : d.bx0, d.ax1 >= d.ax0 ? d.ay0 : d.by0, d.ax1 >= d.ax0 ? d.ax1 : d.bx1, d.ax1 >= d.ax0 ? d.ay1 : d.by1, d.bz0, d.bz1, int(d.surf.width), int(d.surf.height), int(d.flat2d), int(d.textured()));
+    // The picture's depth buffer (the 3D scene's, at 640x480), for the AI Partner's look at what's in front of
+    // its targets (ai_depth_probe below).
+    if (!d.flat2d && d.depth_test && d.surf.width == 640 && d.surf.height == 480 && g_cur_zeta_tex && g_ai_active.load(std::memory_order_relaxed)) {
+        g_scene_zeta = g_cur_zeta_tex, g_scene_color = g_cur_color_tex, g_scene_zw = g_cur_gw, g_scene_zh = g_cur_gh, g_scene_zeta_epoch = g_epoch;
+    }
+    // (The picture's last draw, the copy to the screen's surface, writes its depth all over that buffer: the look
+    // is taken just before it.)
+    // (Whether or not it writes depth: in Chapter 2's archive room the copy is drawn with depth writes off, no look was
+    // taken for some four seconds, and the zombies up on the shelves kept the answers of the last one -- "hidden",
+    // from behind the doorway. Harry: "the AI wont shoot these zombies in Chapter 2 until they get close".)
+    if (!d.depth_test && g_scene_zeta_epoch == g_epoch && g_cur_color_tex.id != g_scene_color.id && d.bx0 <= 1.0f && d.by0 <= 1.0f && d.bx1 >= 639.0f && d.by1 >= 479.0f)
+        run_depth_probe();
+    // (In widescreen the scene's 640 columns span the whole widened picture, while the aim's 640 are the 4:3 middle
+    // of it: the AI's boxes are put into the aim's columns -- its crosshair sat a quarter short of the sloth boss's
+    // mark, on the centre's side; Harry: "its crosshair is far too off target".)
+    const auto aim_x = [](float x) { return g_cur_wide < 1.0f ? 320.0f + (x - 320.0f) / g_cur_wide : x; };
+    // (P2's arm and hand: G's or Daniel's -- Harry's F9 captures with each, Daniel's reloading too; P1's, Lisa's, is the
+    // same in both.)
+    if (!d.flat2d) {
+        // (The full hashes can differ run to run -- Harry's build 82 never saw Daniel's -- so his pictures' shapes count too,
+        // from his captures.)
+        const u64 h = g_draw_tex0_hash, sh = g_draw_tex0_shape;
+        const bool g = h == 0x8187dde70a3911f3ull || h == 0x0de63aa20a4114bdull || sh == 0xf4be86bc9cbf3401ull || sh == 0x43641df581202cf4ull;
+        const bool dan = h == 0xc172e69bc9cffe74ull || h == 0xdc064f4be5969789ull || h == 0x89a844939d13e098ull || sh == 0x828db08ca3d86628ull || sh == 0x1c3f7516f6614ea4ull;
+        const int who = dan ? 2 : g ? 1 : 0;
+        // (Per frame, Daniel's pictures win: in Harry's build 84 run G's were drawn in the same frames as Daniel's for
+        // ten seconds after he joined, and the choice flipped back and forth each frame. Back to G only after a
+        // second of frames with G's and none of Daniel's.)
+        static u64 frame = ~0ull;
+        static int seen = 0, g_frames = 0;
+        if (g_epoch != frame) {
+            const int was = g_p2_char.load(std::memory_order_relaxed);
+            g_frames = seen == 1 ? g_frames + 1 : seen & 2 ? 0 : g_frames;
+            const int now = seen & 2 ? 2 : seen == 1 && (was != 2 || g_frames >= 60) ? 1 : was;
+            if (now != was) {
+                g_p2_char.store(now, std::memory_order_relaxed);
+                std::fprintf(stderr, "[lines] P2 is %s (frame %llu)\n", now == 2 ? "Daniel" : "G", (unsigned long long)g_epoch);
+            }
+            frame = g_epoch, seen = 0;
+        }
+        seen |= who == 2 ? 2 : who == 1 ? 1 : 0;
+    }
+    if (d.ai_mark && !d.flat2d && d.surf.width == 640 && d.surf.height == 480 && d.ax1 > d.ax0) {
+        std::lock_guard lk(g_ai_targets_m);
+        if (g_ai_targets_frame != g_epoch) g_ai_targets_frame = g_epoch, g_ai_targets_building.clear();
+        g_ai_targets_building.push_back({aim_x(d.ax0), d.ay0, aim_x(d.ax1), d.ay1, kAiMark, d.aw0, d.aw1});
+    } else if (!d.flat2d && d.surf.width == 640 && d.surf.height == 480 && d.ax1 > d.ax0 && g_draw_tex0_hash != 0x7a7e573b37253118ull &&
+        (ai_target_texture(g_draw_tex0_hash) || ai_target_texture(g_draw_tex0_shape))) {
+        std::lock_guard lk(g_ai_targets_m);
+        if (g_ai_targets_frame != g_epoch) g_ai_targets_frame = g_epoch, g_ai_targets_building.clear();
+        g_ai_targets_building.push_back({aim_x(d.ax0), d.ay0, aim_x(d.ax1), d.ay1, ai_target_texture(g_draw_tex0_hash) ? g_draw_tex0_hash : g_draw_tex0_shape, d.aw0, d.aw1});
+    }
+    // (A RESCUE! event's survivor is on the screen about half a second before the word, with both players' shells
+    // still up: the one to be rescued is known by the figure -- Harry: "the crosshair of the player that needs
+    // rescuing ... appears for like half a second then disappears when the text RESCUE! appears".)
+    if (!d.flat2d && d.surf.width == 640 && d.surf.height == 480) {
+        static const u64 kLisa[] = {0xa0168c0202b7b4b8ull, 0x6ffa181b8092dcc0ull, 0x04a3d4e7c0589e8bull, 0x4716f2ede5909212ull,
+                                    0x40e65400662002aeull, 0x020de4ab09325cc9ull, 0x4dd520e7e84f0f17ull};
+        static const u64 kMan[] = {0xfe8296f75480e978ull, 0xa72855a3c136905full, 0x27210b311196d490ull, 0xb40c3fdc6b30858aull,
+                                   0x1a049710be4f7c5cull, 0x14ae21b304410457ull, 0xabcdcc37485accd1ull};
+        const auto in = [](const u64* l) { return std::any_of(l, l + 7, [](u64 h) { return h == g_draw_tex0_hash || h == g_draw_tex0_shape; }); };
+        const int who = in(kLisa) ? 0 : in(kMan) ? 1 : -1;
+        if (who >= 0 && g_surv_epoch[who] != g_epoch) {
+            const u64 last = g_surv_epoch[who].load(std::memory_order_relaxed);
+            if (last == ~0ull || last + 300 < g_epoch) g_surv_start[who] = g_epoch;
+            g_surv_epoch[who] = g_epoch;
+        }
+    }
     if (g_draw_tex0_hash == 0x4b0aa25ced2edb82ull) {
         const u64 last = g_instructions_epoch.load(std::memory_order_relaxed);
         if (last == ~0ull || last + 60 < g_epoch) g_instructions_ns.store(SDL_GetTicksNS(), std::memory_order_relaxed);
@@ -2602,8 +3036,46 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         (d.flat2d && !d.full_screen_2d && hotd3_hud_layer_w(d.bw0) && d.tex_used && d.tex[0].w == 128 && d.tex[0].h == 32 &&
          std::fabs((d.bx0 + d.bx1) * 0.5f - 315.0f) <= 16.0f && std::fabs((d.by0 + d.by1) * 0.5f - 165.0f) <= 20.0f))
         g_danger_epoch = g_epoch;
+    // The chapter RESULT screen's grade letters (g_grade_pics): which is drawn on each player's side.
+    if (int no = 0; g_grade_pics_state.compare_exchange_strong(no, 1)) std::thread(load_grade_pics).detach();
+    // (Not only flat ones: in arcade play the screen is drawn as 3D quads, w 84 -- Harry's F9 captures of it; in Time
+    // Attack, flat.)
+    if (d.tex_used && d.tex[0].enabled && d.tex[0].fmt == 0x0E && d.tex[0].w == 64 && d.tex[0].h == 32 &&
+        g_grade_pics_state.load(std::memory_order_acquire) == 2)
+        for (int g = 0; g < 6; ++g)
+            if (!g_grade_pics[g].empty() && !std::memcmp(ram(d.tex[0].base), g_grade_pics[g].data(), g_grade_pics[g].size())) {
+                const int side = (d.bx0 + d.bx1) * 0.5f < 320.0f ? 0 : 1;
+                if (g_grade_seen[side].exchange(g) != g)
+                    std::fprintf(stderr, "[grade] player %d's grade: %c\n", side + 1, "SABCDE"[g]);
+                g_grade_epoch[side] = g_epoch;
+                break;
+            }
+    if (d.tex_used && d.tex[0].enabled && d.tex[0].fmt == 0x0E && d.tex[0].w == 64 && d.tex[0].h == 32 &&
+        g_grade_pics_state.load(std::memory_order_acquire) == 2 && !g_ss_pic.empty() && !std::memcmp(ram(d.tex[0].base), g_ss_pic.data(), g_ss_pic.size())) {
+        const int side = (d.bx0 + d.bx1) * 0.5f < 320.0f ? 0 : 1;
+        if (g_ss_epoch[side].exchange(g_epoch) + 2 < g_epoch) std::fprintf(stderr, "[grade] player %d's end ranking: SS\n", side + 1);
+    }
+    if (d.tex_used && d.tex[0].enabled && d.tex[0].fmt == 0x0E &&
+        ((d.tex[0].w == 256 && (d.tex[0].h == 32 || d.tex[0].h == 64)) || (d.tex[0].w == 64 && d.tex[0].h == 128)) &&
+        g_grade_pics_state.load(std::memory_order_acquire) == 2)
+        for (const ScreenPic& sp : g_screen_pics)
+            if (sp.w == d.tex[0].w && sp.h == d.tex[0].h && !std::memcmp(ram(d.tex[0].base), sp.bytes.data(), sp.bytes.size())) {
+                if (g_screen_epoch[sp.kind].exchange(g_epoch) + 2 < g_epoch)
+                    std::fprintf(stderr, "[grade] the %s screen is up\n", sp.kind ? "approach choice" : "floor choice");
+                break;
+            }
+    if (d.tex_used && d.tex[0].enabled && d.tex[0].fmt == 0x0E && d.tex[0].h == 128 && (d.tex[0].w == 128 || d.tex[0].w == 256) &&
+        g_grade_pics_state.load(std::memory_order_acquire) == 2)
+        if (const auto& pic = g_bonus_pics[d.tex[0].w == 256]; !pic.empty() && !std::memcmp(ram(d.tex[0].base), pic.data(), pic.size())) {
+            if (g_bonus_epoch.exchange(g_epoch) + 2 < g_epoch)
+                std::fprintf(stderr, "[grade] the %s BONUS popup is up\n", d.tex[0].w == 256 ? "TIME" : "LIFE");
+        }
+    // (And a movie drawn over the whole picture as a 3D quad, not a flat one: the chapter title cards after a chapter's
+    // letterbox scene -- Harry's F9 capture of "Chapter 1 Chasing Shadows", where the crosshair showed: its movie frame
+    // is drawn with w 84, and the last cutscene frame counted was 133 frames before.)
+    const bool movie_quad = d.surf.width == 640 && d.surf.height == 480 && d.bx0 <= 1.0f && d.by0 <= 1.0f && d.bx1 >= 639.0f && d.by1 >= 479.0f;
     if (d.textured() && g_draw_tex0_moving && !shells_up() &&
-        (d.full_screen_2d || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f))))) {
+        (d.full_screen_2d || movie_quad || (d.flat2d && (hotd3_text_layer_w(d.bw0) || (d.bx1 - d.bx0 >= 300.0f && d.by1 - d.by0 >= 200.0f))))) {
         note_cutscene(__LINE__);
     }
     g_profile_shift_y = 0.0f;
@@ -2612,6 +3084,43 @@ void setup_draw(const DrawState& d, dev::Program prog) {
         if (seen[{int(d.bw0 * 1000), int(d.by0) / 40}]++ < 2)
             std::fprintf(stderr, "[cutw] frame %llu flat %d w %g (/scale %g) box %.0f,%.0f-%.0f,%.0f\n", (unsigned long long)g_epoch, d.flat2d, d.bw0,
                          d.bw0 / g_layer_scale, d.bx0, d.by0, d.bx1, d.by1);
+    }
+    if (static const bool tt = std::getenv("HOTD3_TRACE_TOP2D") != nullptr; tt) {
+        static std::set<u64> seen;
+        if (seen.size() < 4000 && seen.insert(g_draw_tex0_hash).second)
+            std::fprintf(stderr, "[top2d] frame %llu tex %016llx %dx%d w %g flat %d box %.0f,%.0f-%.0f,%.0f\n", (unsigned long long)g_epoch, (unsigned long long)g_draw_tex0_hash, int(d.tex[0].w), int(d.tex[0].h), d.bw0, int(d.flat2d), d.bx0, d.by0, d.bx1, d.by1);
+    }
+    // The BOSS health bar's frame, its two parts (game data, from a trace of the tree boss's fight: 160,24-416,56
+    // and 416,24-480,56; drawn first when the bar came up) -- the AI Partner's level goes up while it's there.
+    // (Each language has its own picture of the frame's top -- in German it went unseen, and with it the boss fights:
+    // the AI left the tree boss's skulls alone; Harry's F9 captures. Also its bottom right slice, 416,56-480,64,
+    // the same picture in English and German: no words on it.)
+    if (g_draw_tex0_hash == 0x4b310839f9a02d91ull || g_draw_tex0_hash == 0xd38dfb1c572ebe67ull || g_draw_tex0_hash == 0xb0096c3ea5c731c1ull ||
+        g_draw_tex0_hash == 0x3545f9fcec98d8ddull ||
+        (g_draw_tex0_hash == 0x5bf6c0d6488e92d4ull && std::fabs(d.bx0 - 416.0f) <= 2.0f && std::fabs(d.by0 - 56.0f) <= 2.0f && std::fabs(d.bx1 - 480.0f) <= 2.0f))
+        g_boss_bar_epoch = g_epoch;
+    // Its red meter under the health (296,48 to 408,64 when full; drawn with no width when empty -- from the same
+    // trace): how much is left before the boss's attack is called off (the tree boss's claws pull back at 0).
+    // (With two players it's in two parts, the first player's and then the second's, each with its own picture: the
+    // meter is as full as the furthest part reaches. Any flat piece in the meter's place while the bar is up.)
+    if (g_draw_tex0_hash == 0x7a7e573b37253118ull ||
+        (d.flat2d && g_boss_bar_epoch == g_epoch && d.surf.width == 640 && d.surf.height == 480 && d.bx0 >= 290.0f && d.bx1 <= 412.0f && d.by0 > 40.0f &&
+         d.by0 < 56.0f && d.by1 > 56.0f && d.by1 < 72.0f)) {
+        const bool a = d.ax1 >= d.ax0 && g_draw_tex0_hash == 0x7a7e573b37253118ull;
+        const float x1 = a ? d.ax1 : d.bx1, y0 = a ? d.ay0 : d.by0;
+        static u64 red_epoch = ~0ull;
+        static float red_x1 = 0;
+        if (y0 > 40.0f && y0 < 56.0f) {
+            red_x1 = red_epoch == g_epoch ? std::max(red_x1, x1) : x1, red_epoch = g_epoch;
+            g_boss_red = std::clamp((red_x1 - 296.0f) / 112.0f, 0.0f, 1.0f), g_boss_red_epoch = g_epoch;
+        }
+    }
+    // Its green health bar, the boss's whole life (168,32 to about 472,48 when full -- from F9 captures of the Wheel
+    // of Fate's fight: 360 with 63% left, 297 at 42%, the start of his 5th phase).
+    if (g_draw_tex0_hash == 0x72065d3a9b79a208ull && g_boss_bar_epoch == g_epoch) {
+        const bool a = d.ax1 >= d.ax0;
+        const float x1 = a ? d.ax1 : d.bx1;
+        g_boss_green = std::clamp((x1 - 168.0f) / 304.0f, 0.0f, 1.0f), g_boss_green_epoch = g_epoch;
     }
     const bool hud = g_cur_wide < 1.0f && !stretch && d.surf.width == 640 && d.surf.height == 480 && hud_enabled(d);
     g_trace_hud_why = !(g_cur_wide < 1.0f) ? 1 : stretch ? 2 : !(d.surf.width == 640 && d.surf.height == 480) ? 3 : hud ? 0 : 4;  // (F9 capture)
@@ -3238,6 +3747,23 @@ bool hidden_subtitle(const DrawState& d) {
            d.bx0 >= 24.0f && d.bx1 <= 616.0f;
 }
 
+// Cutscene prompts off (HOTD3_CUTSCENE_PROMPTS=0; GitHub issue 29, "having three separate flashing prompts in
+// cutscenes is pretty distracting"; Harry: the HOLD YOUR FIRE! and skip prompts): while a cutscene is up, HOLD YOUR
+// FIRE! (its three tiles, by content, as hotd3_hud_draw knows them) and the start button's skip prompt (the w 0.1001
+// text layer in the top band, as hotd3_hud_draw finds it) aren't drawn. (HOLD YOUR FIRE! under a player in a RESCUE!
+// stays: that's play, not a cutscene.) Also the prompts along the bottom (Harry: "remove the PRESS START BUTTON and FREE
+// PLAY and INSERT COIN(S) in the cutscenes"). After setup_draw, so everything that watches for them still sees them.
+bool hidden_prompt(const DrawState& d) {
+    static const bool off = [] { const char* e = std::getenv("HOTD3_CUTSCENE_PROMPTS"); return e && (!std::strcmp(e, "0") || !std::strcmp(e, "off")); }();
+    if (!off || !d.flat2d || d.surf.width != 640 || d.surf.height != 480 || g_cutscene_epoch == ~0ull || g_epoch > g_cutscene_epoch + 2) return false;
+    if (hold_fire_tile(d) >= 0) return true;
+    if (std::fabs(d.bw0 - 0.1001f) >= 0.0008f) return false;
+    // (And the prompts low in the bottom band, on the same text layer: PRESS START BUTTON, FREE PLAY, INSERT COIN(S)
+    // and INSERT MORE COIN(S) -- Harry. Below the subtitles, whose lowest letters end just past 418.)
+    if (d.by0 >= 404.0f && d.by1 >= 420.0f) return true;
+    return d.by0 >= 16.0f && d.by1 <= 76.0f && d.bx0 >= 160.0f;
+}
+
 void trace_subt(const DrawState& d) {
     if (static const bool tt = std::getenv("HOTD3_TRACE_SUBT") != nullptr; tt && d.surf.width == 640 && d.by0 >= 330.0f && d.by1 <= 440.0f && d.bx1 > d.bx0) {
     static std::set<std::tuple<u64, int, int>> seen;
@@ -3254,20 +3780,104 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     // protection for the cabinet's monitor, and leaves a thin black bar at one edge (Harry: "you notice the black
     // bars on one of the sides of the image?"). The copy is moved back onto the picture, unless the Debug page's
     // "Picture shift" is on (HOTD3_PIXEL_SHIFT=1).
-    if (static const bool keep = std::getenv("HOTD3_PIXEL_SHIFT") && !std::strcmp(std::getenv("HOTD3_PIXEL_SHIFT"), "1");
-        !keep && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 && d_in.tex_used && d_in.tex[0].w == 640 &&
+    static const bool keep_shift = std::getenv("HOTD3_PIXEL_SHIFT") && !std::strcmp(std::getenv("HOTD3_PIXEL_SHIFT"), "1");
+    // (And what the game then puts straight on the shown picture -- "PRESS START BUTTON", the credits -- it places
+    // the same few pixels off, to sit right on its shifted copy: with the copy moved back, that text alone moved,
+    // 2 pixels up, right, down, left, with each coin -- Harry: "you can see the PRESS START BUTTON move with each
+    // credit insert". So the flat draws that follow the copy onto the same picture, in the same frame, are moved
+    // back with it. Never a 3D draw.)
+    static u32 unshift_base = 0;
+    static u64 unshift_epoch = ~0ull;
+    static float unshift_x = 0, unshift_y = 0;
+    static thread_local bool in_unshift = false;
+    static const bool trace_shift = std::getenv("HOTD3_TRACE_SHIFT") != nullptr;  // (development)
+    if (!keep_shift && !in_unshift && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 && d_in.tex_used && d_in.tex[0].w == 640 &&
         d_in.tex[0].h == 480 && rendered_texture(d_in.tex[0])) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         for (const Vertex& v : tris) {
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
             y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
         }
-        const float ox = std::round(x0 + 0.5f) , oy = std::round(y0 + 0.5f);  // (vertices sit half a pixel in: -0.5 is no shift)
+        const float ox = std::round(x0), oy = std::round(y0);  // (the game's full-screen quads sit at 1/32: 0.03 is no shift)
         if (std::fabs(x1 - x0 - 640.0f) < 0.6f && std::fabs(y1 - y0 - 480.0f) < 0.6f && (ox != 0.0f || oy != 0.0f) && std::fabs(ox) <= 16.0f &&
             std::fabs(oy) <= 16.0f) {
+            if (trace_shift) {  // (each change of it)
+                static float wx = 0, wy = 0;
+                if (ox != wx || oy != wy) std::fprintf(stderr, "[shift] frame %llu: the picture's copy at %g,%g (%.3f,%.3f)\n", (unsigned long long)g_epoch, ox, oy, x0, y0), wx = ox, wy = oy;
+            }
+            unshift_base = d_in.surf.color_base, unshift_epoch = g_epoch, unshift_x = ox, unshift_y = oy;
             std::vector<Vertex> back = tris;
             for (Vertex& v : back) { v.x -= ox; v.y -= oy; }
+            in_unshift = true;
             draw(d_in, back);
+            in_unshift = false;
+            return;
+        }
+    }
+    if (!keep_shift && !in_unshift && unshift_epoch == g_epoch && d_in.surf.color_base == unshift_base && d_in.surf.width == 640 &&
+        d_in.surf.height == 480 && !tris.empty()) {
+        bool flat = tris.size() <= 384;
+        for (size_t i = 0; flat && i < tris.size(); ++i) flat = screen_layer_w(tris[i].w, tris.front().w);
+        // (Not a whole picture laid exactly on the shown one -- a second 640x480 copy the game puts at 0,0, unshifted,
+        // seen in a game: moved, it would leave a strip bare at one edge. The letterbox bars are shifted like the
+        // text -- the top one at -2..62 with the copy at 0,-2 -- and go back with it.)
+        if (flat) {
+            float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+            for (const Vertex& v : tris) { x0 = std::min(x0, v.x); x1 = std::max(x1, v.x); y0 = std::min(y0, v.y); y1 = std::max(y1, v.y); }
+            if (std::fabs(x0) < 0.6f && std::fabs(y0) < 0.6f && std::fabs(x1 - 640.0f) < 0.6f && std::fabs(y1 - 480.0f) < 0.6f) flat = false;
+        }
+        if (trace_shift) {
+            // (Each kind of draw once: by its picture's size, its size and where it is.)
+            float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+            for (const Vertex& v : tris) { x0 = std::min(x0, v.x); x1 = std::max(x1, v.x); y0 = std::min(y0, v.y); y1 = std::max(y1, v.y); }
+            static std::vector<u64> told;
+            const u64 key = (u64(d_in.tex_used ? d_in.tex[0].w : 0) << 48) ^ (u64(d_in.tex_used ? d_in.tex[0].h : 0) << 36) ^ (u64(int(x0) & 0xFFF) << 24) ^ (u64(int(y0) & 0xFFF) << 12) ^
+                            u64(int(x1 - x0) & 0xFFF) ^ (u64(flat) << 63);
+            if (told.size() < 600 && std::find(told.begin(), told.end(), key) == told.end()) {
+                told.push_back(key);
+                std::fprintf(stderr, "[shift] frame %llu: after the copy (%g,%g), %zu vertices at %.1f,%.1f-%.1f,%.1f w %g tex %dx%d: %s\n", (unsigned long long)g_epoch, unshift_x, unshift_y,
+                             tris.size(), x0, y0, x1, y1, tris.front().w, d_in.tex_used ? int(d_in.tex[0].w) : 0, d_in.tex_used ? int(d_in.tex[0].h) : 0, flat ? "moved back" : "left");
+            }
+        }
+        if (flat) {
+            std::vector<Vertex> back = tris;
+            for (Vertex& v : back) { v.x -= unshift_x; v.y -= unshift_y; }
+            in_unshift = true;
+            draw(d_in, back);
+            in_unshift = false;
+            return;
+        }
+    }
+    // The cutscene letterbox bars reach the picture's edges. The game draws them a little off -- the bottom one at
+    // 414-478, the top at -2..62 (an F9 capture), or starting 2 in from the left -- which left a strip of the scene
+    // showing at that edge: 9 rows at the bottom of a 4K window, or a sliver at the left (Harry: "the borders now
+    // has something weird going on at the bottom"). Wide, short bars at the top or bottom edge, plain or with the
+    // bars' black picture: stretched 4 past each edge they're near.
+    static thread_local bool in_bar = false;
+    if (!in_bar && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 &&
+        (!(d_in.tex_used && d_in.tex[0].enabled) || (d_in.tex[0].w == 8 && d_in.tex[0].h == 8))) {  // (the bars' 8x8 black)
+        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+        for (const Vertex& v : tris) {
+            x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
+            y0 = std::min(y0, v.y); y1 = std::max(y1, v.y);
+        }
+        // (However far off the edge: as the bars slide away their near edge is well past it, and the sliver at the
+        // left showed again until they'd gone -- Harry: "you can still see the cutout".)
+        const bool top = y0 <= 6.0f, bottom = y1 >= 474.0f;
+        // (Any height: as a cutscene ends the bars can meet in the middle for a frame, each half the screen high,
+        // and the bottom one, too tall to count, left a strip of the scene under it -- Harry's frame-step screenshot of
+        // a black frame with a grey line along the bottom. And one quad over the whole height, black, the same.)
+        if (x1 - x0 >= 600.0f && x1 - x0 < 660.0f && (top || bottom)) {
+            std::vector<Vertex> wide = tris;
+            for (Vertex& v : wide) {
+                if (x0 <= 16.0f && v.x <= x0 + 0.5f) v.x -= 4.0f + std::max(0.0f, x0);
+                if (x1 >= 624.0f && v.x >= x1 - 0.5f) v.x += 4.0f + std::max(0.0f, 640.0f - x1);
+                if (top && v.y <= y0 + 0.5f) v.y -= 4.0f + std::max(0.0f, y0);
+                if (bottom && v.y >= y1 - 0.5f) v.y += 4.0f + std::max(0.0f, 480.0f - y1);
+            }
+            in_bar = true;
+            draw(d_in, wide);
+            in_bar = false;
             return;
         }
     }
@@ -3333,7 +3943,7 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     ps.emplace(g_prof_prog);
     g_trace_path = "cpu";
     setup_draw(d, program_for(d));  // culled on the CPU: no face culling here
-    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d) || hidden_first_continue(d)) return;
+    if (hidden_board_id(d) || hidden_bar(d) || hidden_subtitle(d) || hidden_prompt(d) || hidden_first_continue(d)) return;
     trace_subt(d);
 
     ps.emplace(g_prof_vbo);
@@ -3683,7 +4293,7 @@ bool draw_gpu(const DrawState& d, const GpuArrays& arr, const std::vector<u32>& 
     std::optional<ProfScope> ps;
     setup_draw(d, prog);
     trace_subt(d);
-    if (hidden_bar(d) || hidden_subtitle(d)) return true;
+    if (hidden_bar(d) || hidden_subtitle(d) || hidden_prompt(d)) return true;
     ps.emplace(g_prof_vbo);
 
     // Face culling on the GPU (NV2A meaning; the device maps it to its own orientation).
@@ -3998,6 +4608,73 @@ bool draw_vp(const DrawState& d, const FfState& f, const GpuArrays& arr, const s
 namespace {
 }  // namespace
 
+// The AI partner's subtitles (ai_subtitles.h): drawn blended into the shown picture, at the game's scale, as the
+// game's own are (their box is see-through).
+void draw_picture_subtitles(dev::Tex target, int w, int h, int game_w, int game_h) {
+    if (game_w != 640 || game_h != 480 || w <= 0 || h <= 0) return;
+    const std::vector<uint8_t>* rgba = nullptr;
+    int sw = 0, sh = 0;
+    float gx = 0, gy = 0;
+    uint64_t ver = 0;
+    if (!ai_subtitles::picture(rgba, sw, sh, gx, gy, ver) || !rgba || sw <= 0 || sh <= 0) return;
+    static dev::Program prog;
+    static dev::Tex tex;
+    static int tw = 0, th = 0;
+    static uint64_t tver = ~0ull;
+    if (!prog) {
+        prog = g_dev->program(
+            "#version 450\nlayout(std140, binding = 0) uniform B { vec4 uRect; };\n"
+            "layout(location = 0) out vec2 vTex;\n"
+            "void main() {\n"
+            "    const vec2 c[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(0,1), vec2(1,0), vec2(1,1), vec2(0,1));\n"
+            "    vec2 q = c[VERTEX_ID];\n"
+            "    vTex = q;\n"
+            "    gl_Position = vec4(mix(uRect.xy, uRect.zw, q), 0.0, 1.0);\n"
+            "}\n",
+            "#version 450\nlayout(binding = 4) uniform sampler2D img;\n"
+            "layout(location = 0) in vec2 vTex;\nlayout(location = 0) out vec4 oColor;\n"
+            "void main() { oColor = texture(img, vTex); }\n");
+        if (!prog) return;
+    }
+    if (!tex || tw != sw || th != sh || tver != ver) {
+        if (tex && (tw != sw || th != sh)) g_dev->destroy_texture(tex), tex = dev::Tex{};
+        if (!tex) tex = g_dev->create_texture(sw, sh, 1, dev::Fmt::BGRA8);
+        std::vector<uint32_t> px(size_t(sw) * size_t(sh));
+        for (size_t i = 0; i < px.size(); ++i) {  // premultiplied
+            const uint8_t* q = &(*rgba)[i * 4];
+            const uint32_t a = q[3];
+            px[i] = a << 24 | (q[0] * a / 255) << 16 | (q[1] * a / 255) << 8 | (q[2] * a / 255);
+        }
+        g_dev->upload(tex, 0, 0, 0, 0, sw, sh, px.data(), px.size() * 4);
+        tw = sw, th = sh, tver = ver;
+    }
+    // (Game pixels to the window's: the 4:3 game picture in the middle of a wider one.)
+    const float k = float(h) / 480.0f, w43 = float(h) * 4.0f / 3.0f, off = (float(w) - w43) / 2.0f;
+    const float x0 = std::round(off + gx * k), y0 = std::round(gy * k), x1 = x0 + float(sw) * k, y1 = y0 + float(sh) * k;
+    g_dev->set_target(target, dev::Tex{}, w, h);
+    dev::Slice ubo;
+    float* r = reinterpret_cast<float*>(g_dev->stream(16, g_dev->ubo_align(), ubo));
+    if (!r) return;
+    r[0] = x0 / float(w) * 2.0f - 1.0f;
+    r[1] = y0 / float(h) * 2.0f - 1.0f;
+    r[2] = x1 / float(w) * 2.0f - 1.0f;
+    r[3] = y1 / float(h) * 2.0f - 1.0f;
+    dev::DrawCall dc;
+    dc.prog = prog;
+    dc.ubo0 = ubo;
+    dc.tex[0] = tex;
+    // (HUD Scale Filtering: point sampling keeps the letters' hard pixels, as the game's own HUD text -- Harry.)
+    static const bool sharp = [] { const char* e = std::getenv("HOTD3_HUD_FILTER"); return !e || std::strcmp(e, "linear") != 0; }();
+    dc.samp[0].min = dc.samp[0].mag = sharp ? dev::kNearest : dev::kLinear;
+    dc.samp[0].mip = dev::kMipNone;
+    dc.rs.blend = true;
+    dc.rs.blend_src = dev::kOne;
+    dc.rs.blend_dst = dev::kOneMinusSrcAlpha;
+    dc.first = 0;
+    dc.count = 6;
+    g_dev->draw(dc);
+}
+
 // Copy a displayed surface into the next display slot and publish it for the window.
 // Image crosshairs (the game's gun marks, custom images): drawn blended into the shown picture, so their
 // soft, partly transparent edges look as in the game (the window overlay can only copy pixels).
@@ -4246,6 +4923,7 @@ void publish(const ColorSurface& cs) {
         if (!compose_smooth_hud(cs.tex, have_scene ? pre->second.tex : dev::Tex{}, sl.tex, w, h)) g_dev->copy_region(cs.tex, sl.tex, 0, 0, std::min(w, cs.gw), std::min(h, cs.gh));
     } else if (aa_done || !scene_3d || !smaa::apply(*g_dev, cs.tex, sl.tex, w, h)) g_dev->copy(cs.tex, sl.tex, w, h);
     if (contrast_on()) apply_contrast(sl.tex, w, h);
+    draw_picture_subtitles(sl.tex, w, h, int(cs.desc.width), int(cs.desc.height));
     draw_picture_crosshairs(sl.tex, w, h, int(cs.desc.width), int(cs.desc.height));
     g_smaa_dirty[cs.desc.color_base] = false;
     const dev::Sync fence = g_dev->fence();  // visible to the window's context/queue
@@ -4253,6 +4931,7 @@ void publish(const ColorSurface& cs) {
     DisplayFrame& f = g_published[cs.desc.color_base & (mem::kRamSize - 1)];
     g_dev->release(f.fence);  // superseded before the window used it
     f = DisplayFrame{sl.tex, w, h, cs.desc.width, cs.desc.height, slot, fence, cs.bytes(), 0};
+    f.at_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 // Stutter log (always on): a frame that took much longer than 1/60 s is written to the log with the
@@ -4289,6 +4968,10 @@ void log_slow_frame() {
     u32 irq_isr = 0;
     take_gpu_frame_stats(gpu_busy, flip_stall);
     kernel::ke::take_irq_latency(irq_lat, irq_isr);
+    // (Draws that waited for a shader or pipeline met for the first time: ShaderWait, device.h. Issue 32: frames of
+    // 100-480 ms with "renderer 380 ms: nothing big" all through a first playthrough on an AMD card.)
+    const double shader_wait_ms = double(dev::g_shader_wait_ns.exchange(0, std::memory_order_relaxed)) / 1e6;
+    const unsigned shader_waits = dev::g_shader_waits.exchange(0, std::memory_order_relaxed);
     // (Not the first frames, while everything starts up.)
     // (HOTD3_TRACE_HITCH: every frame over 20 ms -- the game's slowdown is frames of 33 ms, two refreshes.)
     static const bool trace = std::getenv("HOTD3_TRACE_HITCH") != nullptr;
@@ -4303,6 +4986,11 @@ void log_slow_frame() {
             std::snprintf(b, sizeof b, " %s %.0f ms", ps[i]->name, d[i]);
             r += b;
         }
+    }
+    if (shader_wait_ms >= 2.0) {
+        char b[96];
+        std::snprintf(b, sizeof b, " waiting for %u new shader%s to build %.0f ms", shader_waits, shader_waits == 1 ? "" : "s", shader_wait_ms);
+        r += b;
     }
     // Outside the renderer: the game's file reads (host time), and the longest single hold of the guest lock
     // (one guest thread running without a break: the game's own work, or a host call made under the lock).
@@ -4346,6 +5034,83 @@ std::string take_load_report() {
                   (unsigned long long)(g_n_dl_reshape - p_dlr), (unsigned long long)(g_n_up_new - p_upn), (unsigned long long)(g_n_up_changed - p_upc));
     p_fb = g_n_fb_copy; p_dlf = g_n_dl_flip; p_dls = g_n_dl_sync; p_dlr = g_n_dl_reshape; p_upn = g_n_up_new; p_upc = g_n_up_changed;
     return r + b;
+}
+
+// The AI Partner's depth probe (end of a frame): each asked-for point's depth in the scene's depth buffer, drawn
+// into a small colour texture (one pixel each, the depth's 24 bits in its colour bytes, as alias_zeta does) and
+// read back without waiting; the result is taken up at a later frame's end. Draws nothing in the picture.
+void run_depth_probe() {
+    constexpr int kMax = 256;
+    static dev::Tex out;
+    static u32 rid = 0;
+    static std::vector<DepthProbe> in_flight;
+    if (rid) {
+        if (const void* px = g_dev->read_poll(rid, false)) {
+            const u8* b = static_cast<const u8*>(px);
+            for (size_t i = 0; i < in_flight.size(); ++i) {
+                const u8* q = b + i * 4;  // BGRA8: B = z bits 8-15, G = z bits 0-7, R = z bits 16-23
+                in_flight[i].depth = float(u32(q[1]) | u32(q[0]) << 8 | u32(q[2]) << 16) / 16777215.0f;
+            }
+            g_dev->read_release(rid);
+            rid = 0;
+            std::lock_guard lk(g_probe_m);
+            g_probe_done = std::move(in_flight);
+        } else return;  // still on its way
+    }
+    static u64 probed = ~0ull;  // once a frame: before its first depth clear after the scene, or at its end
+    if (probed == g_epoch) return;
+    if (!g_ai_active.load(std::memory_order_relaxed) || !g_scene_zeta || g_scene_zeta_epoch != g_epoch) return;
+    {
+        std::lock_guard lk(g_probe_m);
+        in_flight = g_probe_want;
+        probed = g_epoch;
+    }
+    if (in_flight.empty()) return;
+    if (in_flight.size() > kMax) in_flight.resize(kMax);
+    static dev::Program prog;
+    if (!prog)
+        prog = g_dev->program(
+            "#version 450\n"
+            "void main() {\n"
+            "    vec2 p = vec2((VERTEX_ID << 1) & 2, VERTEX_ID & 2);\n"
+            "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+            "}\n",
+            "#version 450\n"
+            "layout(std140, binding = 0) uniform B { vec4 uPt[256]; };\n"
+            "layout(binding = 4) uniform sampler2D depthTex;\n"
+            "layout(location = 0) out vec4 oColor;\n"
+            "void main() {\n"
+            "    int i = clamp(int(gl_FragCoord.x), 0, 255);\n"
+            "    ivec2 sz = textureSize(depthTex, 0);\n"
+            "    ivec2 at = clamp(ivec2(uPt[i].xy), ivec2(0), sz - 1);\n"
+            "    uint z = min(uint(clamp(texelFetch(depthTex, at, 0).r, 0.0, 1.0) * 16777215.0 + 0.5), 16777215u);\n"
+            "    oColor = vec4(float((z >> 16) & 255u), float(z & 255u), float((z >> 8) & 255u), 1.0) / 255.0;\n"
+            "}\n");
+    if (!prog) return;
+    if (!out) out = g_dev->create_texture(kMax, 1, 1, dev::Fmt::BGRA8);
+    dev::Slice ubo;
+    u8* p = g_dev->stream(16 * kMax, g_dev->ubo_align(), ubo);
+    if (!p) return;
+    float u[4 * kMax] = {};
+    for (size_t i = 0; i < in_flight.size(); ++i) {
+        // Game pixels to the depth buffer's: the 4:3 picture is in the middle of a widened one.
+        u[4 * i] = float(g_scene_zw) * 0.5f + (in_flight[i].x - 320.0f) * float(g_scale);
+        u[4 * i + 1] = in_flight[i].y * float(g_scale);
+        (void)g_scene_zh;
+    }
+    std::memcpy(p, u, sizeof u);
+    g_dev->set_target(out, dev::Tex{}, kMax, 1);
+    dev::DrawCall dc;
+    dc.prog = prog;
+    dc.ubo0 = ubo;
+    dc.tex[0] = g_scene_zeta;
+    dc.samp[0].min = dc.samp[0].mag = dev::kNearest;
+    dc.samp[0].mip = dev::kMipNone;
+    dc.first = 0;
+    dc.count = 3;
+    const bool ok = g_dev->draw(dc);
+    if (g_cur_color_tex) g_dev->set_target(g_cur_color_tex, g_cur_zeta_tex, g_cur_gw, g_cur_gh);  // back to the game's target
+    if (ok) rid = g_dev->read_start(out, kMax, 1);
 }
 
 void flush() {
@@ -4393,6 +5158,12 @@ void flush() {
         g_bar_h.store(b, std::memory_order_relaxed);
         g_cut_zoom.store(b > 0.5f ? std::min(480.0f / (480.0f - 2.0f * b), 1.6f) : 1.0f, std::memory_order_relaxed);
     }
+    {
+        std::lock_guard lk(g_ai_targets_m);
+        if (g_ai_targets_frame == g_epoch) g_ai_targets_last.swap(g_ai_targets_building), g_ai_targets_building.clear();
+        else g_ai_targets_last.clear();
+        g_ai_targets_last_frame = g_epoch;
+    }
     ++g_epoch;
     g_epoch_now.store(g_epoch, std::memory_order_relaxed);
     // Textures not drawn with for two minutes give their GPU copy back (made again from the game's memory if
@@ -4401,20 +5172,35 @@ void flush() {
     // (loads of several seconds, then VK_ERROR_OUT_OF_DEVICE_MEMORY -- Harry's 24 h log on a Radeon RX 550).
     // HOTD3_TEX_KEEP=frames changes the two minutes (0: keep everything, as before).
     static const u64 keep = [] { const char* e = std::getenv("HOTD3_TEX_KEEP"); return e ? u64(std::atoll(e)) : 7200ull; }();
-    if (keep && g_epoch % 600 == 0) {
+    // A few entries a frame, at most one freed: freeing all of them at once every 600 frames put a 35-50 ms renderer
+    // hitch exactly every 10 seconds in a busy scene (frames 15601, 16201, 17401 in Harry's build 53 log), each
+    // freed texture waiting on the draw thread (destroy_texture drains it). A full pass over a few thousand entries
+    // still takes well under the two minutes.
+    if (keep && !g_textures.empty()) {
+        static std::array<u32, 7> resume{};
+        static bool have_resume = false;
         static u64 freed_total = 0, last_log = 0;
-        size_t live = 0, freed = 0;
-        for (auto& [key, c] : g_textures) {
-            if (!c.tex) continue;
-            if (c.epoch != ~0ull && c.epoch + keep < g_epoch) {
+        auto it = have_resume ? g_textures.lower_bound(resume) : g_textures.begin();
+        bool freed = false;
+        for (int n = 0; n < 32; ++n) {
+            if (it == g_textures.end()) it = g_textures.begin();
+            auto& c = it->second;
+            if (c.tex && c.epoch != ~0ull && c.epoch + keep < g_epoch) {
                 g_dev->destroy_texture(c.tex);
                 c.tex = {};
-                ++freed;
-            } else ++live;
+                ++freed_total;
+                freed = true;
+                ++it;
+                break;
+            }
+            ++it;
         }
-        freed_total += freed;
+        have_resume = it != g_textures.end();
+        if (have_resume) resume = it->first;
         if (freed && (!last_log || g_epoch - last_log >= 36000)) {  // (at most a line every ten minutes)
             last_log = g_epoch;
+            size_t live = 0;
+            for (const auto& [key, c] : g_textures) live += c.tex ? 1 : 0;
             std::fprintf(stderr, "[tex] %zu textures in use, %llu unused ones freed so far (%zu places seen)\n", live,
                          (unsigned long long)freed_total, g_textures.size());
         }
@@ -4516,6 +5302,12 @@ bool display_frame(u32 base, DisplayFrame& out) {
     return true;
 }
 
+s64 published_at_ns(u32 base) {
+    std::lock_guard lk(g_display_m);
+    auto it = g_published.find(base & (mem::kRamSize - 1));
+    return it == g_published.end() ? 0 : it->second.at_ns;
+}
+
 void display_done(int slot, dev::Sync fence) {
     std::lock_guard lk(g_display_m);
     if (slot < 0 || slot >= kSlots) { g_dev->release(fence); return; }
@@ -4543,7 +5335,10 @@ void note_scanout(u32 phys) {
 }  // namespace hotd3::gpu::pgraph::glb
 
 namespace hotd3::gpu::pgraph::glb {
-void set_time_attack(bool on) { g_time_attack.store(on, std::memory_order_relaxed); }
+void set_time_attack(bool on) {
+    g_time_attack.store(on, std::memory_order_relaxed);
+    if (int no = 0; (on || time_attack_mode()) && g_title_swaps_state.compare_exchange_strong(no, 1)) std::thread(load_title_swaps).detach();
+}
 bool shells_shown(int p) {
     // (Or its RELOAD prompt: the shells are gone while the shotgun is empty, and the crosshair went with them.)
     const u64 now = g_epoch_now.load(std::memory_order_relaxed);
@@ -4553,11 +5348,81 @@ bool shells_shown(int p) {
 // The crosshair hides as a cutscene starts: the game still draws the shells for a few frames under the
 // letterbox bars, so it showed for up to a fifth of a second (an F9 capture). Hidden for the cutscene's first
 // half second, and after that while the shells are gone (letterboxed boss fights keep their shells).
+int chapter_grade(int p) {
+    const u64 at = g_grade_epoch[p & 1].load(std::memory_order_relaxed);
+    return at != ~0ull && g_epoch_now.load(std::memory_order_relaxed) <= at + 2 ? g_grade_seen[p & 1].load(std::memory_order_relaxed) : -1;
+}
+bool choice_screen_up(int kind) {
+    const u64 at = g_screen_epoch[kind & 1].load(std::memory_order_relaxed);
+    return at != ~0ull && g_epoch_now.load(std::memory_order_relaxed) <= at + 2;
+}
+bool end_rank_ss(int p) {
+    const u64 at = g_ss_epoch[p & 1].load(std::memory_order_relaxed);
+    return at != ~0ull && g_epoch_now.load(std::memory_order_relaxed) <= at + 2;
+}
+bool bonus_popup() {
+    const u64 at = g_bonus_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && g_epoch_now.load(std::memory_order_relaxed) <= at + 2;
+}
 bool cutscene_hides_crosshair(int p) {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed), cut = g_cutscene_epoch.load(std::memory_order_relaxed),
               start = g_cutscene_start.load(std::memory_order_relaxed), sh = g_shells_epoch[p & 1].load(std::memory_order_relaxed);
     if (start == ~0ull || cut + 2 < now) return false;
     return now - std::min(now, start) < 30 || sh == ~0ull || sh + 2 < now;
+}
+// For pgraph.cpp, before the vertices are processed: whether this draw's screen bounds are wanted -- a texture the AI
+// shoots at (by the content hash of a texture already seen at that place), or a frame HOTD3_TRACE_AI_DRAWS traces.
+bool ai_bounds_wanted(const detail::DrawState& d) {
+    const auto& tr = ai_trace_frames();
+    if (tr[2] && g_epoch >= tr[0] && g_epoch <= tr[1] && (g_epoch - tr[0]) % tr[2] == 0) return true;
+    if (!g_ai_active.load(std::memory_order_relaxed) || d.tex_used < 1 || !d.tex[0].enabled || !ai_target_texture(~0ull)) return false;
+    const Texture& t = d.tex[0];
+    const std::array<u32, 7> key{t.base, t.fmt, t.w, t.h, t.pitch, (t.linear ? 1u : 0u) | (t.cube ? 2u : 0u) | (t.levels << 4) | (t.log_d << 12),
+                                 t.fmt == 0x0B ? t.palette : 0u};
+    const auto it = g_textures.find(key);
+    if (it == g_textures.end()) return false;
+    if (it->second.hash == 0x7a7e573b37253118ull) return true;  // (the BOSS bar's red meter: a flat draw)
+    return !d.flat2d && (ai_target_texture(it->second.hash) || ai_target_texture(it->second.shape));
+}
+bool ai_mark_wanted() { return g_ai_active.load(std::memory_order_relaxed) && boss_bar_shown(); }
+void set_ai_active(bool on) { g_ai_active.store(on, std::memory_order_relaxed); }
+void ai_depth_probe(std::vector<DepthProbe> pts) {
+    std::lock_guard lk(g_probe_m);
+    g_probe_want = std::move(pts);
+}
+std::vector<DepthProbe> ai_depth_results() {
+    std::lock_guard lk(g_probe_m);
+    return g_probe_done;
+}
+std::vector<AiBox> ai_targets() {
+    std::lock_guard lk(g_ai_targets_m);
+    return g_ai_targets_last;
+}
+float boss_red() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_boss_red_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 30 ? g_boss_red.load(std::memory_order_relaxed) : -1.0f;
+}
+float boss_green() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_boss_green_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 30 ? g_boss_green.load(std::memory_order_relaxed) : -1.0f;
+}
+int p2_character() { return g_p2_char.load(std::memory_order_relaxed); }
+bool boss_bar_shown() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_boss_bar_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 30;  // (half a second: it may blink)
+}
+bool rescue_coming(int p) {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_surv_epoch[p & 1].load(std::memory_order_relaxed),
+              st = g_surv_start[p & 1].load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 6 && st != ~0ull && now <= st + 150;  // (2.5 s at most: the word is up long before)
+}
+bool twin_shot_shown(int p) {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_twin_epoch[p & 1].load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 6;
+}
+bool rescue_text_shown() {
+    const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_rescue_epoch.load(std::memory_order_relaxed);
+    return at != ~0ull && now <= at + 6;
 }
 bool rescue_shown() {
     const u64 now = g_epoch_now.load(std::memory_order_relaxed), at = g_rescue_epoch.load(std::memory_order_relaxed),

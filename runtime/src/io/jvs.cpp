@@ -129,6 +129,7 @@ static bool turbo_on() {
     static const bool on = std::getenv("HOTD3_CHEAT_TURBO") && std::atoi(std::getenv("HOTD3_CHEAT_TURBO")) != 0;
     return on;
 }
+static bool g_ai_on[2] = {false, false}, g_ai_trigger[2] = {false, false}, g_ai_pump[2] = {false, false}, g_ai_start[2] = {false, false};
 static bool trigger_held(int p) { return scripted() ? g_state.gun[p].trigger : g_q.trigger[p].shown(); }
 
 // Deterministic mode: what the game sees this frame (det_latch).
@@ -146,6 +147,13 @@ CabinetState state() {
             st.gun[p].change = g_q.change[p].shown();
             st.gun[p].start = g_q.start[p].shown();
             st.coin[p] = g_q.coin[p].shown();
+        }
+    for (int p = 0; p < 2; ++p)
+        if (g_ai_on[p]) {  // (the AI player's gun: its own trigger, pump and start)
+            st.gun[p].trigger = g_ai_trigger[p];
+            st.gun[p].change = g_ai_pump[p];
+            st.gun[p].pedal = false;
+            st.gun[p].start = g_ai_start[p];
         }
     for (int p = 0; p < 2; ++p)
         if (hotd3::debug_start_pressed(p)) st.gun[p].start = true;  // (debug mode: Stage Selection)
@@ -292,8 +300,22 @@ void script_tick(uint64_t vblank) {
     }
 }
 
+void set_ai_gun(int p, bool on, float x, float y, bool trigger, bool pump, bool start) {
+    std::lock_guard lk(g_m);
+    p &= 1;
+    g_ai_on[p] = on;
+    if (!on) return;
+    GunState& g = g_state.gun[p];
+    set_aim(g, x / 640.0f, y / 480.0f);
+    g.offscreen = false;
+    g_ai_trigger[p] = trigger;
+    g_ai_pump[p] = pump;
+    g_ai_start[p] = start;
+}
+
 void set_player(int p, float x, float y, bool offscreen) {
     std::lock_guard lk(g_m);
+    if (g_ai_on[p & 1]) return;
     GunState& g = g_state.gun[p & 1];
     set_aim(g, x / 640.0f, y / 480.0f);
     g.offscreen = offscreen;
@@ -357,6 +379,17 @@ static PadFrame det_local(int p) {
     if (g.offscreen) f.bits |= kPadOffscreen;
     if (g_state.test) f.bits |= kPadTest;
     if (p == 0 ? g_state.service : g_state.service2) f.bits |= kPadService;  // (each side's own SERVICE)
+    // (HOTD3_AI_IN_DET, development: the AI's gun and Stage Selection's START presses in deterministic mode, for a
+    // test of the AI on a slow machine -- see ai_player.cpp both_mode. Never in netplay.)
+    if (static const bool ai_det = std::getenv("HOTD3_AI_IN_DET") != nullptr; ai_det && !netplay::sync_active()) {
+        if (g_ai_on[p]) {
+            f.bits &= uint8_t(~(kPadTrigger | kPadPedal | kPadChange | kPadStart));
+            if (g_ai_trigger[p]) f.bits |= kPadTrigger;
+            if (g_ai_pump[p]) f.bits |= kPadChange;
+            if (g_ai_start[p]) f.bits |= kPadStart;
+        }
+        if (hotd3::debug_start_pressed(p)) f.bits |= kPadStart;
+    }
     if (netplay::pause_wanted()) {  // (netplay pause menu: this player presses nothing meanwhile)
         f.bits &= kPadOffscreen;
         f.flags |= kPadFlagPause;

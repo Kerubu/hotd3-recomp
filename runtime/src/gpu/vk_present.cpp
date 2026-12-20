@@ -118,7 +118,15 @@ Buf make_buf(size_t size, VkBufferUsageFlags usage) {
     vkGetBufferMemoryRequirements(g_dev, b.buf, &mr);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = mr.size;
-    ai.memoryTypeIndex = dev::vk::memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    ai.memoryTypeIndex = UINT32_MAX;
+    // (One the GPU writes and the CPU reads -- the pause screen's picture, the netplay stream's: memory the CPU caches,
+    // where there is such. Uncached, reading back a 5120x2880 picture took ~400 ms -- Harry: "pressing the Pause key
+    // has a delay before showing the menu", "present 419.0 ms" in his log.)
+    if (usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+        ai.memoryTypeIndex = dev::vk::memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                                                         VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX)
+        ai.memoryTypeIndex = dev::vk::memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     VKCHECK(vkAllocateMemory(g_dev, &ai, nullptr, &b.mem));
     VKCHECK(vkBindBufferMemory(g_dev, b.buf, b.mem, 0));
     VKCHECK(vkMapMemory(g_dev, b.mem, 0, VK_WHOLE_SIZE, 0, &b.map));
@@ -378,6 +386,11 @@ dev::Sync take_texture(dev::Tex t, int w, int h, dev::Sync ready) {
 
 void take_ram(const void* bgra, int w, int h) {
     wait_presenter(g_cb_value[g_frame]);  // the staging buffer's last upload is done
+    // (Any size: the pause menu's dimmed copy of the picture is the picture's own size, not guest RAM's 640x480.)
+    if (g_staging[g_frame].size < size_t(w) * size_t(h) * 4) {
+        destroy_buf(g_staging[g_frame]);
+        g_staging[g_frame] = make_buf(size_t(w) * size_t(h) * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    }
     std::memcpy(g_staging[g_frame].map, bgra, size_t(w) * size_t(h) * 4);
     g_ram_pending = true;
     g_ram_w = w;

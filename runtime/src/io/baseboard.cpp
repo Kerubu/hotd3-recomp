@@ -13,6 +13,7 @@
 #include "io/jvs.h"
 #include "io/outputs.h"
 #include "log.h"
+#include "settings.h"
 #include "io/ohci.h"
 #include "io/usb.h"
 
@@ -44,6 +45,7 @@ void apply_coin();
 void apply_game_assignments();
 void apply_region_mark();
 void apply_language();
+void apply_pad_gun_adjustment();
 
 void load_eeproms() {
     const char* dir = std::getenv("HOTD3_BIOS_DIR");
@@ -105,6 +107,22 @@ const char* region_from_system() {
     return out;
 }
 
+// "system" for the game's language (and the launcher's): the first preferred locale's language, when it is one
+// the game has (German, French, Spanish, Italian); English otherwise.
+const char* language_from_system() {
+    int n = 0;
+    const char* out = "english";
+    if (SDL_Locale** l = SDL_GetPreferredLocales(&n)) {
+        if (n > 0 && l[0] && l[0]->language) {
+            const char* g = l[0]->language;
+            out = !SDL_strcasecmp(g, "de") ? "german" : !SDL_strcasecmp(g, "fr") ? "french" : !SDL_strcasecmp(g, "es") ? "spanish"
+                : !SDL_strcasecmp(g, "it") ? "italian" : "english";
+        }
+        SDL_free(l);
+    }
+    return out;
+}
+
 // First start (the 24LC024's upper half is blank: the board dumps don't have it): the game's settings
 // block there, "HOD4EEP0" (u16 size in dwords, 16; u16 byte sum of the 64 data bytes; then the data), is
 // written with a gun adjustment that suits a mouse in a window better than the factory one -- the same
@@ -153,10 +171,20 @@ void apply_region() {
 // (0 common, 1 individual), [4] service type, [6] coin/credit setting (1-9, 10 = free play),
 // [7] free play, [8..B] that setting's coins/credits (checked against the game's table).
 // "auto" leaves what the dump or the game last saved.
+// HOTD3_SET_CREDITS (launcher: Set credits, Harry's): the game starts with 1-9 credits every time, free play off
+// and 1 coin to 1 credit, the coin buttons do nothing (poll_coins), and the save keeps the credits it had before
+// (ensure_backup, save_sram). 0: off. (Off in netplay and the Debug runs: main.cpp, netplay.cpp.)
+int set_credits() {
+    const char* e = std::getenv("HOTD3_SET_CREDITS");
+    const int n = e && *e ? std::atoi(e) : 0;
+    return n >= 1 && n <= 9 ? n : 0;
+}
+
 void apply_coin() {
     const char* fp = std::getenv("HOTD3_FREE_PLAY");
     const char* ch = std::getenv("HOTD3_COIN_CHUTE");
-    const int free_play = !fp || !*fp || !std::strcmp(fp, "auto") ? -1 : !std::strcmp(fp, "on") || !std::strcmp(fp, "1");
+    const int set = set_credits();
+    const int free_play = set ? 0 : !fp || !*fp || !std::strcmp(fp, "auto") ? -1 : !std::strcmp(fp, "on") || !std::strcmp(fp, "1");
     const int chute = !ch || !*ch || !std::strcmp(ch, "auto") ? -1 : !std::strcmp(ch, "individual");
     if (free_play < 0 && chute < 0) return;
     static const uint8_t kDefault[0x34] = {  // as the game writes it when the block is blank
@@ -174,7 +202,7 @@ void apply_coin() {
         // Free play off: the launcher's Coin to credit rate (HOTD3_COIN_RATE, the game's settings 1-9; its table
         // at 0x1C50E8, 4 values each: 2-5 are 2-5 coins for 1 credit, 6-9 1 coin for 2-5 credits -- tried in the game).
         int rate = 1;
-        if (const char* r = std::getenv("HOTD3_COIN_RATE"); r && std::atoi(r) >= 1 && std::atoi(r) <= 9) rate = std::atoi(r);
+        if (const char* r = std::getenv("HOTD3_COIN_RATE"); !set && r && std::atoi(r) >= 1 && std::atoi(r) <= 9) rate = std::atoi(r);
         if (free_play == 1) { coin[6] = 10; coin[7] = 1; }
         else if (free_play == 0) { coin[6] = uint8_t(rate); coin[7] = 0; }
         if (free_play == 1) { coin[8] = 1; coin[9] = 1; coin[10] = 0; coin[11] = 1; }  // setting 10: as setting 1
@@ -188,7 +216,7 @@ void apply_coin() {
         b[10] = uint8_t(sum); b[11] = uint8_t(sum >> 8);
     }
     static bool said = false;
-    if (!said) std::fprintf(stderr, "[baseboard] coin: free play %s, chute %s\n", fp ? fp : "auto", ch ? ch : "auto");
+    if (!said) std::fprintf(stderr, "[baseboard] coin: free play %s, chute %s\n", set ? "off (set credits)" : fp ? fp : "auto", ch ? ch : "auto");
     said = true;
 }
 
@@ -213,6 +241,67 @@ void apply_region_mark() {
     std::fprintf(stderr, "[baseboard] settings block (gun adjustment, game assignments) moved from region mark %u to %u\n", unsigned(was), unsigned(mark));
 }
 
+// The launcher's Game page (single player): HOTD3_GA_DIFFICULTY 0-4, HOTD3_GA_INITIAL_LIFE and HOTD3_GA_MAX_LIFE
+// 1-9, HOTD3_GA_VIOLENCE 0-2, HOTD3_GA_BLOOD 0-1, HOTD3_GA_ADVERTISE 0-1; "auto" or unset leaves that one as the
+// game last saved it (the test menu's choice). Only the ones set are written, each start.
+static void apply_own_game_assignments() {
+    static const char* const kEnv[6] = {"HOTD3_GA_DIFFICULTY", "HOTD3_GA_INITIAL_LIFE", "HOTD3_GA_MAX_LIFE",
+                                        "HOTD3_GA_VIOLENCE", "HOTD3_GA_BLOOD", "HOTD3_GA_ADVERTISE"};
+    int v[6];
+    bool any = false;
+    for (int i = 0; i < 6; ++i) {
+        const char* e = std::getenv(kEnv[i]);
+        v[i] = -1;
+        if (!e || !*e || !std::strcmp(e, "auto")) continue;
+        char* end = nullptr;
+        const long x = std::strtol(e, &end, 10);
+        if (end == e) continue;
+        v[i] = int(x);
+        any = true;
+    }
+    if (!any) return;
+    static const uint8_t kGameDefault[64] = {1, 1, 1, 0, 2, 0, 0, 0, 118, 0, 0, 0, 220, 0, 0, 0, 27, 0, 0, 0, 136, 0, 0, 0,
+                                             227, 0, 0, 0, 18, 0, 0, 0, 136, 0, 0, 0, 243, 0, 0, 0, 18, 0, 0, 0, 128, 0, 0, 0,
+                                             229, 0, 0, 0, 2, 2, 4, 1, 1, 0, 2, 128, 2, 128, 0, 0};
+    const size_t base = 0x80;  // (the first copy: the game goes by it)
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    bool ok = at(8) == 0x10 && at(9) == 0;
+    for (size_t i = 0; i < 8; ++i) ok = ok && at(i) == uint8_t("HOD4EEP0"[i]);
+    if (!ok) {
+        for (size_t i = 0; i < 8; ++i) at(i) = uint8_t("HOD4EEP0"[i]);
+        at(8) = 0x10; at(9) = 0;
+        for (size_t i = 0; i < 64; ++i) at(12 + i) = kGameDefault[i];
+    }
+    const uint8_t board = g_region[0x1F00];
+    if (board >= 1 && board <= 3) at(12) = board == 1 ? 2 : board == 2 ? 1 : 4;
+    if (v[0] >= 0) at(12 + 52) = uint8_t(std::clamp(v[0], 0, 4));
+    // (lives are stored minus one; max life is never below the initial life)
+    int life = std::clamp(int(at(12 + 53)) + 1, 1, 9), max_life = std::clamp(int(at(12 + 54)) + 1, 1, 9);
+    if (v[1] >= 0) life = std::clamp(v[1], 1, 9);
+    if (v[2] >= 0) max_life = std::clamp(v[2], 1, 9);
+    if (max_life < life) {
+        if (v[2] >= 0 && v[1] < 0) life = max_life;
+        else max_life = life;
+    }
+    at(12 + 53) = uint8_t(life - 1);
+    at(12 + 54) = uint8_t(max_life - 1);
+    if (v[3] >= 0) at(12 + 55) = uint8_t(std::clamp(v[3], 0, 2));
+    // (The Japan region only has green blood -- Harry: "it can only be set to green when set to Japan due to
+    // censorship"; the launcher hides the setting there.)
+    if (board == 1 && v[4] >= 0) v[4] = 1;
+    if (v[4] >= 0) at(12 + 56) = uint8_t(std::clamp(v[4], 0, 1));
+    if (v[5] >= 0) at(12 + 1) = uint8_t(std::clamp(v[5], 0, 1));
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum);
+    at(11) = uint8_t(sum >> 8);
+    static bool said = false;
+    if (!said)
+        std::fprintf(stderr, "[baseboard] game assignments from the launcher: difficulty %d, life %d of %d, violence %d, blood %d, advertise sound %d (-1: as saved)\n",
+                     v[0], life, max_life, v[3], v[4], v[5]);
+    said = true;
+}
+
 // HOTD3_GAME_ASSIGN (netplay: the host's game assignments, the same on both PCs) = "difficulty,initial life,
 // max life,violence,blood colour,advertise sound": the test menu's GAME ASSIGNMENTS. They live in the "HOD4EEP0"
 // block (see apply_default_gun_adjustment): data+52 difficulty 0-4 (VERY EASY .. VERY HARD), initial and max life
@@ -223,7 +312,7 @@ void apply_region_mark() {
 // first, from a block the game wrote; the gun adjustment in it is kept otherwise). data+2 is the LANGUAGE (apply_language).
 void apply_game_assignments() {
     const char* e = std::getenv("HOTD3_GAME_ASSIGN");
-    if (!e || !*e) return;
+    if (!e || !*e) { apply_own_game_assignments(); return; }
     int v[6] = {2, 3, 5, 1, 1, 1};  // the game's defaults: NORMAL, 3, 5, MEDIUM, GREEN, ON
     {
         int n = 0;
@@ -270,10 +359,11 @@ void apply_game_assignments() {
 // HOTD3_LANGUAGE (launcher: Game language): the test menu's GAME ASSIGNMENTS > LANGUAGE, data+2 of the "HOD4EEP0"
 // block: the index into the game's name table at 0x1A8880 (8 bytes each: 1 ENGLISH, 3 GERMAN, 4 FRENCH, 5 SPANISH,
 // 6 ITALIAN; the code at 0xAC464 reads it). Export only: Japan always plays in Japanese, the USA in English.
-// "auto" leaves what the game last saved (the test menu's choice).
+// "auto" leaves what the game last saved (the test menu's choice); "system" goes by the system's language.
 void apply_language() {
     const char* e = std::getenv("HOTD3_LANGUAGE");
     if (!e || !*e || !std::strcmp(e, "auto")) return;
+    if (!std::strcmp(e, "system")) e = language_from_system();
     const int v = !std::strcmp(e, "english") ? 1 : !std::strcmp(e, "german") ? 3 : !std::strcmp(e, "french") ? 4
                 : !std::strcmp(e, "spanish") ? 5 : !std::strcmp(e, "italian") ? 6 : 0;
     if (!v) return;
@@ -364,8 +454,50 @@ std::vector<uint8_t> default_rankings() {
     return v;
 }
 void save_file(const std::string& path, const std::vector<uint8_t>& data);
+// Set credits: the credit library's backup in the SRAM as the file had it before this run (put back at every save).
+// The library keeps it at 0x8000 and again at 0x8200: "ACBU0001", its size in dwords (0x7D), a 16-bit sum of its
+// bytes, then the 500 bytes of 0x4CBE18 in RAM -- a version byte, 8 on, each chute's 16 bytes (credits, the coins
+// towards the next credit, the coins per credit, two counts), and from 0x48 on the coin counts (bookkeeping).
+constexpr size_t kCreditAt = 0x8000, kCreditCopy = 0x200;
+std::vector<uint8_t> g_credits_before;  // (empty: Set credits off)
+void put_credits_back(std::vector<uint8_t>& file) {
+    if (!g_credits_before.empty()) std::copy(g_credits_before.begin(), g_credits_before.end(), file.begin() + kCreditAt);
+}
+// The block with n credits on chute 0 (and chute 1 with individual chutes), 1 coin each.
+void write_credits(int n, bool individual) {
+    // Individual chutes: the credits are split between the players (Credit sharing, HOTD3_CREDIT_SHARING: on, the
+    // default, or off: the full amount each), odd ones rounded down, at least 1 each.
+    const char* sh = std::getenv("HOTD3_CREDIT_SHARING");
+    if (individual && !(sh && !std::strcmp(sh, "off"))) n = std::max(1, n / 2);
+    for (size_t at = kCreditAt; at < kCreditAt + 2 * kCreditCopy; at += kCreditCopy) {
+        uint8_t* b = &g_sram[at];
+        if (std::memcmp(b, "ACBU0001", 8) || b[8] != 0x7D || b[9] != 0) {  // (none yet: a new one, as the game makes it)
+            std::memset(b, 0, 12 + 500);
+            std::memcpy(b, "ACBU0001", 8);
+            b[8] = 0x7D;
+        }
+        uint8_t* d = b + 12;
+        if (d[0] < 1) d[0] = 1;
+        for (int c = 0; c < 4; ++c) {
+            uint8_t* e = d + 8 + 16 * c;
+            std::memset(e, 0, 16);
+            e[0] = uint8_t(c == 0 || (c == 1 && individual) ? n : 0);
+            e[8] = 1;  // (coins per credit: the library throws the credits away unless it matches the setting)
+        }
+        unsigned sum = 0;
+        for (int i = 0; i < 500; ++i) sum += d[i];
+        b[10] = uint8_t(sum); b[11] = uint8_t(sum >> 8);
+    }
+}
+
 void save_sram() {
-    if (!g_table) { save_file(kSramFile, g_sram); return; }
+    if (!g_table) {
+        if (g_credits_before.empty()) { save_file(kSramFile, g_sram); return; }
+        std::vector<uint8_t> file = g_sram;
+        put_credits_back(file);
+        save_file(kSramFile, file);
+        return;
+    }
     const size_t kTimeAt = kSlots[g_table].at;
     const char* const kTimeTag = kSlots[g_table].tag;
     // (g_sram keeps the file's Time Attack block in step too, for whatever reads it next.)
@@ -376,6 +508,7 @@ void save_sram() {
     }
     std::vector<uint8_t> file = g_sram;
     std::copy(g_arcade_rankings.begin(), g_arcade_rankings.end(), file.begin() + kRankAt);
+    put_credits_back(file);
     save_file(kSramFile, file);
 }
 
@@ -393,7 +526,8 @@ void ensure_backup() {
         const bool ta = gm && !std::strcmp(gm, "time_attack");
         auto on = [](const char* k) { const char* e = std::getenv(k); return e && *e && std::strcmp(e, "0") != 0; };
         const bool cheats = on("HOTD3_CHEAT_AMMO") || on("HOTD3_CHEAT_LIVES") ||  // (the Heavy Cheats; Off Screen Reload is a light one -- Harry)
-                            on("HOTD3_CHEAT_TURBO") || on("HOTD3_CHEAT_INSTANT_RELOAD") || (std::getenv("HOTD3_DEBUG_STAGE") && *std::getenv("HOTD3_DEBUG_STAGE"));
+                            on("HOTD3_CHEAT_TURBO") || on("HOTD3_CHEAT_INSTANT_RELOAD") || (std::getenv("HOTD3_DEBUG_STAGE") && *std::getenv("HOTD3_DEBUG_STAGE")) ||
+                            (gm && !std::strcmp(gm, "hotd2_elevator"));  // (the HOTD2 Elevator: never the arcade rankings)
         g_table = (ta ? 1 : 0) + (cheats ? 2 : 0);
     }
     if (g_table) {
@@ -421,11 +555,21 @@ void ensure_backup() {
         }
         std::fclose(f);
     }
+    apply_pad_gun_adjustment();
     apply_region();
     apply_region_mark();
     apply_coin();
     apply_game_assignments();
     apply_language();
+    if (const int n = set_credits()) {
+        g_credits_before.assign(g_sram.begin() + kCreditAt, g_sram.begin() + kCreditAt + 2 * kCreditCopy);
+        const char* ch = std::getenv("HOTD3_COIN_CHUTE");
+        const bool individual = ch && !std::strcmp(ch, "individual") ? true
+                              : ch && !std::strcmp(ch, "common") ? false
+                              : g_region[0x2000 + 12 + 0x10 + 3] == 1;  // ("From the board dump": the board's own)
+        write_credits(n, individual);
+        std::fprintf(stderr, "[baseboard] set credits: %d (the save's own credits kept for later)\n", n);
+    }
 }
 
 void save_file(const std::string& path, const std::vector<uint8_t>& data) {
@@ -483,7 +627,7 @@ private:
     void poll_coins() {
         const auto st = state();
         for (int i = 0; i < 2; ++i) {
-            if (st.coin[i] && !prev_coin_[i]) coins_[i] = uint16_t((coins_[i] + 1) & 0x3FFF);
+            if (st.coin[i] && !prev_coin_[i] && !set_credits()) coins_[i] = uint16_t((coins_[i] + 1) & 0x3FFF);  // (Set credits: no coins)
             prev_coin_[i] = st.coin[i];
         }
     }
@@ -883,7 +1027,33 @@ void init() {
     ohci::attach(0, 1, &g_sc);
 }
 
-bool reset_gun_adjustment() {
+namespace {
+// A player who aims with a gamepad can't calibrate (Harry): that gun's adjustment is put back to the default if it
+// isn't already, so the pad's aim lines up. (The first copy, at 0x80 of the chip, as reset_gun_adjustment.)
+void apply_pad_gun_adjustment() {
+    const size_t base = 0x80;
+    auto at = [&](size_t i) -> uint8_t& { return g_region[ic11_at(base + i)]; };
+    if (std::memcmp(&g_region[ic11_at(base)], "HOD4EEP0", 8)) return;
+    bool changed = false;
+    for (int g = 0; g < 2; ++g) {
+        const std::string aim = settings::get(g == 0 ? "p1_aim" : "p2_aim");
+        if (aim.rfind("pad", 0) != 0) continue;
+        bool this_one = false;
+        for (int i = 0; i < 6; ++i) {
+            uint8_t& b = at(12 + 4 + size_t(g) * 24 + size_t(i) * 4);
+            if (b != kGun[i]) { b = kGun[i]; this_one = true; }
+        }
+        changed = changed || this_one;
+        if (this_one) std::fprintf(stderr, "[baseboard] player %d aims with a gamepad: gun adjustment set to default\n", g + 1);
+    }
+    if (!changed) return;
+    unsigned sum = 0;
+    for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
+    at(10) = uint8_t(sum); at(11) = uint8_t(sum >> 8);
+}
+}  // namespace
+
+bool reset_gun_adjustment(int player) {
     std::vector<uint8_t> v;
     if (std::FILE* f = std::fopen(kEepromFile.c_str(), "rb")) {
         v.resize(g_region.size());
@@ -898,7 +1068,8 @@ bool reset_gun_adjustment() {
         auto at = [&](size_t i) -> uint8_t& { return v[ic11_at(base + i)]; };
         if (std::memcmp(&v[ic11_at(base)], "HOD4EEP0", 8)) return true;
         for (int g = 0; g < 2; ++g)
-            for (int i = 0; i < 6; ++i) at(12 + 4 + size_t(g) * 24 + size_t(i) * 4) = kGun[i];
+            if (player < 0 || player == g)
+                for (int i = 0; i < 6; ++i) at(12 + 4 + size_t(g) * 24 + size_t(i) * 4) = kGun[i];
         unsigned sum = 0;
         for (size_t i = 0; i < 64; ++i) sum += at(12 + i);
         at(10) = uint8_t(sum); at(11) = uint8_t(sum >> 8);
@@ -907,11 +1078,13 @@ bool reset_gun_adjustment() {
     if (!f) return false;
     const bool ok = std::fwrite(v.data(), 1, v.size(), f) == v.size();
     std::fclose(f);
-    std::fprintf(stderr, "[baseboard] gun adjustment reset to default (both guns)\n");
+    if (player < 0) std::fprintf(stderr, "[baseboard] gun adjustment reset to default (both guns)\n");
+    else std::fprintf(stderr, "[baseboard] gun adjustment reset to default (player %d)\n", player + 1);
     return ok;
 }
 
 const char* system_region() { return region_from_system(); }
+const char* system_language() { return language_from_system(); }
 
 // Netplay: both games must start from the same board. The EEPROM dumps in work/bios are optional (some
 // players' sets have them, some don't), so a netplay game goes without them on both PCs, as if missing.

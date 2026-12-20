@@ -26,4 +26,7 @@ void apply_style(float scale);
 
 // Adds the fonts to the current ImGui context's atlas; the first becomes the default.
 Fonts load_fonts(float px);
+
+// Inter SemiBold's font file (the AI partner's subtitles, gpu/ai_subtitles.cpp).
+const unsigned char* semibold_ttf();
 }  // namespace hotd3::ui

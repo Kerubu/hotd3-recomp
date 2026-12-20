@@ -246,6 +246,8 @@ struct VblankWatch {
     long long last_ns = 0;      // the latest vblank (steady clock)
     double period_ns = 0;       // smoothed interval
     unsigned long long count = 0;
+    double irregular = 0;       // share of late intervals more than 10% off the smoothed one (variable refresh)
+    double mean_ns = 0;         // average interval, every one counted
     bool failed = false;
     bool off = false;           // compatibility mode: never watched
     std::atomic<unsigned> gen{0};  // bumped to stop the thread for the old monitor
@@ -288,6 +290,9 @@ void vblank_thread(HMONITOR mon, unsigned gen) {
             // (A missed or doubled wake-up is left out of the average: within 25% of it only.)
             if (g_vbw.period_ns <= 0) g_vbw.period_ns = d;
             else if (std::fabs(d - g_vbw.period_ns) < 0.25 * g_vbw.period_ns) g_vbw.period_ns += (d - g_vbw.period_ns) * 0.02;
+            if (d < 1e9) g_vbw.mean_ns = g_vbw.mean_ns > 0 ? g_vbw.mean_ns + (d - g_vbw.mean_ns) * 0.01 : d;
+            if (g_vbw.period_ns > 0)
+                g_vbw.irregular += ((std::fabs(d - g_vbw.period_ns) > 0.10 * g_vbw.period_ns ? 1.0 : 0.0) - g_vbw.irregular) * 0.01;
         }
         prev = t;
         g_vbw.last_ns = t;
@@ -310,6 +315,8 @@ bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsi
         g_vbw.last_ns = 0;
         g_vbw.period_ns = 0;
         g_vbw.count = 0;
+        g_vbw.irregular = 0;
+        g_vbw.mean_ns = 0;
         g_vbw.failed = false;
         const unsigned gen = ++g_vbw.gen;
         std::thread(vblank_thread, mon, gen).detach();
@@ -320,6 +327,11 @@ bool monitor_timing(void* hwnd, long long& vblank_ns, long long& period_ns, unsi
     period_ns = (long long)g_vbw.period_ns;
     count = g_vbw.count;
     return true;
+}
+double monitor_irregular(double& mean_ns) {
+    std::lock_guard lk(g_vbw.m);
+    mean_ns = g_vbw.mean_ns;
+    return g_vbw.irregular;
 }
 void* monitor_of(void* hwnd) { return hwnd ? MonitorFromWindow(static_cast<HWND>(hwnd), MONITOR_DEFAULTTONEAREST) : nullptr; }
 bool monitor_timing_failed() {
