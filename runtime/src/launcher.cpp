@@ -2219,6 +2219,7 @@ bool run() {
         for (const auto& o : settings::options()) {
             if (o.choices.size() < 2 || !std::strcmp(o.section, "Controls")) continue;  // (one choice: nothing to pick)
             if (!std::strcmp(o.section, "Debug") && !game::debug_mode()) continue;  // (only with --debug-mode)
+            if (!std::strcmp(o.section, "Updates") && platform::under_launcher()) continue;  // (RecompLauncher updates the program)
             if (std::none_of(pages.begin(), pages.end(), [&](const char* x) { return !std::strcmp(x, o.section); }))
                 pages.push_back(o.section);
         }

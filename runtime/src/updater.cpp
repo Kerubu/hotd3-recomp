@@ -601,6 +601,7 @@ void install() {
 
 void start_check() {
     if (!*kRepo) return;  // no release repository yet (game.h)
+    if (platform::under_launcher()) return;  // (RecompLauncher installs every release itself: never from here)
     State idle = State::kIdle;
     if (!g_state.compare_exchange_strong(idle, State::kChecking)) return;
     std::thread(check).detach();
