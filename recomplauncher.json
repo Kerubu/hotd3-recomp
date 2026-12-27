@@ -1,0 +1,158 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "The House of the Dead III Recompiled",
+  "repo": "Kerubu/hotd3-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your dump of The House of the Dead III for Sega Chihiro (GDX-0001): gdx-0001.chd, or a decrypted net boot image (.bin)",
+      "help": "The arcade version. The Xbox, PC and Wii versions of the game don't work.",
+      "formats": [
+        { "type": "file", "extensions": ["chd"], "requires": ["pic"] },
+        { "type": "file", "extensions": ["bin"] }
+      ]
+    },
+    {
+      "id": "pic",
+      "label": "hotd3.zip from the same MAME set (or its 317-0348-com.data)",
+      "help": "The security chip data that unlocks the disc. Only a .chd needs it.",
+      "role": "key",
+      "formats": [{ "type": "file", "extensions": ["zip", "data"] }]
+    }
+  ],
+  "start": {
+    "program": ["HouseOfTheDead3-recomp.exe", "HouseOfTheDead3-recomp.sh"],
+    "opens": "game"
+  },
+  "prepare": {
+    "program": ["HouseOfTheDead3-recomp.exe", "HouseOfTheDead3-recomp.sh"],
+    "args": ["--setup", "--game={input:game}", "--pic={input:pic}"],
+    "label": "Unpacking the game files from your dump",
+    "done": ["{data}/work/xbe.txt"],
+    "keeps_copy": true
+  },
+  "folders": {
+    "game": [{ "path": "{data}/work/fs" }],
+    "logs": [{ "path": "{data}" }]
+  },
+  "saves": ["{data}/work/hdd", "{data}/settings.ini"],
+  "actions": [
+    { "id": "logs", "label": "Open Log Folder", "help": "hotd3.log is the file to send with a problem report.", "open": "logs" }
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/settings.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "game_mode", "label": "Game Mode", "group": "Game",
+      "help": "Arcade is the original game. Time Attack and HOTD2 Elevator are extra modes.",
+      "choices": [
+        { "label": "Arcade", "set": { "game_mode": "arcade" } },
+        { "label": "Time Attack", "set": { "game_mode": "time_attack" } },
+        { "label": "HOTD2 Elevator", "set": { "game_mode": "hotd2_elevator" } }
+      ],
+      "defaults": { "game_mode": "arcade" }
+    },
+    {
+      "id": "difficulty", "label": "Difficulty", "group": "Game",
+      "help": "How tough the game is. From the Test Menu uses the arcade board's own setting.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "ga_difficulty": "auto" } },
+        { "label": "Very easy", "set": { "ga_difficulty": "0" } },
+        { "label": "Medium easy", "set": { "ga_difficulty": "1" } },
+        { "label": "Normal", "set": { "ga_difficulty": "2" } },
+        { "label": "Medium hard", "set": { "ga_difficulty": "3" } },
+        { "label": "Very hard", "set": { "ga_difficulty": "4" } }
+      ],
+      "defaults": { "ga_difficulty": "auto" }
+    },
+    {
+      "id": "subtitles", "label": "Subtitles", "group": "Game",
+      "help": "Text for the spoken lines in cutscenes.",
+      "choices": [
+        { "label": "On", "set": { "subtitles": "1" } },
+        { "label": "Off", "set": { "subtitles": "0" } }
+      ],
+      "defaults": { "subtitles": "1" }
+    },
+    {
+      "id": "aspect", "label": "Aspect Ratio", "group": "Graphics",
+      "help": "4:3 is the arcade's own picture. The others fill a wide screen.",
+      "choices": [
+        { "label": "4:3 (original)", "set": { "widescreen": "0" } },
+        { "label": "Match display", "set": { "widescreen": "auto" } },
+        { "label": "16:9", "set": { "widescreen": "16:9" } },
+        { "label": "16:10", "set": { "widescreen": "16:10" } },
+        { "label": "21:9", "set": { "widescreen": "21:9" } }
+      ],
+      "defaults": { "widescreen": "0" }
+    },
+    {
+      "id": "resolution", "label": "Resolution", "group": "Graphics",
+      "help": "What the game draws at. The arcade's own is 640x480.",
+      "choices": [
+        { "label": "Match display", "set": { "res_scale": "auto" } },
+        { "label": "1x (640x480)", "set": { "res_scale": "1" } },
+        { "label": "2x (1280x960)", "set": { "res_scale": "2" } },
+        { "label": "3x (1920x1440)", "set": { "res_scale": "3" } },
+        { "label": "4x (2560x1920)", "set": { "res_scale": "4" } },
+        { "label": "6x (3840x2880)", "set": { "res_scale": "6" } },
+        { "label": "8x (5120x3840)", "set": { "res_scale": "8" } }
+      ],
+      "defaults": { "res_scale": "auto" }
+    },
+    {
+      "id": "smaa", "label": "Anti-aliasing (SMAA)", "group": "Graphics",
+      "help": "Smooths jagged edges.",
+      "choices": [
+        { "label": "Off", "set": { "smaa": "off" } },
+        { "label": "Low", "set": { "smaa": "low" } },
+        { "label": "Medium", "set": { "smaa": "medium" } },
+        { "label": "High", "set": { "smaa": "high" } },
+        { "label": "Ultra", "set": { "smaa": "ultra" } }
+      ],
+      "defaults": { "smaa": "off" }
+    },
+    {
+      "id": "display_mode", "label": "Display Mode", "group": "Display",
+      "choices": [
+        { "label": "Fullscreen", "set": { "fullscreen": "1" } },
+        { "label": "Windowed", "set": { "fullscreen": "0" } }
+      ],
+      "defaults": { "fullscreen": "1" }
+    },
+    {
+      "id": "vsync", "label": "Vertical Sync", "group": "Display",
+      "help": "Stops the picture tearing.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "1" } },
+        { "label": "Off", "set": { "vsync": "0" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "renderer", "label": "Renderer", "group": "Graphics", "advanced": true,
+      "help": "Try the other one if a scene looks wrong or the game stutters.",
+      "choices": [
+        { "label": "Vulkan", "set": { "renderer": "vulkan" } },
+        { "label": "OpenGL", "set": { "renderer": "opengl" } }
+      ],
+      "defaults": { "renderer": "vulkan" }
+    },
+    {
+      "id": "compatibility", "label": "Compatibility Mode", "group": "Graphics", "advanced": true,
+      "help": "Turn it on if the game closes by itself soon after starting, or runs in slow motion.",
+      "choices": [
+        { "label": "Auto", "set": { "gpu_safe": "auto" } },
+        { "label": "On", "set": { "gpu_safe": "1" } },
+        { "label": "Off", "set": { "gpu_safe": "0" } }
+      ],
+      "defaults": { "gpu_safe": "auto" }
+    }
+  ]
+}

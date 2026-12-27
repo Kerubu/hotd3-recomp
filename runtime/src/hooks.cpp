@@ -708,9 +708,21 @@ void extra_lines(uint32_t gs) {
     // seconds before the ai starts shooting the weak point", "when it lunges on the final phase").
     {
         static bool lunge_was = false;
-        const bool lunge = ai::sloth_lunge();
+        // (One lunge, one line: a new lunge needs 150 vblanks, 2.5 s, with none first -- its lunges come 7 s apart --
+        // so a weak point that goes out of sight for a moment mid-lunge is still the same lunge.)
+        static unsigned long lunge_last_vb = 0;
+        const unsigned long vb_l = g_vblanks.load(std::memory_order_relaxed);
+        const bool lunge_raw = ai::sloth_lunge();
+        const bool lunge = lunge_raw && (lunge_was || !lunge_last_vb || vb_l > lunge_last_vb + 150);
+        if (lunge_raw) lunge_last_vb = vb_l;
+        // ("Die!" once a game, as Lisa's "G, over there!" below: it was picked anew at each lunge, three or more a
+        // fight -- Harry: "G will keep saying "Die!" even though its supposed to play once".)
+        static bool die_said = false;
+        static uint32_t die_game = ~0u;
+        if (const uint32_t g = g_new_games.load(std::memory_order_relaxed); g != die_game) die_game = g, die_said = false;
         if (gs == 2 && lunge && !lunge_was && ai::plays(1) && !ai::plays(0) && who(1) == Who::g) {
-            const bool die = roll(2) == 1;
+            const bool die = !die_said && roll(2) == 1;
+            die_said = die_said || die;
             std::fprintf(stderr, "[lines] G (AI): the sloth boss lunges: line %d in 0.15 s\n", die ? 219 : 178);
             if (die) say_in(150, 219, "Die!", 1.0, false);
             else say_in(150, 178, "Watch out!", 1.5, false);

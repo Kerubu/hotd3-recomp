@@ -616,6 +616,8 @@ bool same_dir(const fs::path& a, const fs::path& b) {
 }
 std::string locate() {
     std::error_code ec;
+    // (Under RecompLauncher everything is in the folder it gives, whatever is beside the program or was chosen before.)
+    if (!platform::launcher_data_dir().empty()) return default_file().string();
     const fs::path beside = platform::program_dir() / "settings.ini";
     if (fs::exists(beside, ec)) return beside.string();
     if (std::ifstream pf{pointer_file()}) {
@@ -658,7 +660,7 @@ void load() {
     if (!same_dir(fs::path(g_file).parent_path(), platform::user_data_dir())) {
         // A folder of the player's own: it is where settings.ini is (also after the folder was moved).
         g_values["install_dir"] = fs::path(g_file).parent_path().string();
-    } else if (!g_values["install_dir"].empty()) {
+    } else if (!g_values["install_dir"].empty() && platform::launcher_data_dir().empty()) {
         // Settings from before (v0.1.6 and older) with an install folder chosen: everything moves there.
         relocate(g_values["install_dir"]);
     }
@@ -672,6 +674,7 @@ void tidy_default_folder() {
 
 bool relocate(const std::string& dir_in) {
     std::error_code ec;
+    if (!platform::launcher_data_dir().empty()) return false;  // (RecompLauncher keeps the game's files in its own folder)
     const std::string old_file = file_path();
     const std::string old_dir_setting = g_values["install_dir"];
     fs::path dir = dir_in.empty() ? platform::user_data_dir() : fs::absolute(fs::path(dir_in), ec);

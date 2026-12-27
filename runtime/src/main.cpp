@@ -103,6 +103,8 @@ int main(int argc, char** argv) {
     std::string xbe_path;  // empty: the installed one (install::xbe_path())
     bool headless = false, want_launcher = false, no_launcher = false, no_settings = false, extract_gunmarks = false;
     std::string install_pic, install_chd, install_netboot;
+    bool setup = false;  // "--setup": a launcher's setup step (below)
+    std::string setup_game, setup_pic;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--headless")) headless = true;
         else if (!std::strcmp(argv[i], "--launcher")) want_launcher = true;
@@ -110,6 +112,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--no-settings")) no_settings = true;
         else if (!std::strcmp(argv[i], "--extract-gunmarks")) extract_gunmarks = true;
         else if (!std::strcmp(argv[i], "--debug-mode")) platform::set_env("HOTD3_DEBUG_MODE", "1");
+        else if (!std::strcmp(argv[i], "--setup")) setup = true;
+        else if (!std::strncmp(argv[i], "--game=", 7)) setup_game = argv[i][7] ? std::filesystem::absolute(argv[i] + 7).string() : std::string();
+        else if (!std::strncmp(argv[i], "--pic=", 6)) setup_pic = argv[i][6] ? std::filesystem::absolute(argv[i] + 6).string() : std::string();
         else if (!std::strcmp(argv[i], "--install") && i + 1 < argc) {
             // hotd3 --install <netboot.bin>
             // hotd3 --install <hotd3.zip | 317-0348-com.data> <gdx-0001.chd>: import the game files
@@ -127,7 +132,9 @@ int main(int argc, char** argv) {
     const std::string migrated = no_settings ? std::string() : platform::migrate_legacy_data();
     if (!no_settings) settings::load();
     pause_menu::set_saving(!no_settings);  // (the pause menu saves its changes to settings.ini)
-    if (!no_settings && !settings::get("install_dir").empty()) {
+    if (!platform::launcher_data_dir().empty()) {
+        install::use_location(platform::launcher_data_dir().string());  // RecompLauncher's folder for the game: everything is there
+    } else if (!no_settings && !settings::get("install_dir").empty()) {
         install::use_location(settings::get("install_dir"));  // the player's chosen folder
     } else if (!std::filesystem::exists("work/fs")) {
         std::error_code ec;
@@ -145,9 +152,43 @@ int main(int argc, char** argv) {
     }
     if (no_settings || settings::get("install_dir").empty()) install::set_default_location(std::filesystem::current_path().string());
     // The log: in the data folder, with everything else (a player's own install folder is portable).
-    if (!getenv("HOTD3_NO_LOG")) log::start(std::filesystem::current_path().string(), extract_gunmarks ? "hotd3.gunmarks" : "hotd3");
+    // (Not for a setup step: what it prints goes to the launcher that started it, which keeps it.)
+    if (!getenv("HOTD3_NO_LOG") && !setup) log::start(std::filesystem::current_path().string(), extract_gunmarks ? "hotd3.gunmarks" : "hotd3");
     if (!migrated.empty()) std::fprintf(stderr, "%s\n", migrated.c_str());
     if (!install_pic.empty() || !install_netboot.empty()) return install::run({install_pic, install_chd, install_netboot}) ? 0 : 1;
+    // hotd3 --setup [--game=<gdx-0001.chd | netboot.bin>] [--pic=<hotd3.zip | 317-0348-com.data>]
+    // The setup step RecompLauncher runs (recomplauncher.json, "prepare"), without a window: imports the game files
+    // from the player's copy as --install does, into the data folder. It prints "progress <0-1> <text>" lines as it
+    // goes; when a picked file is the wrong one, "wrong-input <game|pic> <why>", so the launcher asks for that file
+    // again; and ends with 0 when the game files are there. It runs again after every update: with the game files
+    // already installed for this build there is nothing to do, with or without the copy.
+    if (setup) {
+        const auto done = [](const char* line, int rc) {
+            std::printf("%s\n", line);
+            std::fflush(stdout);
+            return rc;
+        };
+        if (install::installed()) return done("progress 1 Already built", 0);
+        if (setup_game.empty()) return done("The game files aren't installed yet, and no copy of the game was given to install them from.", 1);
+        std::string ext = std::filesystem::path(setup_game).extension().string();
+        for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        install::Files f;
+        if (install::is_netboot_image(setup_game) || ext == ".bin") f.netboot = setup_game;
+        else f.chd = setup_game, f.pic = setup_pic;
+        if (f.netboot.empty() && f.pic.empty())
+            return done("wrong-input pic A .chd needs hotd3.zip (or 317-0348-com.data) from the same MAME set to unlock it. Choose that file.", 1);
+        install::print_progress(true);
+        if (install::run(f)) return done("progress 1 Game files installed", 0);
+        std::string why;
+        {
+            std::lock_guard lk(install::progress().m);
+            why = privacy::scrub(install::progress().message);
+        }
+        const int bad = install::progress().bad_input;
+        if (bad == 1) why = "wrong-input pic That isn't this game's hotd3.zip or 317-0348-com.data, or it's a bad dump (" + why + ").";
+        else if (bad) why = "wrong-input game That isn't a working dump of The House of the Dead III's arcade disc (" + why + ").";
+        return done(why.c_str(), 1);
+    }
     if (xbe_path.empty()) xbe_path = install::xbe_path();
 
     if (hotd3_func_table_size == 0) {
@@ -178,7 +219,7 @@ int main(int argc, char** argv) {
     // Settings, and the launcher to change them (before anything reads the options).
     if (!no_settings) {
         const bool show = !headless && !no_launcher &&
-                          (want_launcher || settings::get("skip_launcher") != "1" || !install::installed());
+                          (want_launcher || (settings::get("skip_launcher") != "1" && !platform::under_launcher()) || !install::installed());
         if (show) {
             if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
                 std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());

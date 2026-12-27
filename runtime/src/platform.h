@@ -16,6 +16,12 @@ std::filesystem::path program_dir();
 // (portable), or %APPDATA%\hotd3-recomp\hotd3-recomp if that folder can't be written. Linux:
 // $XDG_DATA_HOME (~/.local/share)/hotd3-recomp/hotd3-recomp.
 std::filesystem::path user_data_dir();
+// Started by RecompLauncher (RECOMPLAUNCHER=1): it installs and updates the program, so the program never updates
+// itself, and Play goes straight to the game. launcher_data_dir(): the one folder it gives the game for everything
+// it writes (RECOMPLAUNCHER_DATA, "recompdata" in the game's folder: settings, game files, saves, logs), which it
+// backs up and moves with the game; empty when not given. user_data_dir() is that folder then.
+bool under_launcher();
+std::filesystem::path launcher_data_dir();
 // The per-user folder older builds used (Windows %APPDATA%\hotd3-recomp\hotd3-recomp).
 std::filesystem::path legacy_user_data_dir();
 // Windows, once: moves what older builds kept in %APPDATA% (settings, game files, logs) beside the

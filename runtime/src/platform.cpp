@@ -46,6 +46,19 @@ std::filesystem::path program_dir() {
     return p.empty() ? std::filesystem::current_path() : p.parent_path();
 }
 
+bool under_launcher() {
+    static const bool on = [] { const char* e = std::getenv("RECOMPLAUNCHER"); return e && !std::strcmp(e, "1"); }();
+    return on;
+}
+
+std::filesystem::path launcher_data_dir() {
+    static const std::filesystem::path dir = [] {
+        const char* e = std::getenv("RECOMPLAUNCHER_DATA");
+        return e && *e ? std::filesystem::path(e) : std::filesystem::path();
+    }();
+    return dir;
+}
+
 std::filesystem::path legacy_user_data_dir() {
 #ifdef _WIN32
     const char* base = std::getenv("APPDATA");
@@ -76,6 +89,7 @@ bool writable_dir(const std::filesystem::path& dir) {
 #endif
 
 std::filesystem::path user_data_dir() {
+    if (const std::filesystem::path d = launcher_data_dir(); !d.empty()) return d;
 #ifdef _WIN32
     // Portable: everything beside the program, unless its folder can't be written.
     static const std::filesystem::path dir = [] {
@@ -92,6 +106,7 @@ std::string migrate_legacy_data() {
 #ifdef _WIN32
     namespace fs = std::filesystem;
     std::error_code ec;
+    if (!launcher_data_dir().empty()) return {};  // (RecompLauncher's folder starts clean: nothing is brought over)
     const fs::path from = legacy_user_data_dir(), to = user_data_dir();
     if (fs::equivalent(from, to, ec) || !fs::is_directory(from, ec) || fs::exists(to / "settings.ini", ec)) return {};
     int moved = 0, left = 0;

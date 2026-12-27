@@ -51,9 +51,13 @@ struct Progress {
     std::atomic<float> fraction{0};
     std::mutex m;
     std::string message;  // current step / error (guarded by m)
+    std::atomic<int> bad_input{0};  // after a failure: 1 the PIC file was the wrong one, 2 the disc / net boot image, 0 neither
 };
 Progress& progress();
 void start(const Files& f);  // into location()
 bool run(const Files& f);
+// A launcher's setup step ("--setup", main.cpp): each step is also printed as a "progress <0-1> <text>" line on the
+// real standard output, which RecompLauncher shows under its setup screen.
+void print_progress(bool on);
 
 }  // namespace hotd3::install

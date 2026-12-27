@@ -3791,8 +3791,15 @@ void draw(const DrawState& d_in, const std::vector<Vertex>& tris) {
     static float unshift_x = 0, unshift_y = 0;
     static thread_local bool in_unshift = false;
     static const bool trace_shift = std::getenv("HOTD3_TRACE_SHIFT") != nullptr;  // (development)
-    if (!keep_shift && !in_unshift && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 && d_in.tex_used && d_in.tex[0].w == 640 &&
-        d_in.tex[0].h == 480 && rendered_texture(d_in.tex[0])) {
+    // (The scene is the first picture of the plain copy, and the third of the depth-of-field one -- the depth, a small
+    // blurred scene and the scene, in the cutscene before chapter 2's boss: that copy was left where the game put it,
+    // so the whole picture went 2 pixels off for as long as the blur lasted -- Harry: "when the DOF effect happens".)
+    const auto copies_scene = [&] {
+        for (int i = 0; i < d_in.tex_used && i < 4; ++i)
+            if (d_in.tex[i].w == 640 && d_in.tex[i].h == 480 && rendered_texture(d_in.tex[i])) return true;
+        return false;
+    };
+    if (!keep_shift && !in_unshift && tris.size() <= 6 && d_in.surf.width == 640 && d_in.surf.height == 480 && d_in.tex_used && copies_scene()) {
         float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
         for (const Vertex& v : tris) {
             x0 = std::min(x0, v.x); x1 = std::max(x1, v.x);
