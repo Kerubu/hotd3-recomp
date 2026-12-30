@@ -1639,9 +1639,43 @@ int take_raw_press(const std::string& aim) {
     return pressed;
 }
 
+// raw_ids for the launcher's Controls page, which asks every frame: the answer is kept, and looked up again
+// every 3 s (as the page's own device list is). raw_ids opens every /dev/input/event* node to find the device,
+// and with a lightgun as the aim device that ran every frame for each player: on Batocera the page was "almost
+// impossible" to use (issue #44: "as soon as the Controls entry is being highlighted ... lag very heavily").
+// On Linux the later lookups run on a thread of their own (closing a node waits on the kernel).
+static bool raw_ids_cached(const std::string& name, unsigned& vid, unsigned& pid) {
+    struct Ids { unsigned vid = 0, pid = 0; bool ok = false, busy = false; Uint64 at = 0; };
+    static std::mutex m;
+    static std::map<std::string, Ids> cache;
+    std::lock_guard lk(m);
+    const Uint64 now = SDL_GetTicks();
+    Ids& c = cache[name];
+    if (!c.at) {
+        c.ok = raw_ids(name, c.vid, c.pid);
+        c.at = SDL_GetTicks() + 1;
+    } else if (now > c.at + 3000 && !c.busy) {
+#ifdef __linux__
+        c.busy = true;
+        std::thread([name] {
+            unsigned v = 0, p = 0;
+            const bool ok = raw_ids(name, v, p);
+            std::lock_guard lk2(m);
+            Ids& d = cache[name];
+            d.vid = v, d.pid = p, d.ok = ok, d.busy = false, d.at = SDL_GetTicks() + 1;
+        }).detach();
+#else
+        c.ok = raw_ids(name, c.vid, c.pid);
+        c.at = SDL_GetTicks() + 1;
+#endif
+    }
+    vid = c.vid, pid = c.pid;
+    return c.ok;
+}
+
 std::string paired_joystick(const std::string& aim, SDL_JoystickID* id) {
     unsigned vid = 0, pid = 0;
-    if (aim.rfind("raw:", 0) != 0 || !raw_ids(aim.substr(4), vid, pid) || !vid) return "";
+    if (aim.rfind("raw:", 0) != 0 || !raw_ids_cached(aim.substr(4), vid, pid) || !vid) return "";
     int n = 0;
     std::string out;
     if (SDL_JoystickID* ids = SDL_GetJoysticks(&n)) {

@@ -37,6 +37,8 @@
 #include "settings.h"
 #include "audio/custom_music.h"
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <thread>
 #include "ui/i18n.h"
 #include "ui/fonts.h"
@@ -429,15 +431,45 @@ const char* cabinet_key(int c) { return c == 0 ? "test" : c == 1 ? "service" : c
 // cabinet with gun 2, without binding everything again.
 void swap_player_controls();
 // (lobby: the Netplay lobby's "Your controls", where Swap Player Controls takes Reset to defaults' place -- Harry.)
-void player_controls(int p, const char* title, float label_w, bool lobby = false) {
-    static std::vector<io::input::Device> devices;
-    static bool raw_ok = true;
+// The aim devices to offer, looked for again every 3 s (devices come and go), and whether the raw ones can be read.
+// On Linux each look opens every /dev/input/event* node three times, and closing one waits on the kernel: with
+// many nodes that is a long stop, so after the first look the rest run on a thread of their own and the page
+// goes on with the last list (issue #44, Batocera: the Controls page "starting to lag very heavily").
+struct DeviceScan {
+    std::vector<io::input::Device> devices;
+    bool raw_ok = true;
+};
+const DeviceScan& device_scan() {
+    static DeviceScan cur;
     static Uint64 scanned = 0;
-    if (!scanned || SDL_GetTicks() - scanned > 3000) {  // devices come and go
-        devices = io::input::aim_devices();
-        io::input::raw_device_names(&raw_ok);
+    const auto look = [] {
+        DeviceScan s;
+        s.devices = io::input::aim_devices();
+        io::input::raw_device_names(&s.raw_ok);
+        return s;
+    };
+    const Uint64 now = SDL_GetTicks();
+#ifdef __linux__
+    static std::future<DeviceScan> pending;
+    if (!scanned) {
+        cur = look();
+        scanned = SDL_GetTicks();
+    } else if (pending.valid()) {
+        if (pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) cur = pending.get(), scanned = SDL_GetTicks();
+    } else if (now - scanned > 3000) {
+        pending = std::async(std::launch::async, look);
+    }
+#else
+    if (!scanned || now - scanned > 3000) {
+        cur = look();
         scanned = SDL_GetTicks();
     }
+#endif
+    return cur;
+}
+
+void player_controls(int p, const char* title, float label_w, bool lobby = false) {
+    const std::vector<io::input::Device>& devices = device_scan().devices;
     {
         ImGui::Spacing();
         ImGui::SeparatorText(title);
@@ -729,9 +761,7 @@ void controls_page(float label_w) {
                        "player their own device instead of pairing one with \"System mouse\". Wiimote support on Windows "
                        "is experimental: pair them with Windows over Bluetooth first."));
 #endif
-    static bool raw_ok = true;
-    static Uint64 raw_checked = 0;
-    if (!raw_checked || SDL_GetTicks() - raw_checked > 3000) io::input::raw_device_names(&raw_ok), raw_checked = SDL_GetTicks();
+    const bool raw_ok = device_scan().raw_ok;
     if (!raw_ok)
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
                            TR("Individual mice and lightguns can't be read: add yourself to the 'input' group\n"
