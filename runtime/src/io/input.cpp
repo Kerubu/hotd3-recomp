@@ -1588,6 +1588,13 @@ bool crosshair(int p, float& x, float& y) {
     if (netplay::sync_active()) {
         aim_point(p & 1, x, y);
         if ((p & 1) != netplay::my_player()) return false;  // (each player sees only their own crosshair)
+        // Crosshair mounting "Mouse Position": the crosshair is at this PC's aim as it is now, not as both games
+        // got it after the input delay -- the shot still goes through the delay, and lands where the crosshair was
+        // at the press (issue #42: "make the gun cursor independent from the actual input delay"; Harry: "only for
+        // when the crosshair aiming is set to the mouse cursor and not the in game aim setting"). "In-Game Aim"
+        // stays where the game aims (nv2a.cpp game_aim), which is after the delay.
+        static const bool game_mount = [] { const char* e = std::getenv("HOTD3_CROSSHAIR_MOUNT"); return e && !std::strcmp(e, "game"); }();
+        if (!game_mount) aim_point_local(x, y);
         const Player& me = g_p[0];
         if (me.aim == "none" || offscreen_reload_area(0)) return false;
         if (pad_aim(me)) return player_pad(me) != nullptr || takes_system_mouse(0);

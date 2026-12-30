@@ -518,4 +518,9 @@ void aim_point(int gun, float& x, float& y) {
     y = g_aim_px[gun & 1][1].load(std::memory_order_relaxed);
 }
 
+void aim_point_local(float& x, float& y) {
+    x = g_aim_px[0][0].load(std::memory_order_relaxed);
+    y = g_aim_px[0][1].load(std::memory_order_relaxed);
+}
+
 }  // namespace hotd3::io
