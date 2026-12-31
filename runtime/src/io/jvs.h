@@ -22,6 +22,8 @@ struct CabinetState {
 
 // Where gun 0/1 is aimed, in 640x480 screen pixels.
 void aim_point(int gun, float& x, float& y);
+// Netplay: where this PC's player aims right now (this PC's Player 1 controls), before the input delay.
+void aim_point_local(float& x, float& y);
 // Netplay: when each player last pressed start / reloaded, from the controls both games get (SDL ns).
 Uint64 net_start_ns(int p);
 Uint64 net_reload_ns(int p);

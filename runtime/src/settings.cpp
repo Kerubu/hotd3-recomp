@@ -496,7 +496,7 @@ const std::vector<Option> kOptions = {
     {"p1_start", nullptr, "Controls", "", "", {}, "key:1"},
     {"p1_coin", nullptr, "Controls", "", "", {}, "key:5"},
     {"p1_recenter", nullptr, "Controls", "", "", {}, "pad:rightstick"},  // (Aim with "Gamepad (motion)": the crosshair back to the middle)
-    {"p2_aim", nullptr, "Controls", "", "", {}, "pad"},
+    {"p2_aim", nullptr, "Controls", "", "", {}, "pad_left"},  // (the left stick: Harry, "it should be left")
     {"p2_pad", nullptr, "Controls", "", "", {}, "2"},
     {"p2_trigger", nullptr, "Controls", "", "", {}, "pad:righttrigger,pad:rightshoulder"},
     {"p2_reload", nullptr, "Controls", "", "", {}, "pad:lefttrigger,pad:leftshoulder"},

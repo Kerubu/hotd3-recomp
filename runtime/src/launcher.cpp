@@ -589,7 +589,7 @@ void player_controls(int p, const char* title, float label_w, bool lobby = false
         } else if (ImGui::Button(TR("Reset to defaults"))) {
             for (int a = 0; a < 6; ++a) settings::set(key_of(p, io::input::kActions[a]).c_str(), io::input::default_binding(p, io::input::kActions[a]));
             settings::set(key_of(p, "recenter").c_str(), "pad:rightstick");
-            settings::set(key_of(p, "aim").c_str(), p == 0 ? "mouse" : "pad");
+            settings::set(key_of(p, "aim").c_str(), p == 0 ? "mouse" : "pad_left");
             settings::set(key_of(p, "pad").c_str(), p == 0 ? "1" : "2");
         }
         ImGui::PopID();
@@ -2062,10 +2062,11 @@ bool run() {
                 if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                     for (size_t i = 0; i < g_pads.size(); ++i)
                         if (SDL_GetGamepadID(g_pads[i]) == e.gbutton.which) {
-                            // (From the aim row, the gamepad aims too -- with the stick the player had, or the right one.)
+                            // (From the aim row, the gamepad aims too -- with the stick the player had, or the left one: Harry,
+                            // "please dont use right stick as default for aiming", "it should be left".)
                             if (!g_detect.pad_only) {
                                 const std::string a = settings::get(key_of(g_detect.player, "aim").c_str());
-                                if (a != "pad" && a != "pad_left" && a != "pad_motion" && a != "pad_abs" && a != "pad_left_abs") settings::set(key_of(g_detect.player, "aim").c_str(), "pad");
+                                if (a != "pad" && a != "pad_left" && a != "pad_motion" && a != "pad_abs" && a != "pad_left_abs") settings::set(key_of(g_detect.player, "aim").c_str(), "pad_left");
                             }
                             settings::set(key_of(g_detect.player, "pad").c_str(), std::to_string(i + 1));
                         }
