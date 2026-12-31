@@ -36,6 +36,7 @@ extern "C" __declspec(dllimport) BOOLEAN __stdcall HidD_GetProductString(HANDLE,
 #include "pause.h"
 #include "io/jvs.h"
 #include "settings.h"
+#include "platform.h"
 #include "netplay.h"
 #include "audio/pad_speaker.h"
 
@@ -1111,6 +1112,21 @@ void apply_api_hints() {
     }
 }
 
+// Started by RecompLauncher, the game opens without our launcher and its Controls page, and Player 1's defaults are the
+// mouse and keyboard: on a handheld nothing could start the game (a player's report: "Controls do not work"). So with
+// Player 1's controls still at their defaults and a gamepad there, that gamepad plays as Player 1 too. The mouse and
+// keyboard keep working (takes_system_mouse). For this run only: nothing is saved.
+void auto_gamepad() {
+    if (!platform::under_launcher() || g_pads.empty() || g_p[0].aim != "mouse") return;
+    if (g_p[1].raw || g_p[1].aim == "mouse" || g_p[1].pad == g_p[0].pad) return;  // (Player 2 has the mouse or this gamepad)
+    for (const settings::Option& o : settings::options())
+        if (!std::strncmp(o.key, "p1_", 3) && settings::get(o.key) != o.def) return;
+    Player& p = g_p[0];
+    p.aim = "pad_left";
+    for (int a = 0; a < 6; ++a) p.bind[a] = parse(default_binding(0, kActions[a]));
+    std::fprintf(stderr, "[input] player 1: the gamepad too (controls at their defaults, started by RecompLauncher)\n");
+}
+
 void init() {
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     int n = 0;
@@ -1138,6 +1154,7 @@ void init() {
             if (d.id.rfind("raw:", 0) == 0) list += (list.empty() ? "" : ", ") + d.id.substr(4);
         std::fprintf(stderr, "[input] separate devices: %s\n", list.empty() ? "none" : list.c_str());
     }
+    auto_gamepad();
     pair_joysticks();
     g_test_bind = parse(settings::get("test"));
     g_service_bind = parse(settings::get("service"));
@@ -1241,6 +1258,7 @@ void handle_event(const SDL_Event& e) {
             if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) {
                 g_pads.push_back(g);
                 std::fprintf(stderr, "[input] %.1f s: gamepad connected: %s (slot %zu)\n", log::uptime(), SDL_GetGamepadName(g), g_pads.size());
+                auto_gamepad();
             }
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:

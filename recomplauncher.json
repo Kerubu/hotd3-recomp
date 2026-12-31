@@ -44,7 +44,8 @@
     {
       "id": "main",
       "format": "ini",
-      "file": [{ "path": "{data}/settings.ini" }]
+      "file": [{ "path": "{data}/settings.ini" }],
+      "ensure": { "pixel_shift_v130": "1" }
     }
   ],
   "settings": [
@@ -72,6 +73,59 @@
       "defaults": { "ga_difficulty": "auto" }
     },
     {
+      "id": "initial_life", "label": "Starting Lives", "group": "Game",
+      "help": "The lives each player starts with.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "ga_initial_life": "auto" } },
+        { "label": "1", "set": { "ga_initial_life": "1" } },
+        { "label": "2", "set": { "ga_initial_life": "2" } },
+        { "label": "3", "set": { "ga_initial_life": "3" } },
+        { "label": "4", "set": { "ga_initial_life": "4" } },
+        { "label": "5", "set": { "ga_initial_life": "5" } },
+        { "label": "6", "set": { "ga_initial_life": "6" } },
+        { "label": "7", "set": { "ga_initial_life": "7" } },
+        { "label": "8", "set": { "ga_initial_life": "8" } },
+        { "label": "9", "set": { "ga_initial_life": "9" } }
+      ],
+      "defaults": { "ga_initial_life": "auto" }
+    },
+    {
+      "id": "max_life", "label": "Maximum Lives", "group": "Game",
+      "help": "The most lives a player can hold.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "ga_max_life": "auto" } },
+        { "label": "1", "set": { "ga_max_life": "1" } },
+        { "label": "2", "set": { "ga_max_life": "2" } },
+        { "label": "3", "set": { "ga_max_life": "3" } },
+        { "label": "4", "set": { "ga_max_life": "4" } },
+        { "label": "5", "set": { "ga_max_life": "5" } },
+        { "label": "6", "set": { "ga_max_life": "6" } },
+        { "label": "7", "set": { "ga_max_life": "7" } },
+        { "label": "8", "set": { "ga_max_life": "8" } },
+        { "label": "9", "set": { "ga_max_life": "9" } }
+      ],
+      "defaults": { "ga_max_life": "auto" }
+    },
+    {
+      "id": "ai_partner", "label": "AI Partner", "group": "Game",
+      "help": "The computer plays as your partner.",
+      "choices": [
+        { "label": "Off", "set": { "ai_partner": "0" } },
+        { "label": "On", "set": { "ai_partner": "1" } }
+      ],
+      "defaults": { "ai_partner": "0" }
+    },
+    {
+      "id": "ai_dialogue", "label": "AI Partner Dialogue", "group": "Game",
+      "help": "Your partner talks to you as you play.",
+      "when": { "ai_partner": "1" },
+      "choices": [
+        { "label": "On", "set": { "ai_dialogue": "1" } },
+        { "label": "Off", "set": { "ai_dialogue": "0" } }
+      ],
+      "defaults": { "ai_dialogue": "1" }
+    },
+    {
       "id": "subtitles", "label": "Subtitles", "group": "Game",
       "help": "Text for the spoken lines in cutscenes.",
       "choices": [
@@ -79,6 +133,565 @@
         { "label": "Off", "set": { "subtitles": "0" } }
       ],
       "defaults": { "subtitles": "1" }
+    },
+    {
+      "id": "blood", "label": "Blood Color", "group": "Game",
+      "help": "The Japan region only has green.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "ga_blood": "auto" } },
+        { "label": "Red", "set": { "ga_blood": "0" } },
+        { "label": "Green", "set": { "ga_blood": "1" } }
+      ],
+      "defaults": { "ga_blood": "auto" }
+    },
+    {
+      "id": "violence", "label": "Violence", "group": "Game",
+      "help": "How much gore is shown.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "ga_violence": "auto" } },
+        { "label": "Gratuitous", "set": { "ga_violence": "0" } },
+        { "label": "Medium", "set": { "ga_violence": "1" } },
+        { "label": "Mild", "set": { "ga_violence": "2" } }
+      ],
+      "defaults": { "ga_violence": "auto" }
+    },
+    {
+      "id": "uncensored", "label": "Uncensored Dialogue", "group": "Game",
+      "help": "Brings back cutscene lines the arcade version toned down.",
+      "choices": [
+        { "label": "On", "set": { "uncensored": "1" } },
+        { "label": "Off", "set": { "uncensored": "0" } }
+      ],
+      "defaults": { "uncensored": "1" }
+    },
+    {
+      "id": "region", "label": "Region", "group": "Game",
+      "help": "Sets the start-up screens and the language.",
+      "choices": [
+        { "label": "From your system", "set": { "region": "system" } },
+        { "label": "From the board dump", "set": { "region": "auto" } },
+        { "label": "Japan", "set": { "region": "japan" } },
+        { "label": "USA", "set": { "region": "usa" } },
+        { "label": "Export", "set": { "region": "export" } }
+      ],
+      "defaults": { "region": "system" }
+    },
+    {
+      "id": "language", "label": "Game Language", "group": "Game",
+      "help": "Only for the Export region.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "language": "auto" } },
+        { "label": "From your system", "set": { "language": "system" } },
+        { "label": "English", "set": { "language": "english" } },
+        { "label": "Deutsch", "set": { "language": "german" } },
+        { "label": "Français", "set": { "language": "french" } },
+        { "label": "Español", "set": { "language": "spanish" } },
+        { "label": "Italiano", "set": { "language": "italian" } }
+      ],
+      "defaults": { "language": "auto" }
+    },
+    {
+      "id": "pause_key_action", "label": "Pause Key (Esc)", "group": "Game", "advanced": true,
+      "help": "What Esc does while you play.",
+      "choices": [
+        { "label": "Open the pause menu", "set": { "pause_key_action": "pause" } },
+        { "label": "Quit the game", "set": { "pause_key_action": "quit" } }
+      ],
+      "defaults": { "pause_key_action": "pause" }
+    },
+    {
+      "id": "advertise", "label": "Attract Mode Sound", "group": "Game", "advanced": true,
+      "help": "Sound while nobody is playing.",
+      "choices": [
+        { "label": "From the Test Menu", "set": { "ga_advertise": "auto" } },
+        { "label": "On", "set": { "ga_advertise": "1" } },
+        { "label": "Off", "set": { "ga_advertise": "0" } }
+      ],
+      "defaults": { "ga_advertise": "auto" }
+    },
+    {
+      "id": "cutscene_prompts", "label": "Cutscene Prompts", "group": "Game", "advanced": true,
+      "help": "The blinking prompts over cutscenes.",
+      "choices": [
+        { "label": "On", "set": { "cutscene_prompts": "1" } },
+        { "label": "Off", "set": { "cutscene_prompts": "0" } }
+      ],
+      "defaults": { "cutscene_prompts": "1" }
+    },
+    {
+      "id": "japan_warning", "label": "Japan Warning Screen", "group": "Game", "advanced": true,
+      "help": "The Japan region's warning at start-up.",
+      "choices": [
+        { "label": "Show", "set": { "japan_warning": "1" } },
+        { "label": "Skip", "set": { "japan_warning": "0" } }
+      ],
+      "defaults": { "japan_warning": "1" }
+    },
+    {
+      "id": "rating_screen", "label": "USA Rating Screen", "group": "Game", "advanced": true,
+      "help": "The USA region's advisory screen at start-up.",
+      "choices": [
+        { "label": "Show", "set": { "rating_screen": "1" } },
+        { "label": "Skip", "set": { "rating_screen": "0" } }
+      ],
+      "defaults": { "rating_screen": "1" }
+    },
+    {
+      "id": "hide_board_id", "label": "Board ID Text", "group": "Game", "advanced": true,
+      "help": "The board numbers under the logos at start-up.",
+      "choices": [
+        { "label": "Shown (as the arcade)", "set": { "hide_board_id": "off" } },
+        { "label": "Hidden", "set": { "hide_board_id": "on" } }
+      ],
+      "defaults": { "hide_board_id": "off" }
+    },
+    {
+      "id": "recomp_credits", "label": "Recompilation Credits", "group": "Game", "advanced": true,
+      "help": "The recompilation team's names at the end of the staff roll.",
+      "choices": [
+        { "label": "On", "set": { "recomp_credits": "1" } },
+        { "label": "Off", "set": { "recomp_credits": "0" } }
+      ],
+      "defaults": { "recomp_credits": "1" }
+    },
+    {
+      "id": "p1_controls", "label": "Player 1 Controls", "group": "Controls",
+      "help": "Mouse: left fires, right reloads, 1 starts, 5 adds a coin. Gamepad: RT fires, LT reloads, Start starts, Back adds a coin.",
+      "choices": [
+        { "label": "Automatic (mouse or gamepad)", "set": { "p1_aim": "mouse", "p1_pad": "1", "p1_trigger": "mouse:left", "p1_reload": "mouse:right", "p1_pedal": "key:Space,pad:a", "p1_change": "mouse:middle,key:E,pad:x", "p1_start": "key:1", "p1_coin": "key:5" } },
+        { "label": "Mouse and keyboard only", "set": { "p1_aim": "mouse", "p1_pad": "0", "p1_trigger": "mouse:left", "p1_reload": "mouse:right", "p1_pedal": "key:Space", "p1_change": "mouse:middle,key:E", "p1_start": "key:1", "p1_coin": "key:5" } },
+        { "label": "Gamepad (left stick)", "set": { "p1_aim": "pad_left", "p1_pad": "1", "p1_trigger": "mouse:left,pad:righttrigger", "p1_reload": "mouse:right,pad:lefttrigger", "p1_pedal": "key:Space,pad:a", "p1_change": "mouse:middle,key:E,pad:x", "p1_start": "key:1,pad:start", "p1_coin": "key:5,pad:back" } },
+        { "label": "Gamepad (right stick)", "set": { "p1_aim": "pad", "p1_pad": "1", "p1_trigger": "mouse:left,pad:righttrigger", "p1_reload": "mouse:right,pad:lefttrigger", "p1_pedal": "key:Space,pad:a", "p1_change": "mouse:middle,key:E,pad:x", "p1_start": "key:1,pad:start", "p1_coin": "key:5,pad:back" } },
+        { "label": "Gamepad (motion)", "set": { "p1_aim": "pad_motion", "p1_pad": "1", "p1_trigger": "mouse:left,pad:righttrigger", "p1_reload": "mouse:right,pad:lefttrigger", "p1_pedal": "key:Space,pad:a", "p1_change": "mouse:middle,key:E,pad:x", "p1_start": "key:1,pad:start", "p1_coin": "key:5,pad:back" } }
+      ],
+      "defaults": { "p1_aim": "mouse", "p1_pad": "1", "p1_trigger": "mouse:left", "p1_reload": "mouse:right", "p1_pedal": "key:Space,pad:a", "p1_change": "mouse:middle,key:E,pad:x", "p1_start": "key:1", "p1_coin": "key:5" }
+    },
+    {
+      "id": "p2_controls", "label": "Player 2 Controls", "group": "Controls",
+      "help": "Pick First gamepad when Player 1 uses the mouse and you have one gamepad.",
+      "choices": [
+        { "label": "Second gamepad (left stick)", "set": { "p2_aim": "pad_left", "p2_pad": "2", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" } },
+        { "label": "Second gamepad (right stick)", "set": { "p2_aim": "pad", "p2_pad": "2", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" } },
+        { "label": "Second gamepad (motion)", "set": { "p2_aim": "pad_motion", "p2_pad": "2", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" } },
+        { "label": "First gamepad (left stick)", "set": { "p2_aim": "pad_left", "p2_pad": "1", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" } },
+        { "label": "First gamepad (right stick)", "set": { "p2_aim": "pad", "p2_pad": "1", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" } },
+        { "label": "Off", "set": { "p2_aim": "none", "p2_pad": "0", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" } }
+      ],
+      "defaults": { "p2_aim": "pad_left", "p2_pad": "2", "p2_trigger": "pad:righttrigger,pad:rightshoulder", "p2_reload": "pad:lefttrigger,pad:leftshoulder", "p2_pedal": "pad:a", "p2_change": "mouse:middle,pad:x", "p2_start": "pad:start", "p2_coin": "pad:back" }
+    },
+    {
+      "id": "pad_sensitivity", "label": "Gamepad Aim Speed", "group": "Controls",
+      "help": "How fast the stick moves the crosshair.",
+      "choices": [
+        { "label": "50%", "set": { "pad_sensitivity": "0.5" } },
+        { "label": "75%", "set": { "pad_sensitivity": "0.75" } },
+        { "label": "100%", "set": { "pad_sensitivity": "1" } },
+        { "label": "125%", "set": { "pad_sensitivity": "1.25" } },
+        { "label": "150%", "set": { "pad_sensitivity": "1.5" } },
+        { "label": "200%", "set": { "pad_sensitivity": "2" } },
+        { "label": "300%", "set": { "pad_sensitivity": "3" } }
+      ],
+      "defaults": { "pad_sensitivity": "1" }
+    },
+    {
+      "id": "pad_gyro_x", "label": "Motion Speed, Left and Right", "group": "Controls", "advanced": true,
+      "help": "For the motion controls.",
+      "choices": [
+        { "label": "25%", "set": { "pad_gyro_x": "0.25" } },
+        { "label": "50%", "set": { "pad_gyro_x": "0.5" } },
+        { "label": "75%", "set": { "pad_gyro_x": "0.75" } },
+        { "label": "100%", "set": { "pad_gyro_x": "1" } },
+        { "label": "125%", "set": { "pad_gyro_x": "1.25" } },
+        { "label": "150%", "set": { "pad_gyro_x": "1.5" } },
+        { "label": "200%", "set": { "pad_gyro_x": "2" } },
+        { "label": "300%", "set": { "pad_gyro_x": "3" } },
+        { "label": "400%", "set": { "pad_gyro_x": "4" } }
+      ],
+      "defaults": { "pad_gyro_x": "1" }
+    },
+    {
+      "id": "pad_gyro_y", "label": "Motion Speed, Up and Down", "group": "Controls", "advanced": true,
+      "help": "For the motion controls.",
+      "choices": [
+        { "label": "25%", "set": { "pad_gyro_y": "0.25" } },
+        { "label": "50%", "set": { "pad_gyro_y": "0.5" } },
+        { "label": "75%", "set": { "pad_gyro_y": "0.75" } },
+        { "label": "100%", "set": { "pad_gyro_y": "1" } },
+        { "label": "125%", "set": { "pad_gyro_y": "1.25" } },
+        { "label": "150%", "set": { "pad_gyro_y": "1.5" } },
+        { "label": "200%", "set": { "pad_gyro_y": "2" } },
+        { "label": "300%", "set": { "pad_gyro_y": "3" } },
+        { "label": "400%", "set": { "pad_gyro_y": "4" } }
+      ],
+      "defaults": { "pad_gyro_y": "1" }
+    },
+    {
+      "id": "pad_rumble", "label": "Gamepad Vibration", "group": "Controls",
+      "help": "Shakes when you fire and when you are hit.",
+      "choices": [
+        { "label": "On", "set": { "pad_rumble": "on" } },
+        { "label": "Off", "set": { "pad_rumble": "off" } }
+      ],
+      "defaults": { "pad_rumble": "on" }
+    },
+    {
+      "id": "ds_triggers", "label": "DualSense Adaptive Triggers", "group": "Controls",
+      "help": "The triggers feel like a gun trigger and a shotgun pump.",
+      "choices": [
+        { "label": "On", "set": { "ds_triggers": "on" } },
+        { "label": "Off", "set": { "ds_triggers": "off" } }
+      ],
+      "defaults": { "ds_triggers": "on" }
+    },
+    {
+      "id": "sinden_border", "label": "Sinden Lightgun Border", "group": "Controls",
+      "help": "A white border that Sinden lightguns need.",
+      "choices": [
+        { "label": "Off", "set": { "sinden_border": "0" } },
+        { "label": "1%", "set": { "sinden_border": "1" } },
+        { "label": "1.5%", "set": { "sinden_border": "1.5" } },
+        { "label": "2%", "set": { "sinden_border": "2" } },
+        { "label": "3%", "set": { "sinden_border": "3" } },
+        { "label": "4%", "set": { "sinden_border": "4" } },
+        { "label": "5%", "set": { "sinden_border": "5" } },
+        { "label": "7%", "set": { "sinden_border": "7" } }
+      ],
+      "defaults": { "sinden_border": "0" }
+    },
+    {
+      "id": "outputs", "label": "Recoil and Lamp Outputs", "group": "Controls", "advanced": true,
+      "help": "For MAMEHooker, QMamehook and similar tools.",
+      "choices": [
+        { "label": "On", "set": { "outputs": "1" } },
+        { "label": "Off", "set": { "outputs": "0" } }
+      ],
+      "defaults": { "outputs": "1" }
+    },
+    {
+      "id": "outputs_recoil_ms", "label": "Recoil Output Length", "group": "Controls", "advanced": true,
+      "help": "How long the recoil output stays on.",
+      "when": { "outputs": "1" },
+      "choices": [
+        { "label": "17 ms", "set": { "outputs_recoil_ms": "17" } },
+        { "label": "33 ms", "set": { "outputs_recoil_ms": "33" } },
+        { "label": "50 ms (default)", "set": { "outputs_recoil_ms": "50" } },
+        { "label": "67 ms", "set": { "outputs_recoil_ms": "67" } },
+        { "label": "83 ms", "set": { "outputs_recoil_ms": "83" } },
+        { "label": "100 ms", "set": { "outputs_recoil_ms": "100" } },
+        { "label": "150 ms", "set": { "outputs_recoil_ms": "150" } },
+        { "label": "200 ms", "set": { "outputs_recoil_ms": "200" } }
+      ],
+      "defaults": { "outputs_recoil_ms": "50" }
+    },
+    {
+      "id": "outputs_damage_ms", "label": "Damage Output Length", "group": "Controls", "advanced": true,
+      "help": "How long the damage output stays on.",
+      "when": { "outputs": "1" },
+      "choices": [
+        { "label": "100 ms", "set": { "outputs_damage_ms": "100" } },
+        { "label": "250 ms (default)", "set": { "outputs_damage_ms": "250" } },
+        { "label": "500 ms", "set": { "outputs_damage_ms": "500" } },
+        { "label": "750 ms", "set": { "outputs_damage_ms": "750" } },
+        { "label": "1 s", "set": { "outputs_damage_ms": "1000" } },
+        { "label": "1.5 s", "set": { "outputs_damage_ms": "1500" } },
+        { "label": "2 s", "set": { "outputs_damage_ms": "2000" } }
+      ],
+      "defaults": { "outputs_damage_ms": "250" }
+    },
+    {
+      "id": "input_api", "label": "Controller API", "group": "Controls", "advanced": true,
+      "help": "Windows only. Try another one if your controller is not seen.",
+      "choices": [
+        { "label": "Auto", "set": { "input_api": "auto" } },
+        { "label": "XInput", "set": { "input_api": "xinput" } },
+        { "label": "DirectInput", "set": { "input_api": "dinput" } },
+        { "label": "Raw Input", "set": { "input_api": "rawinput" } }
+      ],
+      "defaults": { "input_api": "auto" }
+    },
+    {
+      "id": "show_cursor", "label": "Mouse Cursor", "group": "Controls", "advanced": true,
+      "help": "The system mouse pointer over the game.",
+      "choices": [
+        { "label": "Hidden", "set": { "show_cursor": "off" } },
+        { "label": "Shown", "set": { "show_cursor": "on" } }
+      ],
+      "defaults": { "show_cursor": "off" }
+    },
+    {
+      "id": "test_menu_cursor", "label": "Mouse Cursor in the Test Menu", "group": "Controls", "advanced": true,
+      "help": "The mouse pointer in the arcade Test Menu.",
+      "when": { "show_cursor": "off" },
+      "choices": [
+        { "label": "Hidden", "set": { "test_menu_cursor": "off" } },
+        { "label": "Shown", "set": { "test_menu_cursor": "on" } }
+      ],
+      "defaults": { "test_menu_cursor": "on" }
+    },
+    {
+      "id": "crosshair", "label": "Crosshair", "group": "Crosshair",
+      "choices": [
+        { "label": "On", "set": { "crosshair": "on" } },
+        { "label": "Off", "set": { "crosshair": "off" } }
+      ],
+      "defaults": { "crosshair": "on" }
+    },
+    {
+      "id": "gunmark_style", "label": "Crosshair Type", "group": "Crosshair",
+      "help": "The look of the crosshair.",
+      "when": { "crosshair": "on" },
+      "choices": [
+        { "label": "Wheel", "set": { "gunmark_style": "a" } },
+        { "label": "Star", "set": { "gunmark_style": "b" } },
+        { "label": "Ring (default)", "set": { "gunmark_style": "c" } },
+        { "label": "Brackets", "set": { "gunmark_style": "d" } }
+      ],
+      "defaults": { "gunmark_style": "c" }
+    },
+    {
+      "id": "crosshair_size", "label": "Crosshair Size", "group": "Crosshair",
+      "when": { "crosshair": "on" },
+      "choices": [
+        { "label": "50%", "set": { "crosshair_size": "0.5" } },
+        { "label": "75%", "set": { "crosshair_size": "0.75" } },
+        { "label": "100%", "set": { "crosshair_size": "1" } },
+        { "label": "125%", "set": { "crosshair_size": "1.25" } },
+        { "label": "150%", "set": { "crosshair_size": "1.5" } },
+        { "label": "200%", "set": { "crosshair_size": "2" } },
+        { "label": "250%", "set": { "crosshair_size": "2.5" } },
+        { "label": "300%", "set": { "crosshair_size": "3" } }
+      ],
+      "defaults": { "crosshair_size": "1" }
+    },
+    {
+      "id": "crosshair_glow", "label": "Glowing Crosshair", "group": "Crosshair",
+      "help": "The crosshair pulses brighter and back.",
+      "when": { "crosshair": "on" },
+      "choices": [
+        { "label": "Off", "set": { "crosshair_glow": "off" } },
+        { "label": "On", "set": { "crosshair_glow": "on" } }
+      ],
+      "defaults": { "crosshair_glow": "off" }
+    },
+    {
+      "id": "crosshair_reload", "label": "Reload Mark", "group": "Crosshair",
+      "help": "Shows an X while you reload.",
+      "when": { "crosshair": "on" },
+      "choices": [
+        { "label": "On", "set": { "crosshair_reload": "on" } },
+        { "label": "Off", "set": { "crosshair_reload": "off" } }
+      ],
+      "defaults": { "crosshair_reload": "on" }
+    },
+    {
+      "id": "crosshair_menus", "label": "Crosshair on Menu Screens", "group": "Crosshair",
+      "help": "Also shows it where you shoot to choose.",
+      "when": { "crosshair": "on" },
+      "choices": [
+        { "label": "On", "set": { "crosshair_menus": "on" } },
+        { "label": "Off", "set": { "crosshair_menus": "off" } }
+      ],
+      "defaults": { "crosshair_menus": "on" }
+    },
+    {
+      "id": "crosshair_mount", "label": "Crosshair Position", "group": "Crosshair",
+      "help": "Mouse Position is smoother. In-Game Aim shows exactly where shots land.",
+      "when": { "crosshair": "on" },
+      "choices": [
+        { "label": "Mouse Position", "set": { "crosshair_mount": "mouse" } },
+        { "label": "In-Game Aim", "set": { "crosshair_mount": "game" } }
+      ],
+      "defaults": { "crosshair_mount": "mouse" }
+    },
+    {
+      "id": "show_gun", "label": "Show the Gun", "group": "Crosshair",
+      "help": "Keeps your shotgun on screen.",
+      "choices": [
+        { "label": "Off", "set": { "show_gun": "0" } },
+        { "label": "On", "set": { "show_gun": "1" } }
+      ],
+      "defaults": { "show_gun": "0" }
+    },
+    {
+      "id": "cheat_ammo", "label": "Infinite Ammo", "group": "Cheats",
+      "choices": [
+        { "label": "Off", "set": { "cheat_ammo": "0" } },
+        { "label": "On", "set": { "cheat_ammo": "1" } }
+      ],
+      "defaults": { "cheat_ammo": "0" }
+    },
+    {
+      "id": "cheat_lives", "label": "Infinite Lives", "group": "Cheats",
+      "choices": [
+        { "label": "Off", "set": { "cheat_lives": "0" } },
+        { "label": "On", "set": { "cheat_lives": "1" } }
+      ],
+      "defaults": { "cheat_lives": "0" }
+    },
+    {
+      "id": "cheat_turbo", "label": "Rapid Fire", "group": "Cheats",
+      "help": "Hold the trigger to keep firing.",
+      "choices": [
+        { "label": "Off", "set": { "cheat_turbo": "0" } },
+        { "label": "On", "set": { "cheat_turbo": "1" } }
+      ],
+      "defaults": { "cheat_turbo": "0" }
+    },
+    {
+      "id": "cheat_instant_reload", "label": "Instant Reload", "group": "Cheats",
+      "help": "No pump and no wait.",
+      "choices": [
+        { "label": "Off", "set": { "cheat_instant_reload": "0" } },
+        { "label": "On", "set": { "cheat_instant_reload": "1" } }
+      ],
+      "defaults": { "cheat_instant_reload": "0" }
+    },
+    {
+      "id": "cheat_offscreen_reload", "label": "Off-Screen Reload", "group": "Cheats",
+      "help": "Aim at the edge of the screen to reload.",
+      "choices": [
+        { "label": "Off", "set": { "cheat_offscreen_reload": "0" } },
+        { "label": "On", "set": { "cheat_offscreen_reload": "1" } }
+      ],
+      "defaults": { "cheat_offscreen_reload": "0" }
+    },
+    {
+      "id": "cheat_slow_reload", "label": "Slower Reloading", "group": "Cheats",
+      "help": "Closer to the home versions.",
+      "when": { "cheat_instant_reload": "0" },
+      "choices": [
+        { "label": "Off", "set": { "cheat_slow_reload": "0" } },
+        { "label": "On", "set": { "cheat_slow_reload": "1" } }
+      ],
+      "defaults": { "cheat_slow_reload": "0" }
+    },
+    {
+      "id": "cheat_show_score", "label": "Show Score", "group": "Cheats",
+      "help": "Always shows the score.",
+      "choices": [
+        { "label": "Off", "set": { "cheat_show_score": "0" } },
+        { "label": "On", "set": { "cheat_show_score": "1" } }
+      ],
+      "defaults": { "cheat_show_score": "0" }
+    },
+    {
+      "id": "cheat_fast_forward", "label": "Fast-Forward", "group": "Cheats",
+      "help": "Speeds the game up while you hold Tab.",
+      "choices": [
+        { "label": "Off", "set": { "cheat_fast_forward": "0" } },
+        { "label": "2x", "set": { "cheat_fast_forward": "2" } },
+        { "label": "4x", "set": { "cheat_fast_forward": "4" } },
+        { "label": "8x", "set": { "cheat_fast_forward": "8" } }
+      ],
+      "defaults": { "cheat_fast_forward": "8" }
+    },
+    {
+      "id": "stage_select", "label": "Chapter Select", "group": "Cheats",
+      "help": "Starts the game at the chapter below.",
+      "choices": [
+        { "label": "Off", "set": { "debug_stage_select": "off" } },
+        { "label": "On", "set": { "debug_stage_select": "on" } }
+      ],
+      "defaults": { "debug_stage_select": "off" }
+    },
+    {
+      "id": "stage", "label": "Chapter", "group": "Cheats",
+      "when": { "debug_stage_select": "on" },
+      "choices": [
+        { "label": "Prologue (Chapter 0)", "set": { "debug_stage": "0" } },
+        { "label": "Chapter 1", "set": { "debug_stage": "1" } },
+        { "label": "Chapter 2", "set": { "debug_stage": "2" } },
+        { "label": "Chapter 3", "set": { "debug_stage": "3" } },
+        { "label": "Chapter 4", "set": { "debug_stage": "4" } },
+        { "label": "Chapter 5 (final chapter)", "set": { "debug_stage": "5" } }
+      ],
+      "defaults": { "debug_stage": "5" }
+    },
+    {
+      "id": "reversed", "label": "Reversed Stage", "group": "Cheats",
+      "help": "Chapters 2 to 4 only.",
+      "when": { "debug_stage_select": "on" },
+      "choices": [
+        { "label": "Off", "set": { "debug_reversed": "off" } },
+        { "label": "On", "set": { "debug_reversed": "on" } }
+      ],
+      "defaults": { "debug_reversed": "off" }
+    },
+    {
+      "id": "start_as", "label": "Start As", "group": "Cheats",
+      "help": "Who the game starts with.",
+      "when": { "debug_stage_select": "on" },
+      "choices": [
+        { "label": "P1", "set": { "debug_start_as": "1" } },
+        { "label": "P2", "set": { "debug_start_as": "2" } },
+        { "label": "P1 & P2", "set": { "debug_start_as": "3" } }
+      ],
+      "defaults": { "debug_start_as": "1" }
+    },
+    {
+      "id": "free_play", "label": "Free Play", "group": "Credits",
+      "help": "Start and continue without coins.",
+      "when": { "set_credits": "off" },
+      "choices": [
+        { "label": "From the board dump", "set": { "free_play": "auto" } },
+        { "label": "On", "set": { "free_play": "on" } },
+        { "label": "Off", "set": { "free_play": "off" } }
+      ],
+      "defaults": { "free_play": "on" }
+    },
+    {
+      "id": "set_credits", "label": "Set Credits", "group": "Credits",
+      "help": "Starts with this many credits, and no more can be added.",
+      "choices": [
+        { "label": "Off", "set": { "set_credits": "off" } },
+        { "label": "1 credit", "set": { "set_credits": "1" } },
+        { "label": "2 credits", "set": { "set_credits": "2" } },
+        { "label": "3 credits", "set": { "set_credits": "3" } },
+        { "label": "4 credits", "set": { "set_credits": "4" } },
+        { "label": "5 credits", "set": { "set_credits": "5" } },
+        { "label": "6 credits", "set": { "set_credits": "6" } },
+        { "label": "7 credits", "set": { "set_credits": "7" } },
+        { "label": "8 credits", "set": { "set_credits": "8" } },
+        { "label": "9 credits", "set": { "set_credits": "9" } }
+      ],
+      "defaults": { "set_credits": "off" }
+    },
+    {
+      "id": "coin_chute", "label": "Coin Chute Type", "group": "Credits", "advanced": true,
+      "help": "Whether the players share credits.",
+      "choices": [
+        { "label": "From the board dump", "set": { "coin_chute": "auto" } },
+        { "label": "Common", "set": { "coin_chute": "common" } },
+        { "label": "Individual", "set": { "coin_chute": "individual" } }
+      ],
+      "defaults": { "coin_chute": "common" }
+    },
+    {
+      "id": "credit_sharing", "label": "Credit Sharing", "group": "Credits", "advanced": true,
+      "help": "Splits the set credits between the players.",
+      "when": { "coin_chute": "individual" },
+      "choices": [
+        { "label": "On", "set": { "credit_sharing": "on" } },
+        { "label": "Off", "set": { "credit_sharing": "off" } }
+      ],
+      "defaults": { "credit_sharing": "on" }
+    },
+    {
+      "id": "coin_rate", "label": "Coin to Credit Rate", "group": "Credits", "advanced": true,
+      "help": "Used when Free Play is off.",
+      "when": { "set_credits": "off", "free_play": "off" },
+      "choices": [
+        { "label": "1 coin, 1 credit", "set": { "coin_rate": "1" } },
+        { "label": "2 coins, 1 credit", "set": { "coin_rate": "2" } },
+        { "label": "3 coins, 1 credit", "set": { "coin_rate": "3" } },
+        { "label": "4 coins, 1 credit", "set": { "coin_rate": "4" } },
+        { "label": "5 coins, 1 credit", "set": { "coin_rate": "5" } },
+        { "label": "1 coin, 2 credits", "set": { "coin_rate": "6" } },
+        { "label": "1 coin, 3 credits", "set": { "coin_rate": "7" } },
+        { "label": "1 coin, 4 credits", "set": { "coin_rate": "8" } },
+        { "label": "1 coin, 5 credits", "set": { "coin_rate": "9" } }
+      ],
+      "defaults": { "coin_rate": "1" }
     },
     {
       "id": "aspect", "label": "Aspect Ratio", "group": "Graphics",
@@ -119,21 +732,73 @@
       "defaults": { "smaa": "off" }
     },
     {
-      "id": "display_mode", "label": "Display Mode", "group": "Display",
+      "id": "anisotropic", "label": "Anisotropic Filtering", "group": "Graphics",
+      "help": "Sharper floors, roads and walls.",
       "choices": [
-        { "label": "Fullscreen", "set": { "fullscreen": "1" } },
-        { "label": "Windowed", "set": { "fullscreen": "0" } }
+        { "label": "Off", "set": { "anisotropic": "1" } },
+        { "label": "2x", "set": { "anisotropic": "2" } },
+        { "label": "4x", "set": { "anisotropic": "4" } },
+        { "label": "8x", "set": { "anisotropic": "8" } },
+        { "label": "16x", "set": { "anisotropic": "16" } }
       ],
-      "defaults": { "fullscreen": "1" }
+      "defaults": { "anisotropic": "16" }
     },
     {
-      "id": "vsync", "label": "Vertical Sync", "group": "Display",
-      "help": "Stops the picture tearing.",
+      "id": "cutscene_zoom", "label": "Cutscene Borders", "group": "Graphics",
+      "help": "Only in widescreen.",
       "choices": [
-        { "label": "On", "set": { "vsync": "1" } },
-        { "label": "Off", "set": { "vsync": "0" } }
+        { "label": "On, with borders", "set": { "cutscene_zoom": "0" } },
+        { "label": "On, without borders", "set": { "cutscene_zoom": "2" } },
+        { "label": "Zoomed to fill (Experimental)", "set": { "cutscene_zoom": "1" } }
       ],
-      "defaults": { "vsync": "1" }
+      "defaults": { "cutscene_zoom": "0" }
+    },
+    {
+      "id": "fmv_zoom", "label": "Movies in Widescreen", "group": "Graphics",
+      "help": "How movies fill a wide screen.",
+      "choices": [
+        { "label": "4:3 with black sides", "set": { "fmv_zoom": "0" } },
+        { "label": "Zoom to fill", "set": { "fmv_zoom": "1" } }
+      ],
+      "defaults": { "fmv_zoom": "1" }
+    },
+    {
+      "id": "wide_hud", "label": "HUD in Widescreen", "group": "Graphics",
+      "help": "Where the score, ammo and lives go.",
+      "choices": [
+        { "label": "At the edges", "set": { "wide_hud": "1" } },
+        { "label": "In the 4:3 area", "set": { "wide_hud": "0" } }
+      ],
+      "defaults": { "wide_hud": "1" }
+    },
+    {
+      "id": "wide_aim", "label": "Aim in Widescreen", "group": "Graphics",
+      "help": "Where you can aim and shoot.",
+      "choices": [
+        { "label": "Whole picture", "set": { "wide_aim": "1" } },
+        { "label": "4:3 area", "set": { "wide_aim": "0" } }
+      ],
+      "defaults": { "wide_aim": "1" }
+    },
+    {
+      "id": "contrast", "label": "Contrast", "group": "Graphics",
+      "help": "Adjusted is closer to an arcade CRT.",
+      "choices": [
+        { "label": "Original", "set": { "contrast": "0" } },
+        { "label": "Adjusted", "set": { "contrast": "1" } },
+        { "label": "Adjusted - Darker", "set": { "contrast": "2" } },
+        { "label": "Adjusted - Darkest", "set": { "contrast": "3" } }
+      ],
+      "defaults": { "contrast": "0" }
+    },
+    {
+      "id": "full_shadows", "label": "Full Zombie Shadows", "group": "Graphics",
+      "help": "Full shadows for zombies in crowded scenes.",
+      "choices": [
+        { "label": "Off", "set": { "full_shadows": "off" } },
+        { "label": "On", "set": { "full_shadows": "on" } }
+      ],
+      "defaults": { "full_shadows": "off" }
     },
     {
       "id": "renderer", "label": "Renderer", "group": "Graphics", "advanced": true,
@@ -153,6 +818,188 @@
         { "label": "Off", "set": { "gpu_safe": "0" } }
       ],
       "defaults": { "gpu_safe": "auto" }
+    },
+    {
+      "id": "scale_filter", "label": "Scale Filtering", "group": "Graphics", "advanced": true,
+      "help": "Linear is smooth. Point sampling is sharp and blocky.",
+      "choices": [
+        { "label": "Linear", "set": { "scale_filter": "linear" } },
+        { "label": "Point sampling", "set": { "scale_filter": "point" } }
+      ],
+      "defaults": { "scale_filter": "linear" }
+    },
+    {
+      "id": "hud_filter", "label": "HUD Scale Filtering", "group": "Graphics", "advanced": true,
+      "help": "The same, for the HUD and the crosshair.",
+      "choices": [
+        { "label": "Linear", "set": { "hud_filter": "linear" } },
+        { "label": "Point sampling", "set": { "hud_filter": "point" } }
+      ],
+      "defaults": { "hud_filter": "point" }
+    },
+    {
+      "id": "shader_cache", "label": "Shader Cache", "group": "Graphics", "advanced": true,
+      "help": "Leave this on. Off makes the game stutter.",
+      "choices": [
+        { "label": "On", "set": { "shader_cache": "1" } },
+        { "label": "Off (stutters)", "set": { "shader_cache": "0" } }
+      ],
+      "defaults": { "shader_cache": "1" }
+    },
+    {
+      "id": "display_mode", "label": "Display Mode", "group": "Display",
+      "choices": [
+        { "label": "Fullscreen", "set": { "fullscreen": "1" } },
+        { "label": "Windowed", "set": { "fullscreen": "0" } }
+      ],
+      "defaults": { "fullscreen": "1" }
+    },
+    {
+      "id": "fullscreen_mode", "label": "Fullscreen Type", "group": "Display",
+      "help": "Desktop is recommended. Exclusive is Windows only.",
+      "when": { "fullscreen": "1" },
+      "choices": [
+        { "label": "Fullscreen (Desktop)", "set": { "fullscreen_mode": "desktop" } },
+        { "label": "Fullscreen (Exclusive)", "set": { "fullscreen_mode": "exclusive" } }
+      ],
+      "defaults": { "fullscreen_mode": "desktop" }
+    },
+    {
+      "id": "window_size", "label": "Window Size", "group": "Display",
+      "when": { "fullscreen": "0" },
+      "choices": [
+        { "label": "640x480", "set": { "window_size": "640x480" } },
+        { "label": "960x720", "set": { "window_size": "960x720" } },
+        { "label": "1280x960", "set": { "window_size": "1280x960" } },
+        { "label": "1280x720", "set": { "window_size": "1280x720" } },
+        { "label": "1600x900", "set": { "window_size": "1600x900" } },
+        { "label": "1920x1080", "set": { "window_size": "1920x1080" } },
+        { "label": "2560x1440", "set": { "window_size": "2560x1440" } },
+        { "label": "3840x2160", "set": { "window_size": "3840x2160" } }
+      ],
+      "defaults": { "window_size": "640x480" }
+    },
+    {
+      "id": "vsync", "label": "Vertical Sync", "group": "Display",
+      "help": "Stops the picture tearing.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "1" } },
+        { "label": "Off", "set": { "vsync": "0" } }
+      ],
+      "defaults": { "vsync": "1" }
+    },
+    {
+      "id": "vrr_double", "label": "G-Sync / FreeSync Stutter Fix", "group": "Display", "advanced": true,
+      "help": "Try it if the game stutters on a G-Sync or FreeSync screen.",
+      "choices": [
+        { "label": "On", "set": { "vrr_double": "1" } },
+        { "label": "Off", "set": { "vrr_double": "0" } }
+      ],
+      "defaults": { "vrr_double": "0" }
+    },
+    {
+      "id": "pixel_shift", "label": "Picture Shift", "group": "Display", "advanced": true,
+      "help": "Moves the picture a few pixels, as the arcade does.",
+      "choices": [
+        { "label": "Off", "set": { "pixel_shift": "0" } },
+        { "label": "On", "set": { "pixel_shift": "1" } }
+      ],
+      "defaults": { "pixel_shift": "0" }
+    },
+    {
+      "id": "audio", "label": "Sound", "group": "Sound",
+      "choices": [
+        { "label": "On", "set": { "audio": "1" } },
+        { "label": "Off", "set": { "audio": "0" } }
+      ],
+      "defaults": { "audio": "1" }
+    },
+    {
+      "id": "volume", "label": "Master Volume", "group": "Sound",
+      "when": { "audio": "1" },
+      "choices": [
+        { "label": "100%", "set": { "volume": "1" } },
+        { "label": "90%", "set": { "volume": "0.9" } },
+        { "label": "80%", "set": { "volume": "0.8" } },
+        { "label": "70%", "set": { "volume": "0.7" } },
+        { "label": "60%", "set": { "volume": "0.6" } },
+        { "label": "50%", "set": { "volume": "0.5" } },
+        { "label": "40%", "set": { "volume": "0.4" } },
+        { "label": "30%", "set": { "volume": "0.3" } },
+        { "label": "20%", "set": { "volume": "0.2" } },
+        { "label": "10%", "set": { "volume": "0.1" } },
+        { "label": "0% (muted)", "set": { "volume": "0" } }
+      ],
+      "defaults": { "volume": "1" }
+    },
+    {
+      "id": "music_volume", "label": "Music Volume", "group": "Sound",
+      "when": { "audio": "1" },
+      "choices": [
+        { "label": "100%", "set": { "music_volume": "1" } },
+        { "label": "90%", "set": { "music_volume": "0.9" } },
+        { "label": "80%", "set": { "music_volume": "0.8" } },
+        { "label": "70%", "set": { "music_volume": "0.7" } },
+        { "label": "60%", "set": { "music_volume": "0.6" } },
+        { "label": "50%", "set": { "music_volume": "0.5" } },
+        { "label": "40%", "set": { "music_volume": "0.4" } },
+        { "label": "30%", "set": { "music_volume": "0.3" } },
+        { "label": "20%", "set": { "music_volume": "0.2" } },
+        { "label": "10%", "set": { "music_volume": "0.1" } },
+        { "label": "0% (muted)", "set": { "music_volume": "0" } }
+      ],
+      "defaults": { "music_volume": "1" }
+    },
+    {
+      "id": "sfx_volume", "label": "Effects Volume", "group": "Sound",
+      "help": "Guns, voices and effects.",
+      "when": { "audio": "1" },
+      "choices": [
+        { "label": "100%", "set": { "sfx_volume": "1" } },
+        { "label": "90%", "set": { "sfx_volume": "0.9" } },
+        { "label": "80%", "set": { "sfx_volume": "0.8" } },
+        { "label": "70%", "set": { "sfx_volume": "0.7" } },
+        { "label": "60%", "set": { "sfx_volume": "0.6" } },
+        { "label": "50%", "set": { "sfx_volume": "0.5" } },
+        { "label": "40%", "set": { "sfx_volume": "0.4" } },
+        { "label": "30%", "set": { "sfx_volume": "0.3" } },
+        { "label": "20%", "set": { "sfx_volume": "0.2" } },
+        { "label": "10%", "set": { "sfx_volume": "0.1" } },
+        { "label": "0% (muted)", "set": { "sfx_volume": "0" } }
+      ],
+      "defaults": { "sfx_volume": "1" }
+    },
+    {
+      "id": "ds_speaker", "label": "Controller Speaker", "group": "Sound",
+      "help": "For a DualSense or DualShock 4 on a USB cable.",
+      "choices": [
+        { "label": "On", "set": { "ds_speaker": "on" } },
+        { "label": "On, without voice dialogue", "set": { "ds_speaker": "nodialogue" } },
+        { "label": "On, only voice dialogue", "set": { "ds_speaker": "voiceonly" } },
+        { "label": "On, no gun sounds", "set": { "ds_speaker": "nogun" } },
+        { "label": "On, only bonus items", "set": { "ds_speaker": "items" } },
+        { "label": "On, only gun sounds", "set": { "ds_speaker": "gun" } },
+        { "label": "On, only menu sounds", "set": { "ds_speaker": "menu" } },
+        { "label": "Off", "set": { "ds_speaker": "off" } }
+      ],
+      "defaults": { "ds_speaker": "on" }
+    },
+    {
+      "id": "ds_speaker_volume", "label": "Controller Speaker Volume", "group": "Sound",
+      "choices": [
+        { "label": "100%", "set": { "ds_speaker_volume": "1" } },
+        { "label": "90%", "set": { "ds_speaker_volume": "0.9" } },
+        { "label": "80%", "set": { "ds_speaker_volume": "0.8" } },
+        { "label": "70%", "set": { "ds_speaker_volume": "0.7" } },
+        { "label": "60%", "set": { "ds_speaker_volume": "0.6" } },
+        { "label": "50%", "set": { "ds_speaker_volume": "0.5" } },
+        { "label": "40%", "set": { "ds_speaker_volume": "0.4" } },
+        { "label": "30%", "set": { "ds_speaker_volume": "0.3" } },
+        { "label": "20%", "set": { "ds_speaker_volume": "0.2" } },
+        { "label": "10%", "set": { "ds_speaker_volume": "0.1" } },
+        { "label": "0% (muted)", "set": { "ds_speaker_volume": "0" } }
+      ],
+      "defaults": { "ds_speaker_volume": "1" }
     }
   ]
 }
